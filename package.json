@@ -11,8 +11,8 @@
 		"test:php": "wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager vendor/bin/phpunit",
 		"test:e2e": "playwright test",
 		"dist": "rm -rf dist && mkdir -p dist/performant-cron-manager && rsync -a --exclude-from=.distignore ./ dist/performant-cron-manager/",
-		"fixtures:small": "wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager wp eval-file tests/fixtures/build.php small",
-		"fixtures:large": "wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager wp eval-file tests/fixtures/build.php large"
+		"fixtures:small": "wp-env run tests-cli wp plugin activate action-scheduler && wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager wp eval-file tests/fixtures/build.php small",
+		"fixtures:large": "wp-env run tests-cli wp plugin activate action-scheduler && wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager wp eval-file tests/fixtures/build.php large"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.65.2",
