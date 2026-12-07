@@ -1,0 +1,80 @@
+name: risk-gate
+
+# Labels each pull request by risk (RISK.md), then passes or fails the
+# required "risk-gate" check:
+#   low    -> pass
+#   medium -> pass once the PR has the `lead-approved` label
+#   high   -> pass once the PR has the `mike-approved` label, added by Mike
+# The `needs-human` label forces high.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: read
+
+concurrency:
+  group: risk-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  risk-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Dependabot's runs get a read-only token, so they can't write labels;
+      # the Decide step works out their tier itself.
+      - name: Label by risk
+        if: github.actor != 'dependabot[bot]'
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          sync-labels: true
+
+      - name: Decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          MIKE: Mike-pw
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          has() { grep -qx "$1" <<<"$labels"; }
+
+          if has "risk:high" || has "needs-human"; then tier=high
+          elif has "risk:medium"; then tier=medium
+          elif has "risk:low"; then tier=low
+          else tier=medium
+          fi
+
+          # Dependabot updates that only touch dependency files or workflow
+          # action versions are routine: the lead reviews them (RISK.md).
+          if [ "$AUTHOR" = "dependabot[bot]" ] && ! has "needs-human"; then
+            other=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \
+              | grep -Ev '(^|/)(package(-lock)?\.json|composer\.(json|lock))$|^\.github/workflows/' || true)
+            if [ -z "$other" ]; then tier=medium; fi
+          fi
+          echo "Risk tier: $tier"
+          echo "### Risk tier: $tier" >> "$GITHUB_STEP_SUMMARY"
+
+          case "$tier" in
+            low)
+              echo "Low risk: no approval needed." ;;
+            medium)
+              if has "lead-approved"; then echo "Approved by the lead."
+              else echo "::error::Medium risk: waiting for the lead's review (label lead-approved)."; exit 1; fi ;;
+            high)
+              if ! has "mike-approved"; then
+                echo "::error::High risk: waiting for Mike (label mike-approved)."; exit 1
+              fi
+              actor=$(gh api "repos/$REPO/issues/$PR/events" --paginate \
+                --jq '[.[] | select(.event=="labeled" and .label.name=="mike-approved")] | last | .actor.login')
+              if [ "$actor" != "$MIKE" ]; then
+                echo "::error::mike-approved was added by '$actor', not $MIKE."; exit 1
+              fi
+              echo "Approved by Mike." ;;
+          esac

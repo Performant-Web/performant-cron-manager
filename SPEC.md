@@ -1,0 +1,273 @@
+# SPEC: Performant Cron Manager
+
+<!-- Factory pilot (DECISIONS.md row 18). Renamed from the earlier `cron-health` draft to the catalog name. -->
+
+| Field | Value |
+| --- | --- |
+| Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
+| Status | draft (catalog status: idea → specced once approved) |
+| Category | `site-health-performance` |
+| Last updated | 2026-12-06 |
+| Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
+| Research | [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md) |
+
+This is the **factory pilot**, deliberately small. It is the shared core's status page, event log and diagnostics turned into a product, so building it also builds and tests those core components (`CORE.md`).
+
+## 1. One-liner
+
+See every scheduled task and background job, run them safely, and know when cron stops. No AI, no upsell nags.
+
+## 2. The problem and who has it
+
+WordPress runs scheduled work (scheduled posts, emails, stock syncs, clean-ups) through WP-Cron and, on WooCommerce and many plugins, Action Scheduler. When that work stops, nothing tells the owner: posts show "Missed schedule", emails don't go out, importers drift. Existing tools list events but don't explain failures, and the leader has lost trust (§3, P2).
+
+| User | Job they hire it for | How they'll judge it |
+| --- | --- | --- |
+| Site owner, no developer | "Why didn't my scheduled post publish / email send?" | A plain answer on one screen, and a fix button that doesn't break anything |
+| WooCommerce store owner | Know that order emails, stock syncs and subscriptions are running | Past-due actions are visible; they hear about failures before customers do |
+| Agency or freelancer | Check many client sites, find the plugin that's clogging cron, clean up leftovers | Fast on large sites, accurate ownership, exportable diagnosis, multisite |
+| Plugin developer | Inspect, run and debug their own hooks | Correct "run now", arguments shown, timing, errors with file and line |
+
+## 3. Evidence: the pains we fix
+
+Category figures (checked 2026-12-06): 425,000+ active installs across 12 plugins with ≥1,000 installs (lower bound); 13% of ratings are 1–2★; 21% of the scraped low-star reviews are from the last 24 months (median category 10%). P9 and P10 come from Health Check & Troubleshooting, which is not a cron tool (excluded from the category figures) but is where owners go when cron breaks.
+
+| # | Pain (their words) | Sources | Our answer |
+| --- | --- | --- | --- |
+| P1 | "'Run now' sets the next execution date to 1970… also duplicates cron task" | [review](https://wordpress.org/support/topic/buged-needs-improving-it-modifies-next-execution-date-to-1970/) | Run now executes the hook in a separate background request and **never changes the schedule** (F3) |
+| P2 | "A perfectly simple plugin ruined with AI data harvesting & upsells", a "new home" panel pushing other plugins; free features moved to paid | [review](https://wordpress.org/support/topic/ai-bloat-beware/), [review](https://wordpress.org/support/topic/yet-another-plugin-to-be-ruined-by-awesome-motive/) | No AI, no other-product promotion, no notices outside our screen; the free tier is the complete tool (§7); STANDARDS.md §1 |
+| P3 | "Three overdue cron events – help identifying their purpose" | [thread](https://wordpress.org/support/topic/three-overdue-cron-events-help-identifying-their-purpose/) | Every event shows its owner (plugin, theme, mu-plugin, core) or **"orphaned: nothing handles this"**, with a safe clean-up (F2) |
+| P4 | "Action Scheduler Missing", "WP Crontrol + Action Scheduler" | [thread](https://wordpress.org/support/topic/action-scheduler-missing/) | Action Scheduler queues are shown alongside WP-Cron: past-due, failed with the logged reason, retention clean-up (F5) |
+| P5 | "There was a problem spawning a call to the WP-Cron system on your site" | [thread](https://wordpress.org/support/topic/there-was-a-problem-spawning-a-call-to-the-wp-cron-system-on-your-site-2/) | A diagnosis that names the cause: HTTP auth, firewall/loopback block, `DISABLE_WP_CRON` without a server cron, `ALTERNATE_WP_CRON`, low traffic, with the fix for each (F4) |
+| P6 | Scheduled posts stuck as "Missed schedule", including custom post types and multisite | [thread](https://wordpress.org/support/topic/missed-schedule-posts-2/), [thread](https://wordpress.org/support/topic/custom-post-types-still-missed/), [thread](https://wordpress.org/support/topic/multisite-600/) | Missed-schedule detection for every public post type; one-click "publish now" for missed items; the root cause comes from F4 |
+| P7 | "The cron log is not working; a database error occurs"; "Error Alerts Not Sending" | [thread](https://wordpress.org/support/topic/the-cron-log-is-not-working-a-database-error-occurs/), [thread](https://wordpress.org/support/topic/error-alerts-not-sending/) | The log table is created and verified on activation and on upgrade, with a visible self-check; alerts have a "send test" button and a delivery log (F6, F8) |
+| P8 | "Leaves a error upon removing"; "Your Site is Experiencing a Technical Issue due to WP Crontrol" | [review](https://wordpress.org/support/topic/leaves-a-error-upon-removing-on-top-the-of-plugin-page/), [thread](https://wordpress.org/support/topic/your-site-is-experiencing-a-technical-issue-due-to-wp-crontrol/) | Clean activate/deactivate/uninstall tests on every matrix entry; fatal-error-free debug.log as a CI gate (QUALITY.md §3) |
+| P9 | Health Check: unpatched CVE for a year; translation notice open "almost a year" | [thread](https://wordpress.org/support/topic/vulnerability-cve-2025-64253-2/), [review](https://wordpress.org/support/topic/authors-are-slow-to-fix-issues/) | Security fixes within the SLA in STANDARDS.md §3.8; textdomain loaded at `init` (no `_load_textdomain_just_in_time` notice, tested) |
+| P10 | Health Check troubleshooting mode "deactivated and deleted most of my plugins" | [review](https://wordpress.org/support/topic/a-disaster-7/), [review](https://wordpress.org/support/topic/beware-of-troubleshooting-mode/) | Not doing troubleshooting mode. Cron Manager never activates, deactivates or deletes other plugins |
+| P11 | "Server load on busy site?" | [thread](https://wordpress.org/support/topic/server-load-on-busy-site/) | Zero work on normal page loads; bookkeeping only inside cron requests; perf budget enforced in CI (§10) |
+| P12 | Advanced Cron Manager: "Cannot delete cron job", fatal errors, "Is this plugin still supported?" | [thread](https://wordpress.org/support/topic/cannot-delete-cron-job/), [thread](https://wordpress.org/support/topic/is-this-plugin-still-supported-186/) | Delete works for events with any argument shape (tested); visible release cadence; support SLA |
+
+## 4. Competitors and our angle
+
+Installs are WordPress.org lower bounds; checked 2026-12-06 via the plugin API.
+
+| Plugin | Active installs | Last updated | Rating | Does well | Falls short |
+| --- | --- | --- | --- | --- | --- |
+| [WP Crontrol](https://wordpress.org/plugins/wp-crontrol/) | 300,000+ | 2026-11-30 | 4.4/5 (168 ratings) | Complete event list, edit and run, trusted for years | Acquired; v2 reviews report AI features, upsells and free features moved to paid (P2); Run now bugs (P1) |
+| [MWW Scheduled Post Trigger](https://wordpress.org/plugins/scheduled-post-trigger/) | 60,000+ | 2026-09-13 | 4.4/5 (27) | Publishes missed scheduled posts | One symptom only; no cause, no cron view |
+| [Advanced Cron Manager](https://wordpress.org/plugins/advanced-cron-manager/) | 30,000+ | 2026-11-18 | 4.7/5 (39) | Event manager with logging in Pro | Delete failures and fatals reported (P12) |
+| [Action Scheduler](https://wordpress.org/plugins/action-scheduler/) | 20,000+ | 2026-09-16 | 3.5/5 (13) | The queue library itself | No health view or diagnosis |
+| [WP-Cron Status Checker](https://wordpress.org/plugins/wp-cron-status-checker/) | 5,000+ | 2026-10-20 | 3.5/5 (8) | Emails when cron fails | Status only; no event list or fixes |
+
+**Our angle in one sentence:** the trustworthy cron manager: every event and queue with its owner, a diagnosis that names why cron stopped, safe Run now, and a free alert, with no AI, nags or bait-and-switch.
+
+## 5. Search keywords
+
+| Field | Value |
+| --- | --- |
+| Head keyword phrase (in the name) | cron manager |
+| Tags (up to 5) | cron, wp cron, cron manager, action scheduler, missed schedule |
+| Other phrases for the readme | wp-cron not working, cron jobs, scheduled tasks, scheduled actions, missed scheduled posts, crontrol alternative |
+
+How these were chosen: competitor names and their WordPress.org tags (WP Crontrol: cron, crontrol, debug, woocommerce, wp cron; Advanced Cron Manager: cron, cron manager, crontrol, manager, wpcron; MWW Scheduled Post Trigger: missed schedule, scheduled posts), plus the phrasing of support threads in §3. Search volumes were not measured (§15).
+
+## 6. Must never
+
+In addition to STANDARDS.md §1 (no nags, no telemetry without consent, no AI, licence failure never breaks free features, etc.):
+
+1. **Never change another event's schedule as a side effect.** Run now, view, export and diagnose are read-only on the cron array. Only explicit edit, delete or reschedule actions write to it, and each one is logged.
+2. **Never run arbitrary PHP code.** No "PHP cron events" (a feature other managers have). Users can only run hooks that already exist.
+3. **Never activate, deactivate or delete other plugins**, and never touch files outside our own folder and uploads directory.
+4. **Never do work on normal front-end or admin page loads** beyond registering hooks and F8's stale-tick check (one comparison of an autoloaded option, no query). Bookkeeping happens only when `DOING_CRON` is true, or on our own admin screen.
+5. **Never let the log grow without bound.** There is a row cap and a time-based retention, both enforced in the same write path.
+6. **Never contact an outside server** unless the user turned on the Pro heartbeat or opt-in error reporting. Each is described in the readme.
+7. **Never hide a failure.** If our own bookkeeping fails (table missing, write error), the status screen says so in red with the fix.
+
+## 7. Scope: free and Pro
+
+The free tier is the complete tool for one site. Pro adds automation, the hosted service and scale.
+
+| Capability | Free | Pro |
+| --- | --- | --- |
+| List WP-Cron events: hook, owner, schedule, next run, arguments, overdue flag | ✓ | ✓ |
+| Owner detection (plugin, theme, mu-plugin, core) and orphaned-event detection | ✓ | ✓ |
+| Run now (safe, background), edit schedule, delete, pause/resume an event | ✓ | ✓ |
+| Action Scheduler view: pending, past-due, failed with log message, by group/hook | ✓ | ✓ |
+| Action Scheduler clean-up (manual: completed/failed/canceled older than N days) | ✓ | ✓ scheduled rules |
+| Cron diagnosis: last tick, spawn test, constants, loopback, traffic, fix steps | ✓ | ✓ |
+| Missed-schedule posts: detect across post types, publish now | ✓ | ✓ auto-publish missed |
+| Run log: each cron run's events, duration, memory, errors (file:line) | 7 days / 5,000 rows | 90 days / 100,000 rows, CSV export |
+| Site Health tests ("Cron is running", "No past-due actions") | ✓ | ✓ |
+| Dashboard widget (opt-in, off by default) | ✓ | ✓ |
+| Alerts: email, Slack/webhook when cron stops, an event fails or a queue backs up; test send; delivery log | 1 admin email when cron hasn't run for 2 h (on by default, can be turned off) | All channels and rules, thresholds, quiet hours |
+| **External heartbeat** (hosted): pings `wp-cron.php` every 1–5 minutes and alerts if the site stops answering | n/a | ✓ |
+| Multisite network view (all sites' cron health on one screen) | Per-site screens | ✓ network view |
+| WP-CLI: `wp performant-cron status / events / log / diagnose` | ✓ | ✓ |
+| Diagnostic export (copy to clipboard / JSON for support) | ✓ | ✓ |
+
+The free cron-stopped email is deliberate: "cron has stopped and nobody noticed" is the core pain, and STANDARDS.md §2 says the free tier must do the basic job. Pro sells breadth (all failure types, channels, the hosted heartbeat, history, network view).
+
+**Not doing (v1):**
+- PHP-code events (security).
+- Troubleshooting mode (it breaks sites: P10).
+- Editing Action Scheduler actions (we view, retry-by-copy and clean up, but don't edit another plugin's queue rows).
+- Replacing WP-Cron with our own runner (the heartbeat calls WordPress's own `wp-cron.php`).
+- AI features (P2).
+
+**v1 product scope (about a week):** F1–F4, F6 and F9 (ROADMAP *Now*). F5, F7 and F8 follow in the free releases before Pro (ROADMAP *Next*).
+
+**v0.1 overall:** the pilot also builds the factory: repo scaffold, CI matrix, the shared pain suite and shared core v0.1 (CORE.md). Counting that work, v0.1 is about 2–3 weeks (lead review on #21), not one.
+
+## 8. User flows and acceptance criteria
+
+**F1 Overview.** Tools → Cron Manager shows a status header (green/amber/red), the last cron tick, past-due counts (WP-Cron and Action Scheduler), failures in the last 24 h, and the top cause if red.
+- Given cron ran 3 minutes ago and nothing is past due, when I open the screen, then the header is green and says "Cron ran 3 minutes ago".
+- Given `DISABLE_WP_CRON` is true and no tick for 2 h, then the header is red and names the cause and fix (F4).
+- Given 10,000 events and 200,000 Action Scheduler rows (large fixture), the screen renders in ≤ 1.5 s server time with ≤ 25 queries.
+
+**F2 Events list with owners.** Table of WP-Cron events: hook, owner, recurrence, next run (relative and absolute in site timezone), arguments (collapsed), status (scheduled, overdue, paused, orphaned). Filter by owner and status; search by hook.
+- Given an event whose hook has callbacks registered by plugin X, its owner shows "Plugin: X" (resolved by reflection on the callback's file path).
+- Given an event whose hook has no callbacks, it shows "Orphaned: nothing handles this event", with a "Remove" button that asks for confirmation and lists exactly what will be removed.
+- Given a closure callback (no name), the owner is still resolved from the closure's file, and nothing fatals (a known crash in Query Monitor integrations).
+
+**F3 Run now (safe).**
+- Given a recurring event with next run T, when I click Run now, then the hook runs in a separate background request with the event's arguments, the result (duration, errors) appears in the log, and **the event's next run is still T** with no duplicate created.
+- Given the loopback request fails or times out (blocked loopback is P5, the most common reason cron is broken), then the hook runs inside the REST request itself instead: time limit raised with `set_time_limit` where allowed, same logging and error capture, schedule untouched. The log records which path ran (`context`: `run_now_loopback` or `run_now_inline`), and the screen says "Ran directly because this site can't call itself; see Diagnosis".
+- Given the hook throws an exception or a fatal error, the log shows the message with file:line and the screen shows "Failed", not a white screen.
+- Run now requires `manage_options`, a valid nonce, and a confirmation for hooks owned by core.
+
+**F4 Diagnosis.** One button, results within 10 s:
+- Checks: `DISABLE_WP_CRON`, `ALTERNATE_WP_CRON`, `WP_CRON_LOCK_TIMEOUT`; the last tick time; a spawn test (loopback POST to `wp-cron.php` with status, time and error); HTTP authentication detected; a blocked loopback (firewall, Cloudflare, security plugin); the `doing_cron` transient stuck; event count anomalies (thousands of single events from one hook).
+- Each failed check shows a plain cause and the fix. For example, "Your host blocks the site from calling itself. Ask the host to allow loopback requests, or set up a server cron: `*/5 * * * * wget -q -O - https://example.com/wp-cron.php?doing_wp_cron`".
+- Given HTTP basic auth on the site, the diagnosis names it.
+
+**F5 Action Scheduler.** Shown only if Action Scheduler is present (WooCommerce or any plugin bundling it).
+- Counts by status; a past-due list (pending with a scheduled date more than 10 minutes in the past); a failed list with the last log message per action; group and hook filters.
+- Manual clean-up: delete completed, failed or canceled actions older than N days (default 30), in batches of 500, with progress, resumable, never in one unbounded query.
+- Given 200,000 completed rows, clean-up finishes without PHP timeouts and without locking the table for more than 1 s per batch.
+
+**F6 Run log.**
+- Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
+- Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
+- Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+
+**F7 Missed schedule.**
+- Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
+- "Publish now" publishes each one through `wp_publish_post` (so normal hooks fire), and logs it.
+
+**F8 Free alert: cron stopped.**
+- If no cron tick has been recorded for 2 h (configurable 1–24 h), email the admin address once, then again only after recovery and a new failure.
+- Because cron itself may be down, detection also happens outside cron, within the limits of §6.4 and §10: on any admin page load, compare the autoloaded `perfcron_last_tick` with `time()` (no query, no HTTP). If stale and no alert is pending, set a flag (one option write, at most once per hour) and send the email at `shutdown` after the response is flushed (`fastcgi_finish_request` where available), or on the next visit to our own screen. No email is ever sent before the page is delivered. Our own screen shows the stopped state immediately.
+- On by default; can be turned off in settings (DECISIONS.md row 26).
+- "Send test email" button; delivery result shown (`wp_mail` true/false and the error if available).
+
+**F9 Uninstall.** Deactivate: unschedule our own events; keep data. Uninstall: drop our tables, delete our options, transients and scheduled events. Leave nothing, and touch nothing else.
+
+**Pro flows:** P-F1 alert rules (event failed N times, queue past-due > N for > M minutes, cron stopped; channels email/Slack/webhook; quiet hours). P-F2 external heartbeat (connect site → token → the Worker pings every N minutes → the dashboard shows uptime of cron → alert when unreachable or slow). P-F3 network view. P-F4 scheduled Action Scheduler retention. P-F5 log export.
+
+## 9. Design
+
+**Components** (product-specific; the shared core supplies settings, licensing, job runner, event log storage, status UI kit, diagnostics export, REST base, consent):
+
+| # | Component | Responsibility |
+| --- | --- | --- |
+| 1 | `CronReader` | Read the cron array (`_get_cron_array()`), normalise events (hook, args, schedule, next run, key) |
+| 2 | `OwnerResolver` | Map hook → callbacks → files → owner (plugin, theme, mu-plugin, core, unknown); cache per request |
+| 3 | `EventActions` | Edit, delete, pause/resume, all logged. Pause keeps the event scheduled and stops its callbacks running during cron (a priority bookend removes them for that request; behaviour pinned by `PauseTest`, §12), so the schedule is never lost and deactivating the plugin resumes everything. Skipped runs are logged as "skipped (paused)" (DECISIONS.md row 27) |
+| 4 | `SafeRunner` | Run a hook in a background loopback request with a signed one-time token, falling back to running it inside the REST request when the loopback fails (F3); never touches the schedule |
+| 5 | `TickRecorder` | When `DOING_CRON`: record tick time and per-hook timings via priority bookends; shutdown handler for fatals |
+| 6 | `RunLog` | Table access, retention and cap, queries for the UI and CLI |
+| 7 | `Diagnosis` | All F4 checks; each check is a small class returning status, cause, fix |
+| 8 | `ActionSchedulerAdapter` | Detect AS; counts, past-due, failed + last log; batched clean-up |
+| 9 | `MissedSchedule` | Find and publish missed `future` posts |
+| 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
+| 11 | `SiteHealthTests` | Register the two Site Health tests |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
+| 14 | `Cli` | WP-CLI commands |
+| 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
+
+Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
+
+**Data:**
+- Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
+- Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
+- Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
+
+**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
+
+**Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
+
+**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
+
+## 10. Performance budget
+
+| Context | Budget | Measured by |
+| --- | --- | --- |
+| Front-end page load, active vs inactive | +0 queries; time difference within noise (≤ 2 ms median over 50 requests) | CI perf job (QUALITY.md §5) |
+| Any admin page except ours | +0 queries (except the autoloaded status option); during a cron outage, at most one option write per hour (F8) | CI perf job |
+| Cron request with 20 due hooks | ≤ +5 ms and ≤ +3 queries per hook (log insert batched at shutdown) | PHPUnit timing test on the fixture |
+| Overview screen, large fixture | ≤ 25 queries, ≤ 1.5 s | Playwright + Query Monitor-style counter |
+| AS clean-up | batches of 500, ≤ 1 s each | PHPUnit on 200k-row fixture (nightly) |
+
+## 11. Compatibility
+
+- PHP 8.0+ · WordPress 6.8+ (DECISIONS.md row 29) · tested up to current. CI matrix from `research/wp-env-matrix.json`: 8.0/6.8, 8.3/latest, 8.5/trunk.
+- Runs alongside: WooCommerce (Action Scheduler), WP Crontrol (both active must not conflict or double-record), Query Monitor, LiteSpeed Cache, WP Mail SMTP, Wordfence (loopback rules), Jetpack, Elementor, Yoast.
+- Server cron setups: `DISABLE_WP_CRON` with system cron, Cloudflare in front of the site, HTTP basic auth staging, ALTERNATE_WP_CRON.
+- Multisite: per-site screens in the free version; network view in Pro; network activation supported.
+
+## 12. Tests that prove it
+
+| Pain / flow | Test | Passes when |
+| --- | --- | --- |
+| P1 / F3 | PHPUnit `SafeRunnerTest::test_run_now_keeps_schedule` + Playwright `run-now.spec` | The next-run timestamp is unchanged; no duplicate event in the cron array; the log has the run |
+| P2 | Org pain suite: `no-nags.spec`, `no-outbound.spec` | No admin notices outside our screen; zero outbound HTTP with defaults |
+| P3 / F2 | PHPUnit fixtures for a plugin, theme, mu-plugin, closure and orphaned hook | Each owner label is correct; closures don't fatal |
+| P4 / F5 | PHPUnit with Action Scheduler installed (WooCommerce in wp-env) | Past-due and failed counts match the fixture; clean-up removes exactly the right rows in batches |
+| P5 / F4 | Playwright with a mocked loopback failure, HTTP auth and DISABLE_WP_CRON | Each scenario names the correct cause |
+| P6 / F7 | PHPUnit: missed future posts across post types | All detected; publish-now fires `transition_post_status` |
+| P7 / F6 | Upgrade test from every released version; drop the table and load the screen | The table exists after upgrade; a missing table shows "Repair", and repair works |
+| P8 / F9 | Org lifecycle suite on all matrix entries | debug.log clean through activate → use → deactivate → uninstall; nothing left in options or tables |
+| P9 | Org suite `textdomain.spec` | No `_load_textdomain_just_in_time` notices |
+| P11 | CI perf job | Budgets in §10 hold |
+| P12 | PHPUnit delete with args: none, scalar, nested array, object-like | Each is deleted exactly |
+| Pause (`EventActions`) | PHPUnit `PauseTest`: paused hook with callbacks at priorities 1, 10 and 99; the same hook fired outside cron; unpause mid-request; two events on one hook with different args, one paused | During cron no callback of the paused event runs at any priority and one "skipped (paused)" row is logged; outside cron the hook runs normally; after unpause the next cron run executes it; the unpaused sibling event still runs; the schedule is unchanged in every case |
+| F3 fallback | PHPUnit + Playwright `run-now.spec` with loopback blocked (`pre_http_request` returns an error) | The hook runs inline, the log says `run_now_inline`, next run unchanged |
+| F8 | PHPUnit with a stale `perfcron_last_tick`; perf job on admin pages | Exactly one alert per outage, sent after the response; +0 queries on other admin pages while cron is healthy, at most one option write per hour during an outage |
+
+Edge cases to test: events with identical hooks and different arguments; events scheduled in the past by a deactivated plugin; a cron array of 10,000 events; site timezone with DST change; `DISABLE_WP_CRON` with a working server cron (must show green); WP Crontrol active at the same time.
+
+## 13. Privacy, security and outside connections
+
+- **Default: nothing leaves the site.** Email alerts go through the site's own `wp_mail`.
+- **Pro heartbeat** (opt-in, Pro only): the site registers its URL and a random token with the Heartbeat Worker. The Worker requests `https://site/wp-cron.php?doing_wp_cron` and stores response time and status. **This also runs cron** (it acts as an outside cron trigger), which helps low-traffic sites; the readme says so plainly. No content, user or order data. Readme section "External services" describes it, with links to terms and privacy.
+- Opt-in error reporting and usage analytics through the shared consent switch (CORE.md C9). Off until the user says yes.
+- Security: every REST route `manage_options` (network: `manage_network_options`) with nonce; Run now uses a signed one-time token on the loopback; no PHP-code events (§6).
+
+## 14. Install, upgrade, deactivate, uninstall
+
+- Activate: create the table (dbDelta), verify it, set `perfcron_db_version`, schedule our two events. Report failures on our screen, never as a fatal.
+- Upgrade: migrations keyed on `perfcron_db_version`, idempotent, tested from every released version.
+- Deactivate: unschedule our events; keep data. Paused events resume automatically, because pausing never removed them from the schedule.
+- Uninstall: drop the table; delete options, transients and our events. With "keep data on uninstall" ticked, keep the log and settings.
+
+## 15. Open questions
+
+1. Alert email provider for the Pro heartbeat: chosen when Pro work starts (DECISIONS.md row 28).
+2. **Pro price:** deferred by DECISIONS.md row 21; proposal $39/year single site in `research/pricing.md`. Decides: Mike, near launch.
+3. Free cron-stopped email: on by default, can be turned off (DECISIONS.md row 26).
+4. Paused runs are logged as "skipped (paused)" (DECISIONS.md row 27).
+5. **Search volumes** for "cron manager", "wp cron not working" and "missed schedule" are unknown (not measured). Decides: check in a keyword tool or Search Console before the readme is final (research agent).
+6. **WP-CLI command name** `wp performant-cron`: check for clashes with other plugins' commands before release (build agent).
+7. Re-check all competitor figures before the WordPress.org submission (research agent).
+8. If the directory's name-similarity check objects to "Performant Cron Manager" (vs Advanced Cron Manager), fall back to **Performant Cron Monitor** (`performant-cron-monitor`, free on WordPress.org 2026-12-06). Decides: the lead or Mike, at submission.
+
+## 16. Sources
+
+All checked 2026-12-06.
+
+- Competitor data: WordPress.org plugin API, `plugin_information` for each slug in §4 (installs, last updated, rating, tags); the plugin pages linked in §4.
+- Category figures and method: [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md), [`research/METHOD.md`](https://github.com/Performant-Web/factory/blob/main/research/METHOD.md).
+- Pain evidence: the WordPress.org review and support threads linked in §3.
+- Version floors: [`research/PRODUCTION_PROFILE.md`](https://github.com/Performant-Web/factory/blob/main/research/PRODUCTION_PROFILE.md) (WordPress.org stats API).
