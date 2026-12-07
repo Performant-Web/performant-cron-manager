@@ -6,6 +6,7 @@
 	<file>uninstall.php</file>
 	<file>src</file>
 	<file>tests/phpunit</file>
+	<file>tests/fixtures</file>
 
 	<arg name="extensions" value="php"/>
 	<arg name="colors"/>
@@ -43,6 +44,11 @@
 	<!-- Test methods are named for what they prove; docblocks on each would repeat the name. -->
 	<rule ref="Squiz.Commenting.FunctionComment.Missing">
 		<exclude-pattern>/tests/*</exclude-pattern>
+	</rule>
+
+	<!-- Fixtures bulk-insert test data straight into the database: that's their job. -->
+	<rule ref="WordPress.DB.DirectDatabaseQuery">
+		<exclude-pattern>/tests/fixtures/*</exclude-pattern>
 	</rule>
 
 	<!-- Test method names follow PHPUnit, not WordPress naming. -->

@@ -23,6 +23,11 @@ require_once $perfcron_tests_dir . '/includes/functions.php';
 tests_add_filter(
 	'muplugins_loaded',
 	static function () {
+		// Action Scheduler, as wp-env installs it (.wp-env.json); most production sites have it through WooCommerce.
+		$perfcron_as = glob( WP_PLUGIN_DIR . '/action-scheduler*/action-scheduler.php' );
+		if ( $perfcron_as ) {
+			require $perfcron_as[0];
+		}
 		require dirname( __DIR__, 2 ) . '/performant-cron-manager.php';
 	}
 );
