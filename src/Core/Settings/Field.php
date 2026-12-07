@@ -23,15 +23,15 @@ final class Field {
 	/**
 	 * Create a field. Use the named constructors.
 	 *
-	 * @param string                    $key         Key in the settings array.
-	 * @param mixed                     $default     Default value.
-	 * @param array<string, mixed>      $schema      JSON schema (without default and description).
-	 * @param string|callable(): string $label       Label shown in the UI and the schema description.
-	 * @param bool                      $allow_empty Whether '' is accepted regardless of format.
+	 * @param string                    $key           Key in the settings array.
+	 * @param mixed                     $default_value Default value.
+	 * @param array<string, mixed>      $schema        JSON schema (without default and description).
+	 * @param string|callable(): string $label         Label shown in the UI and the schema description.
+	 * @param bool                      $allow_empty   Whether '' is accepted regardless of format.
 	 */
 	private function __construct(
 		private string $key,
-		private mixed $default,
+		private mixed $default_value,
 		private array $schema,
 		string|callable $label,
 		private bool $allow_empty = false
@@ -42,27 +42,27 @@ final class Field {
 	/**
 	 * A true/false setting.
 	 *
-	 * @param string                    $key     Key.
-	 * @param bool                      $default Default.
-	 * @param string|callable(): string $label   Label.
+	 * @param string                    $key           Key.
+	 * @param bool                      $default_value Default.
+	 * @param string|callable(): string $label         Label.
 	 */
-	public static function boolean( string $key, bool $default, string|callable $label ): self {
-		return new self( $key, $default, array( 'type' => 'boolean' ), $label );
+	public static function boolean( string $key, bool $default_value, string|callable $label ): self {
+		return new self( $key, $default_value, array( 'type' => 'boolean' ), $label );
 	}
 
 	/**
 	 * A whole number within a range.
 	 *
-	 * @param string                    $key     Key.
-	 * @param int                       $default Default.
-	 * @param int                       $min     Minimum (inclusive).
-	 * @param int                       $max     Maximum (inclusive).
-	 * @param string|callable(): string $label   Label.
+	 * @param string                    $key           Key.
+	 * @param int                       $default_value Default.
+	 * @param int                       $min           Minimum (inclusive).
+	 * @param int                       $max           Maximum (inclusive).
+	 * @param string|callable(): string $label         Label.
 	 */
-	public static function integer( string $key, int $default, int $min, int $max, string|callable $label ): self {
+	public static function integer( string $key, int $default_value, int $min, int $max, string|callable $label ): self {
 		return new self(
 			$key,
-			$default,
+			$default_value,
 			array(
 				'type'    => 'integer',
 				'minimum' => $min,
@@ -75,15 +75,15 @@ final class Field {
 	/**
 	 * One of a fixed list of strings.
 	 *
-	 * @param string                    $key     Key.
-	 * @param string                    $default Default.
-	 * @param string[]                  $choices Allowed values.
-	 * @param string|callable(): string $label   Label.
+	 * @param string                    $key           Key.
+	 * @param string                    $default_value Default.
+	 * @param string[]                  $choices       Allowed values.
+	 * @param string|callable(): string $label         Label.
 	 */
-	public static function enum( string $key, string $default, array $choices, string|callable $label ): self {
+	public static function enum( string $key, string $default_value, array $choices, string|callable $label ): self {
 		return new self(
 			$key,
-			$default,
+			$default_value,
 			array(
 				'type' => 'string',
 				'enum' => array_values( $choices ),
@@ -95,14 +95,14 @@ final class Field {
 	/**
 	 * An email address, or empty.
 	 *
-	 * @param string                    $key     Key.
-	 * @param string                    $default Default.
-	 * @param string|callable(): string $label   Label.
+	 * @param string                    $key           Key.
+	 * @param string                    $default_value Default.
+	 * @param string|callable(): string $label         Label.
 	 */
-	public static function email( string $key, string $default, string|callable $label ): self {
+	public static function email( string $key, string $default_value, string|callable $label ): self {
 		return new self(
 			$key,
-			$default,
+			$default_value,
 			array(
 				'type'   => 'string',
 				'format' => 'email',
@@ -122,8 +122,8 @@ final class Field {
 	/**
 	 * The default value.
 	 */
-	public function default(): mixed {
-		return $this->default;
+	public function default_value(): mixed {
+		return $this->default_value;
 	}
 
 	/**
@@ -140,7 +140,7 @@ final class Field {
 	 */
 	public function schema(): array {
 		return $this->schema + array(
-			'default'     => $this->default,
+			'default'     => $this->default_value,
 			'description' => $this->label(),
 		);
 	}

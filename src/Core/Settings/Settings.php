@@ -61,8 +61,8 @@ final class Settings {
 		$stored = is_array( $stored ) ? $stored : array();
 		$values = array();
 		foreach ( $this->fields as $key => $field ) {
-			$value          = array_key_exists( $key, $stored ) ? $field->sanitize( $stored[ $key ] ) : $field->default();
-			$values[ $key ] = is_wp_error( $value ) ? $field->default() : $value;
+			$value          = array_key_exists( $key, $stored ) ? $field->sanitize( $stored[ $key ] ) : $field->default_value();
+			$values[ $key ] = is_wp_error( $value ) ? $field->default_value() : $value;
 		}
 		return $values;
 	}
