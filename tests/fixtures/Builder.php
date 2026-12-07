@@ -11,7 +11,9 @@
 namespace Performant\CronManager\Tests\Fixtures;
 
 use ActionScheduler_IntervalSchedule;
+use ActionScheduler_LoggerSchema;
 use ActionScheduler_SimpleSchedule;
+use ActionScheduler_StoreSchema;
 use RuntimeException;
 
 /**
@@ -331,6 +333,11 @@ final class Builder {
 	 * @throws RuntimeException When Action Scheduler or its tables are missing.
 	 */
 	private function require_action_scheduler(): void {
+		// On a fresh site Action Scheduler creates its tables lazily; create them the way it does.
+		if ( class_exists( ActionScheduler_StoreSchema::class ) && ! $this->has_action_scheduler_tables() ) {
+			( new ActionScheduler_StoreSchema() )->register_tables( true );
+			( new ActionScheduler_LoggerSchema() )->register_tables( true );
+		}
 		if ( ! class_exists( ActionScheduler_SimpleSchedule::class ) || ! $this->has_action_scheduler_tables() ) {
 			throw new RuntimeException( 'Action Scheduler is not active or its tables are missing. It is installed by .wp-env.json; restart wp-env.' );
 		}
