@@ -3,9 +3,11 @@ name: risk-gate
 # Labels each pull request by risk (RISK.md), then passes or fails the
 # required "risk-gate" check:
 #   low    -> pass
-#   medium -> pass once the PR has the `lead-approved` label
+#   medium -> pass once the PR has the `lead-approved` label, added by Mike's
+#             account (the lead acts through it)
 #   high   -> pass once the PR has the `mike-approved` label, added by Mike
-# The `needs-human` label forces high.
+# The `needs-human` label forces high, and so does any change under .github/.
+# Rules: .github/scripts/risk-gate.mjs, run from the PR's base commit.
 
 on:
   pull_request:
@@ -33,48 +35,33 @@ jobs:
         with:
           sync-labels: true
 
+      # The decision runs from the PR's base commit, never the PR's own copy,
+      # so a PR cannot change the rules it is judged by. Only APPROVERS'
+      # approval labels count: the Performant Agent bot's never do (row 40).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # Only until risk-gate.mjs is on the base branch (the PR that adds it).
+      - if: hashFiles('base/.github/scripts/risk-gate.mjs') == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: base
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
       - name: Decide
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          MIKE: Mike-pw
           AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: |
-          set -euo pipefail
-          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          has() { grep -qx "$1" <<<"$labels"; }
-
-          if has "risk:high" || has "needs-human"; then tier=high
-          elif has "risk:medium"; then tier=medium
-          elif has "risk:low"; then tier=low
-          else tier=medium
-          fi
-
-          # Dependabot updates that only touch dependency files or workflow
-          # action versions are routine: the lead reviews them (RISK.md).
-          if [ "$AUTHOR" = "dependabot[bot]" ] && ! has "needs-human"; then
-            other=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \
-              | grep -Ev '(^|/)(package(-lock)?\.json|composer\.(json|lock))$|^\.github/workflows/' || true)
-            if [ -z "$other" ]; then tier=medium; fi
-          fi
-          echo "Risk tier: $tier"
-          echo "### Risk tier: $tier" >> "$GITHUB_STEP_SUMMARY"
-
-          case "$tier" in
-            low)
-              echo "Low risk: no approval needed." ;;
-            medium)
-              if has "lead-approved"; then echo "Approved by the lead."
-              else echo "::error::Medium risk: waiting for the lead's review (label lead-approved)."; exit 1; fi ;;
-            high)
-              if ! has "mike-approved"; then
-                echo "::error::High risk: waiting for Mike (label mike-approved)."; exit 1
-              fi
-              actor=$(gh api "repos/$REPO/issues/$PR/events" --paginate \
-                --jq '[.[] | select(.event=="labeled" and .label.name=="mike-approved")] | last | .actor.login')
-              if [ "$actor" != "$MIKE" ]; then
-                echo "::error::mike-approved was added by '$actor', not $MIKE."; exit 1
-              fi
-              echo "Approved by Mike." ;;
-          esac
+          APPROVERS: Mike-pw
+        run: node base/.github/scripts/risk-gate.mjs
