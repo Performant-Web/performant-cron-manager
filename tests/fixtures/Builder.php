@@ -338,8 +338,12 @@ final class Builder {
 			( new ActionScheduler_StoreSchema() )->register_tables( true );
 			( new ActionScheduler_LoggerSchema() )->register_tables( true );
 		}
-		if ( ! class_exists( ActionScheduler_SimpleSchedule::class ) || ! $this->has_action_scheduler_tables() ) {
-			throw new RuntimeException( 'Action Scheduler is not active or its tables are missing. It is installed by .wp-env.json; restart wp-env.' );
+		if ( ! class_exists( ActionScheduler_SimpleSchedule::class ) ) {
+			throw new RuntimeException( 'Action Scheduler is not active. It is installed by .wp-env.json; restart wp-env.' );
+		}
+		if ( ! $this->has_action_scheduler_tables() ) {
+			global $wpdb;
+			throw new RuntimeException( sprintf( 'Action Scheduler table %s is missing and could not be created. Last database error: %s', $wpdb->prefix . 'actionscheduler_actions', $wpdb->last_error ) );
 		}
 	}
 
