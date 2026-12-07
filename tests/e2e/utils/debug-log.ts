@@ -1,0 +1,29 @@
+import { execFileSync } from 'node:child_process';
+
+// wp-content/debug.log of wp-env's tests site, read and cleared through the tests-cli container.
+const PLUGIN_PATH = 'plugins/performant-cron-manager/';
+
+function testsCli( script: string ): string {
+	return execFileSync( 'npx', [ 'wp-env', 'run', 'tests-cli', 'sh', '-c', script ], {
+		encoding: 'utf8',
+		stdio: [ 'ignore', 'pipe', 'ignore' ],
+	} );
+}
+
+export function clearDebugLog(): void {
+	testsCli( ': > wp-content/debug.log' );
+}
+
+export function readDebugLog(): string {
+	return testsCli( 'cat wp-content/debug.log 2>/dev/null || true' );
+}
+
+/**
+ * Lines that are ours: anything mentioning our plugin's files, and any fatal error.
+ * Core and other plugins may log deprecations on trunk or new PHP versions; those aren't ours to fix.
+ */
+export function ourLogLines( log: string ): string[] {
+	return log
+		.split( '\n' )
+		.filter( ( line ) => line.includes( PLUGIN_PATH ) || /PHP Fatal error/.test( line ) );
+}
