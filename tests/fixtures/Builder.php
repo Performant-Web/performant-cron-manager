@@ -339,7 +339,7 @@ final class Builder {
 			( new ActionScheduler_LoggerSchema() )->register_tables( true );
 		}
 		if ( ! class_exists( ActionScheduler_SimpleSchedule::class ) ) {
-			throw new RuntimeException( 'Action Scheduler is not active. It is installed by .wp-env.json; restart wp-env.' );
+			throw new RuntimeException( 'Action Scheduler is not active (active plugins: ' . implode( ', ', (array) get_option( 'active_plugins', array() ) ) . '). It is installed by .wp-env.json; restart wp-env.' );
 		}
 		if ( ! $this->has_action_scheduler_tables() ) {
 			global $wpdb;
