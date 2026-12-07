@@ -18,6 +18,11 @@ require_once dirname( __DIR__ ) . '/fixtures/Builder.php';
  */
 class FixtureBuilderTest extends WP_UnitTestCase {
 
+	/**
+	 * Builder under test.
+	 *
+	 * @var Builder
+	 */
 	private Builder $builder;
 
 	public function set_up() {
@@ -91,6 +96,7 @@ class FixtureBuilderTest extends WP_UnitTestCase {
 			$counts[ $status ] = (int) $store->query_actions(
 				array(
 					'status'   => $status,
+					'search'   => Builder::HOOK_PREFIX, // Action Scheduler schedules a few actions of its own.
 					'per_page' => -1,
 				),
 				'count'
@@ -104,6 +110,7 @@ class FixtureBuilderTest extends WP_UnitTestCase {
 		$past_due = (int) $store->query_actions(
 			array(
 				'status'       => 'pending',
+				'search'       => Builder::HOOK_PREFIX,
 				'date'         => as_get_datetime_object(),
 				'date_compare' => '<=',
 				'per_page'     => -1,
@@ -115,6 +122,7 @@ class FixtureBuilderTest extends WP_UnitTestCase {
 		$failed = $store->query_actions(
 			array(
 				'status'   => 'failed',
+				'search'   => Builder::HOOK_PREFIX,
 				'per_page' => 1,
 			)
 		);

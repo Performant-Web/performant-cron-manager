@@ -46,14 +46,14 @@ final class Builder {
 	 * Action Scheduler hooks: name => recurring interval in seconds (0 = single action).
 	 */
 	private const AS_HOOKS = array(
-		'wc_cleanup_draft_orders'        => DAY_IN_SECONDS,
-		'wc_admin_import_order'          => 0,
-		'wc_product_lookup_update'       => 0,
-		'wc_webhook_deliver'             => 0,
-		'mailer_queue_send'              => 0,
-		'subscriptions_renewal_payment'  => 0,
-		'analytics_aggregate_daily'      => DAY_IN_SECONDS,
-		'feed_generate_product_feed'     => HOUR_IN_SECONDS,
+		'wc_cleanup_draft_orders'       => DAY_IN_SECONDS,
+		'wc_admin_import_order'         => 0,
+		'wc_product_lookup_update'      => 0,
+		'wc_webhook_deliver'            => 0,
+		'mailer_queue_send'             => 0,
+		'subscriptions_renewal_payment' => 0,
+		'analytics_aggregate_daily'     => DAY_IN_SECONDS,
+		'feed_generate_product_feed'    => HOUR_IN_SECONDS,
 	);
 
 	private const AS_GROUPS = array( 'woocommerce-db-updates', 'wc-admin-data', 'mailer', 'subscriptions' );
@@ -123,7 +123,8 @@ final class Builder {
 
 		for ( $done = 0; $done < $count; $done += self::BATCH ) {
 			$rows = array();
-			for ( $i = $done; $i < min( $count, $done + self::BATCH ); $i++ ) {
+			$end  = min( $count, $done + self::BATCH );
+			for ( $i = $done; $i < $end; $i++ ) {
 				$name   = $hooks[ $i % count( $hooks ) ];
 				$rows[] = $this->action_row( self::HOOK_PREFIX . $name, self::AS_HOOKS[ $name ], $i, $groups, $now );
 			}
@@ -210,7 +211,7 @@ final class Builder {
 					array(
 						'id'      => $i,
 						'options' => array(
-							'retry' => $i % 2 === 0,
+							'retry' => 0 === $i % 2,
 							'tags'  => array( 'a', 'b' ),
 						),
 					),

@@ -2,8 +2,8 @@
 /**
  * WP-CLI script: build the small or large fixture on wp-env's tests site (factory QUALITY.md §4).
  *
- *   npm run fixtures:small   # 20 cron events, 1,000 Action Scheduler rows (seconds)
- *   npm run fixtures:large   # 10,000 cron events, 200,000 Action Scheduler rows (minutes; nightly)
+ * Run it with `npm run fixtures:small` (20 cron events, 1,000 Action Scheduler rows; seconds)
+ * or `npm run fixtures:large` (10,000 cron events, 200,000 Action Scheduler rows; nightly).
  *
  * Re-running replaces the previous fixture; nothing else on the site is touched.
  * Posts, products, orders and links from QUALITY.md §4 are added when a feature needs them (F7 needs future posts).
