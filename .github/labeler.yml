@@ -10,6 +10,7 @@ risk:high:
           # Direction: what the product is and how agents work on it
           - "SPEC.md"
           - "ROADMAP.md"
+          - "AGENTS.md"
           - "CLAUDE.md"
           # Automation, security and supply chain
           - ".github/**"
