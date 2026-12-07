@@ -1,13 +1,16 @@
 name: ci
 
-# Every pull request: lint (PHPCS + PHPStan), PHPUnit and Playwright on the version
-# matrix (factory research/wp-env-matrix.json), and WordPress.org Plugin Check.
-# Reports, traces, videos and debug.log are always uploaded.
+# Every pull request: lint (PHPCS + PHPStan), PHPUnit, the small fixture and Playwright on
+# the version matrix (factory research/wp-env-matrix.json), and WordPress.org Plugin Check.
+# Nightly and manual runs also build the large fixture (QUALITY.md §4).
+# Reports, traces, videos, debug.log and the server logs are always uploaded.
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 3 * * *" # nightly: adds the large fixture build
   workflow_dispatch:
 
 permissions:
@@ -34,6 +37,9 @@ jobs:
 
       - run: composer install --no-interaction --no-progress
 
+      - name: composer.lock matches composer.json
+        run: composer validate --no-check-publish
+
       - name: PHPCS
         run: composer phpcs
 
@@ -52,6 +58,8 @@ jobs:
           - name: oldest-supported
             php: "8.0"
             core: "https://wordpress.org/wordpress-6.8.zip"
+            # Action Scheduler 4.2 needs WordPress 6.9; 4.1.0 is the newest that runs on 6.8.
+            action_scheduler: "https://downloads.wordpress.org/plugin/action-scheduler.4.1.0.zip"
           - name: most-common
             php: "8.3"
             core: ""
@@ -81,10 +89,12 @@ jobs:
         env:
           PHP_VERSION: ${{ matrix.php }}
           CORE: ${{ matrix.core }}
+          ACTION_SCHEDULER: ${{ matrix.action_scheduler }}
         run: |
           node -e '
             const o = { phpVersion: process.env.PHP_VERSION };
             if (process.env.CORE) o.core = process.env.CORE;
+            if (process.env.ACTION_SCHEDULER) o.plugins = [process.env.ACTION_SCHEDULER];
             require("fs").writeFileSync(".wp-env.override.json", JSON.stringify(o, null, 2));
           '
           cat .wp-env.override.json
@@ -93,10 +103,17 @@ jobs:
         run: npx wp-env start
 
       - name: Versions
-        run: npx wp-env run tests-cli sh -c 'php -v | head -1; wp core version'
+        run: npx wp-env run tests-cli sh -c 'php -v | head -1; wp core version; wp plugin list --fields=name,status,version'
 
       - name: PHPUnit
         run: npm run test:php
+
+      - name: Build the small fixture
+        run: npm run fixtures:small
+
+      - name: Build the large fixture (nightly and manual runs)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: npm run fixtures:large
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
@@ -110,6 +127,8 @@ jobs:
           mkdir -p artifacts
           npx wp-env run tests-cli sh -c 'cat wp-content/debug.log 2>/dev/null || true' > artifacts/debug.log || true
           npx wp-env run cli sh -c 'cat wp-content/debug.log 2>/dev/null || true' > artifacts/debug-dev-site.log || true
+          # Web server and PHP container logs for both sites.
+          npx wp-env logs all --watch=false > artifacts/wp-env.log 2>&1 || true
 
       - name: Upload report, traces, videos and debug.log
         if: always()
