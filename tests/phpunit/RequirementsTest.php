@@ -41,6 +41,12 @@ class RequirementsTest extends WP_UnitTestCase {
 		$this->assertCount( 2, Requirements::unmet( '7.4.0', '6.5' ) );
 	}
 
+	public function test_are_met_agrees_with_unmet() {
+		$this->assertTrue( Requirements::are_met( '8.0.0', '6.8-RC1' ) );
+		$this->assertFalse( Requirements::are_met( '7.4.33', '6.8' ) );
+		$this->assertFalse( Requirements::are_met( '8.3.0', '6.7.2' ) );
+	}
+
 	public function test_plugin_header_matches_the_minimums() {
 		$data = get_plugin_data( PERFCRON_FILE, false, false );
 		$this->assertSame( Requirements::MIN_PHP, $data['RequiresPHP'] );
