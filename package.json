@@ -1,0 +1,21 @@
+{
+	"name": "performant-cron-manager",
+	"private": true,
+	"description": "See every scheduled task and background job, run them safely, and know when cron stops.",
+	"license": "GPL-2.0-or-later",
+	"engines": {
+		"node": ">=20"
+	},
+	"scripts": {
+		"env": "wp-env",
+		"test:php": "wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager vendor/bin/phpunit",
+		"test:e2e": "playwright test",
+		"dist": "rm -rf dist && mkdir -p dist/performant-cron-manager && rsync -a --exclude-from=.distignore ./ dist/performant-cron-manager/"
+	},
+	"devDependencies": {
+		"@playwright/test": "^1.65.2",
+		"@wordpress/e2e-test-utils-playwright": "^3.4.0",
+		"@wordpress/env": "^12.3.0",
+		"@wordpress/scripts": "^37.3.0"
+	}
+}

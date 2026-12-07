@@ -1,0 +1,140 @@
+name: ci
+
+# Every pull request: lint (PHPCS + PHPStan), PHPUnit and Playwright on the version
+# matrix (factory research/wp-env-matrix.json), and WordPress.org Plugin Check.
+# Reports, traces, videos and debug.log are always uploaded.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.3"
+          tools: composer:v2
+          coverage: none
+
+      - run: composer install --no-interaction --no-progress
+
+      - name: PHPCS
+        run: composer phpcs
+
+      - name: PHPStan
+        run: composer phpstan
+
+  tests:
+    name: tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # From factory research/wp-env-matrix.json (DECISIONS.md row 29).
+          - name: oldest-supported
+            php: "8.0"
+            core: "https://wordpress.org/wordpress-6.8.zip"
+          - name: most-common
+            php: "8.3"
+            core: ""
+          - name: newest
+            php: "8.5"
+            core: "WordPress/WordPress#master"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.3"
+          tools: composer:v2
+          coverage: none
+
+      # composer.json pins the platform to PHP 8.0, so vendor/ runs on every matrix PHP.
+      - run: composer install --no-interaction --no-progress
+      - run: npm ci
+
+      - name: Version override for this matrix entry
+        env:
+          PHP_VERSION: ${{ matrix.php }}
+          CORE: ${{ matrix.core }}
+        run: |
+          node -e '
+            const o = { phpVersion: process.env.PHP_VERSION };
+            if (process.env.CORE) o.core = process.env.CORE;
+            require("fs").writeFileSync(".wp-env.override.json", JSON.stringify(o, null, 2));
+          '
+          cat .wp-env.override.json
+
+      - name: Start wp-env
+        run: npx wp-env start
+
+      - name: Versions
+        run: npx wp-env run tests-cli sh -c 'php -v | head -1; wp core version'
+
+      - name: PHPUnit
+        run: npm run test:php
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright
+        run: npm run test:e2e
+
+      - name: Collect debug.log
+        if: always()
+        run: |
+          mkdir -p artifacts
+          npx wp-env run tests-cli sh -c 'cat wp-content/debug.log 2>/dev/null || true' > artifacts/debug.log || true
+          npx wp-env run cli sh -c 'cat wp-content/debug.log 2>/dev/null || true' > artifacts/debug-dev-site.log || true
+
+      - name: Upload report, traces, videos and debug.log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ matrix.name }}
+          path: |
+            artifacts/
+            !artifacts/storage-states/
+          if-no-files-found: warn
+          retention-days: 14
+
+  plugin-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Check what ships to wordpress.org: the repo minus .distignore.
+      - name: Build the distributable
+        run: npm run dist
+
+      - uses: wordpress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
+        with:
+          build-dir: ./dist/performant-cron-manager
+          slug: performant-cron-manager
