@@ -1,13 +1,16 @@
 name: ci
 
-# Every pull request: lint (PHPCS + PHPStan), PHPUnit and Playwright on the version
-# matrix (factory research/wp-env-matrix.json), and WordPress.org Plugin Check.
-# Reports, traces, videos and debug.log are always uploaded.
+# Every pull request: lint (PHPCS + PHPStan), PHPUnit, the small fixture and Playwright on
+# the version matrix (factory research/wp-env-matrix.json), and WordPress.org Plugin Check.
+# Nightly and manual runs also build the large fixture (QUALITY.md §4).
+# Reports, traces, videos, debug.log and the server logs are always uploaded.
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 3 * * *" # nightly: adds the large fixture build
   workflow_dispatch:
 
 permissions:
@@ -100,6 +103,13 @@ jobs:
 
       - name: PHPUnit
         run: npm run test:php
+
+      - name: Build the small fixture
+        run: npm run fixtures:small
+
+      - name: Build the large fixture (nightly and manual runs)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: npm run fixtures:large
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
