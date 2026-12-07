@@ -92,7 +92,11 @@ final class Builder {
 			$args       = $this->cron_args( $i );
 			// About one in ten is past due (up to two hours late); the rest spread over the next week.
 			$offset    = mt_rand( 1, 10 ) === 1 ? -mt_rand( 60, 2 * HOUR_IN_SECONDS ) : mt_rand( 60, WEEK_IN_SECONDS ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rand_mt_rand
-			$timestamp = $now + $offset + $i; // + $i keeps every event's slot unique.
+			$timestamp = $now + $offset;
+			$key       = md5( serialize( $args ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- WordPress keys cron events this way.
+			while ( isset( $cron[ $timestamp ][ self::HOOK_PREFIX . $name ][ $key ] ) ) {
+				++$timestamp; // Same hook, args and second would overwrite an event; move it along.
+			}
 
 			$event = array(
 				'schedule' => $recurrence,
@@ -101,7 +105,7 @@ final class Builder {
 			if ( false !== $recurrence ) {
 				$event['interval'] = $schedules[ $recurrence ]['interval'];
 			}
-			$cron[ $timestamp ][ self::HOOK_PREFIX . $name ][ md5( serialize( $args ) ) ] = $event; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- WordPress keys cron events this way.
+			$cron[ $timestamp ][ self::HOOK_PREFIX . $name ][ $key ] = $event;
 		}
 
 		ksort( $cron );
@@ -339,11 +343,11 @@ final class Builder {
 			( new ActionScheduler_LoggerSchema() )->register_tables( true );
 		}
 		if ( ! class_exists( ActionScheduler_SimpleSchedule::class ) ) {
-			throw new RuntimeException( 'Action Scheduler is not active (active plugins: ' . implode( ', ', (array) get_option( 'active_plugins', array() ) ) . '). It is installed by .wp-env.json; restart wp-env.' );
+			throw new RuntimeException( esc_html( 'Action Scheduler is not active (active plugins: ' . implode( ', ', (array) get_option( 'active_plugins', array() ) ) . '). It is installed by .wp-env.json; restart wp-env.' ) );
 		}
 		if ( ! $this->has_action_scheduler_tables() ) {
 			global $wpdb;
-			throw new RuntimeException( sprintf( 'Action Scheduler table %s is missing and could not be created. Last database error: %s', $wpdb->prefix . 'actionscheduler_actions', $wpdb->last_error ) );
+			throw new RuntimeException( esc_html( sprintf( 'Action Scheduler table %s is missing and could not be created. Last database error: %s', $wpdb->prefix . 'actionscheduler_actions', $wpdb->last_error ) ) );
 		}
 	}
 

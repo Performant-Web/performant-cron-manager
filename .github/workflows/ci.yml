@@ -58,6 +58,8 @@ jobs:
           - name: oldest-supported
             php: "8.0"
             core: "https://wordpress.org/wordpress-6.8.zip"
+            # Action Scheduler 4.2 needs WordPress 6.9; 4.1.0 is the newest that runs on 6.8.
+            action_scheduler: "https://downloads.wordpress.org/plugin/action-scheduler.4.1.0.zip"
           - name: most-common
             php: "8.3"
             core: ""
@@ -87,10 +89,12 @@ jobs:
         env:
           PHP_VERSION: ${{ matrix.php }}
           CORE: ${{ matrix.core }}
+          ACTION_SCHEDULER: ${{ matrix.action_scheduler }}
         run: |
           node -e '
             const o = { phpVersion: process.env.PHP_VERSION };
             if (process.env.CORE) o.core = process.env.CORE;
+            if (process.env.ACTION_SCHEDULER) o.plugins = [process.env.ACTION_SCHEDULER];
             require("fs").writeFileSync(".wp-env.override.json", JSON.stringify(o, null, 2));
           '
           cat .wp-env.override.json

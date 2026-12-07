@@ -41,11 +41,16 @@ $perfcron_builder = new Builder();
 $perfcron_start   = microtime( true );
 
 $perfcron_builder->reset();
-WP_CLI::log( 'Cron events: ' . $perfcron_builder->cron_events( $perfcron_sizes[ $perfcron_size ]['cron'] ) );
+$perfcron_cron = $perfcron_builder->cron_events( $perfcron_sizes[ $perfcron_size ]['cron'] );
+WP_CLI::log( "Cron events: {$perfcron_cron}" );
 try {
-	WP_CLI::log( 'Action Scheduler actions: ' . $perfcron_builder->action_scheduler_rows( $perfcron_sizes[ $perfcron_size ]['as'] ) );
+	$perfcron_as = $perfcron_builder->action_scheduler_rows( $perfcron_sizes[ $perfcron_size ]['as'] );
 } catch ( RuntimeException $e ) {
 	WP_CLI::error( $e->getMessage() );
+}
+WP_CLI::log( "Action Scheduler actions: {$perfcron_as}" );
+if ( $perfcron_cron !== $perfcron_sizes[ $perfcron_size ]['cron'] || $perfcron_as !== $perfcron_sizes[ $perfcron_size ]['as'] ) {
+	WP_CLI::error( 'The fixture has the wrong number of rows.' );
 }
 
 WP_CLI::success( sprintf( '%s fixture built in %.1f s.', $perfcron_size, microtime( true ) - $perfcron_start ) );
