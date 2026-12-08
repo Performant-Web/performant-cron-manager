@@ -83,6 +83,17 @@ jobs:
       - name: Build the distributable
         run: npm run dist
 
+      # The release zip, as WordPress.org will receive it.
+      - name: Zip it
+        working-directory: dist
+        run: zip -qr performant-cron-manager.zip performant-cron-manager
+
+      # Everything a WordPress.org reviewer would bounce (factory WPORG.md, factory#123).
+      - name: WordPress.org readiness
+        uses: Performant-Web/factory/.github/actions/wporg-readiness@77534cdce626c4bef3d7b0ccba7d01802d7d673f # factory#123
+        with:
+          zip: dist/performant-cron-manager.zip
+
       - uses: wordpress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
         with:
           build-dir: ./dist/performant-cron-manager
