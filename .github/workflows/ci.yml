@@ -100,8 +100,9 @@ jobs:
       pull-requests: read # the docs-only check lists the PR's files
     uses: Performant-Web/factory/.github/workflows/wp-stack.yml@c7b51dc9826a5b1ac2e31d47153a0aa0e5697edf # factory#119
     with:
-      # Push: most-common only. Otherwise by event: PRs "pr", scheduled and manual "nightly".
-      mode: ${{ github.event_name == 'push' && 'push' || '' }}
+      # Push: most-common only. A WordPress release bump (wp-release/<version>, factory#124):
+      # the full matrix. Otherwise by event: PRs "pr", scheduled and manual "nightly".
+      mode: ${{ github.event_name == 'push' && 'push' || (startsWith(github.head_ref, 'wp-release/') && 'nightly' || '') }}
       skip-docs-only: true
       # Action Scheduler 4.2 needs WordPress 6.9; 4.1.0 is the newest that runs on 6.8.
       companions: >-
