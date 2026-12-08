@@ -65,6 +65,8 @@ jobs:
         status=0
         npm run test:php || status=1
         node "$WP_STACK_DIR/bin/accounts.mjs" || status=1
+        # The browser is Chrome stable; Playwright needs only its ffmpeg, for the videos.
+        npx playwright install ffmpeg || status=1
         npm run test:e2e || status=1
         node .github/scripts/debug-log.mjs "$WP_STACK_DIR/logs" || status=1
         exit "$status"
