@@ -16,6 +16,9 @@ Read first: `SPEC.md` (what to build), `ROADMAP.md` (what's next), and the facto
 
 ```bash
 npx @wordpress/env start                 # http://localhost:8888 (admin / password)
+# Action Scheduler isn't in .wp-env.json: CI adds the right version per WordPress version
+# (ci.yml companions). Locally, put it in .wp-env.override.json:
+#   {"plugins": ["https://downloads.wordpress.org/plugin/action-scheduler.4.2.0.zip"]}
 composer install && npm ci
 composer lint                            # PHPCS (WordPress Coding Standards) + PHPStan
 npx wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager vendor/bin/phpunit
@@ -27,7 +30,7 @@ npm run fixtures:large                   # 10k cron events, 200k Action Schedule
 
 1. A failing test that reproduces the issue was written first, and it now passes.
 2. `composer lint`, PHPUnit and the full Playwright suite pass locally in wp-env.
-3. `wp-content/debug.log` is empty after the run (no notices, warnings or deprecations from our files).
+3. `wp-content/debug.log` is empty after the run (no notices, warnings or deprecations from our files). CI checks both sites' logs (`.github/scripts/debug-log.mjs`).
 4. Performance budgets in SPEC §10 still hold (the CI perf job will check; run it locally if you touched cron-time code).
 5. If behaviour changed: SPEC.md, readme.txt (and its changelog) are updated in the same PR.
 6. PR description: what changed, why, the tests added, screenshots of any UI change, and anything you're unsure about.

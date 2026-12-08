@@ -1,9 +1,20 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 // The e2e tests run against wp-env's tests site (port 8889), so the dev site (8888) keeps its data.
 process.env.WP_ARTIFACTS_PATH ??= path.join( process.cwd(), 'artifacts' );
 process.env.STORAGE_STATE_PATH ??= path.join( process.env.WP_ARTIFACTS_PATH, 'storage-states/admin.json' );
+
+// In CI the factory's wp-stack makes an account per role on each site, with a random
+// password (#16, factory#60). Tests log in as its administrator instead of wp-env's
+// admin / password; other roles are in the same accounts.json. Without
+// WP_STACK_DIR (plain wp-env), @wordpress/e2e-test-utils-playwright keeps admin / password.
+if ( process.env.WP_STACK_DIR ) {
+	const { tests } = JSON.parse( fs.readFileSync( path.join( process.env.WP_STACK_DIR, 'accounts/accounts.json' ), 'utf8' ) );
+	process.env.WP_USERNAME = tests.users.administrator.username;
+	process.env.WP_PASSWORD = tests.users.administrator.password;
+}
 
 const baseURL = process.env.WP_BASE_URL || 'http://localhost:8889';
 
@@ -28,5 +39,12 @@ export default defineConfig( {
 		screenshot: 'on',
 		video: 'on',
 	},
-	projects: [ { name: 'chromium', use: { ...devices[ 'Desktop Chrome' ] } } ],
+	// Google Chrome stable with its sandbox on, as users run it (factory wp-stack README,
+	// factory#61). Never --no-sandbox.
+	projects: [
+		{
+			name: 'chrome',
+			use: { ...devices[ 'Desktop Chrome' ], channel: 'chrome', launchOptions: { chromiumSandbox: true } },
+		},
+	],
 } );
