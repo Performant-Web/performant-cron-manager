@@ -14,6 +14,15 @@ export function clearDebugLog(): void {
 	testsCli( ': > wp-content/debug.log' );
 }
 
+/** Test-only switch: a deliberate PHP notice from our plugin's folder (tests/e2e/fixtures/deliberate-notice.php). */
+export function deliberateNotice( on: boolean ): void {
+	testsCli(
+		on
+			? 'mkdir -p wp-content/mu-plugins && cp wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/deliberate-notice-loader.php wp-content/mu-plugins/perfcron-deliberate-notice.php'
+			: 'rm -f wp-content/mu-plugins/perfcron-deliberate-notice.php'
+	);
+}
+
 export function readDebugLog(): string {
 	return testsCli( 'cat wp-content/debug.log 2>/dev/null || true' );
 }
