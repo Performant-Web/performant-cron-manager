@@ -20,6 +20,7 @@ use WP_UnitTestCase;
  */
 class RestTest extends WP_UnitTestCase {
 
+	private const NS     = 'performant-cron-test/v1';
 	private const OPTION = 'perfcron_test_rest_settings';
 
 	/**
@@ -46,7 +47,7 @@ class RestTest extends WP_UnitTestCase {
 			Field::integer( 'after_hours', 2, 1, 24, 'Hours' )
 		);
 
-		$rest = new Rest( 'performant-cron/v1' );
+		$rest = new Rest( self::NS );
 		$rest->route(
 			'/ping',
 			'POST',
@@ -67,12 +68,12 @@ class RestTest extends WP_UnitTestCase {
 		( new SettingsRoutes( $this->settings ) )->add_to( $rest );
 		$rest->hook();
 
-		$GLOBALS['wp_rest_server'] = null;
+		$GLOBALS['wp_rest_server'] = null; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- core global.
 		rest_get_server();
 	}
 
 	public function tear_down() {
-		$GLOBALS['wp_rest_server'] = null;
+		$GLOBALS['wp_rest_server'] = null; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- core global.
 		parent::tear_down();
 	}
 
@@ -87,7 +88,7 @@ class RestTest extends WP_UnitTestCase {
 	 */
 	private function call( string $method, string $path, array $body = array(), ?string $role = 'administrator', bool $nonce = true ) {
 		wp_set_current_user( $role ? self::factory()->user->create( array( 'role' => $role ) ) : 0 );
-		$request = new WP_REST_Request( $method, '/performant-cron/v1' . $path );
+		$request = new WP_REST_Request( $method, '/' . self::NS . $path );
 		if ( $body ) {
 			$request->set_header( 'Content-Type', 'application/json' );
 			$request->set_body( (string) wp_json_encode( $body ) );
@@ -172,6 +173,8 @@ class RestTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Invalid settings are rejected with one error shape and nothing is saved.
+	 *
 	 * @dataProvider invalid_settings
 	 *
 	 * @param array<string, mixed> $body  Body.

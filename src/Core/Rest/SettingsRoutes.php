@@ -42,8 +42,9 @@ final class SettingsRoutes {
 	 * @return array<string, mixed>|WP_Error
 	 */
 	private function update( WP_REST_Request $request ): array|WP_Error {
+		// A JSON body such as "5" decodes to a scalar, whatever the stubs say.
 		$body = $request->get_json_params();
-		$body = is_array( $body ) ? $body : array();
+		$body = is_array( $body ) ? $body : array(); // @phpstan-ignore function.alreadyNarrowedType
 		$done = $this->settings->update( $body );
 		return is_wp_error( $done ) ? $done : $this->settings->all();
 	}

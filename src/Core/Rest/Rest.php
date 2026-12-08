@@ -25,21 +25,27 @@ final class Rest {
 	/**
 	 * Create the REST base.
 	 *
-	 * @param string $namespace REST namespace, such as performant-cron/v1.
+	 * @param string $rest_namespace REST namespace, such as performant-cron/v1.
 	 */
-	public function __construct( private string $namespace ) {}
+	public function __construct( private string $rest_namespace ) {}
 
 	/**
 	 * Add a route.
 	 *
-	 * @param string                                $path       Path, starting with a slash.
-	 * @param string                                $method     HTTP method.
-	 * @param string                                $capability Capability the user needs (network: manage_network_options).
-	 * @param callable                              $handler    Receives the WP_REST_Request; returns data or WP_Error.
-	 * @param array<string, array<string, mixed>>   $args       Argument name => JSON schema.
+	 * @param string                              $path       Path, starting with a slash.
+	 * @param string                              $method     HTTP method.
+	 * @param string                              $capability Capability the user needs (network: manage_network_options).
+	 * @param callable                            $handler    Receives the WP_REST_Request; returns data or WP_Error.
+	 * @param array<string, array<string, mixed>> $args       Argument name => JSON schema.
 	 */
 	public function route( string $path, string $method, string $capability, callable $handler, array $args = array() ): void {
-		$this->routes[] = compact( 'path', 'method', 'capability', 'handler', 'args' );
+		$this->routes[] = array(
+			'path'       => $path,
+			'method'     => $method,
+			'capability' => $capability,
+			'handler'    => $handler,
+			'args'       => $args,
+		);
 	}
 
 	/**
@@ -55,8 +61,8 @@ final class Rest {
 	public function register_routes(): void {
 		foreach ( $this->routes as $route ) {
 			register_rest_route(
-				$this->namespace,
-				$route['path'],
+				$this->rest_namespace, // @phpstan-ignore argument.type
+				$route['path'], // @phpstan-ignore argument.type
 				array(
 					'methods'             => $route['method'],
 					'permission_callback' => fn( WP_REST_Request $request ) => $this->authorize( $request, $route['capability'] ),
