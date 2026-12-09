@@ -8,10 +8,11 @@ name: risk-gate-labels
 #
 # A job skipped by its `if` reports success under its name, and a success
 # named `risk-gate` satisfies the required check. So this job's id is not
-# risk-gate, and it is named risk-gate only when it runs; skipped, it is
-# "label (ignored)" and leaves the last risk-gate result standing. Skipped, it
-# also takes a concurrency group of its own, so it never cancels a gate run in
-# progress. agent-selftest.yml checks this live, and
+# risk-gate, and its name is an expression that gives risk-gate only when it
+# runs. GitHub doesn't evaluate a skipped job's name: the skipped check shows
+# the expression's text, never risk-gate, and the last risk-gate result
+# stands (seen live in agent-selftest, #140). Skipped, it also takes a
+# concurrency group of its own, so it never cancels a gate run in progress. agent-selftest.yml checks this live, and
 # risk-gate-workflows.test.mjs keeps the filter in step with GATE_LABELS and
 # the steps identical to risk-gate.yml's.
 #

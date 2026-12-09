@@ -32,7 +32,9 @@ const expr = ( yml, key ) => {
 	return m[ 1 ];
 };
 
-// The name is `<cond> && 'risk-gate' || 'label (ignored)'`.
+// The name is `<cond> && 'risk-gate' || 'label (ignored)'`. GitHub evaluates it
+// only for a job that runs: a skipped job's check shows the expression's text,
+// which is never risk-gate either (agent-gate-selftest.mjs checks that live).
 const name = expr( labels, 'name' );
 const nameParts = /^\((.*)\) && 'risk-gate' \|\| 'label \(ignored\)'$/.exec( name );
 const cond = nameParts?.[ 1 ];
