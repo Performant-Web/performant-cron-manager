@@ -104,8 +104,28 @@ class RunLogTest extends WP_UnitTestCase {
 	 * Rows come back newest first, limited.
 	 */
 	public function test_record_and_recent(): void {
-		$this->assertTrue( $this->log->record( $this->row( array( 'hook' => 'old', 'started_at' => '2026-01-01 00:00:00' ) ) ) );
-		$this->assertTrue( $this->log->record( $this->row( array( 'hook' => 'new', 'started_at' => '2026-01-02 00:00:00', 'status' => 'error', 'error' => 'boom in a.php:3' ) ) ) );
+		$this->assertTrue(
+			$this->log->record(
+				$this->row(
+					array(
+						'hook'       => 'old',
+						'started_at' => '2026-01-01 00:00:00',
+					)
+				)
+			)
+		);
+		$this->assertTrue(
+			$this->log->record(
+				$this->row(
+					array(
+						'hook'       => 'new',
+						'started_at' => '2026-01-02 00:00:00',
+						'status'     => 'error',
+						'error'      => 'boom in a.php:3',
+					)
+				)
+			)
+		);
 		$rows = $this->log->recent( 1 );
 		$this->assertCount( 1, $rows );
 		$this->assertSame( 'new', $rows[0]['hook'] );
@@ -128,9 +148,23 @@ class RunLogTest extends WP_UnitTestCase {
 	 */
 	public function test_prune_by_age_then_cap(): void {
 		$now = time();
-		$this->log->record( $this->row( array( 'hook' => 'ancient', 'started_at' => gmdate( 'Y-m-d H:i:s', $now - 30 * DAY_IN_SECONDS ) ) ) );
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'ancient',
+					'started_at' => gmdate( 'Y-m-d H:i:s', $now - 30 * DAY_IN_SECONDS ),
+				)
+			)
+		);
 		for ( $i = 1; $i <= 5; $i++ ) {
-			$this->log->record( $this->row( array( 'hook' => "h$i", 'started_at' => gmdate( 'Y-m-d H:i:s', $now - $i * 60 ) ) ) );
+			$this->log->record(
+				$this->row(
+					array(
+						'hook'       => "h$i",
+						'started_at' => gmdate( 'Y-m-d H:i:s', $now - $i * 60 ),
+					)
+				)
+			);
 		}
 		$deleted = $this->log->prune( 7, 3 );
 		$this->assertSame( 3, $deleted, 'one by age, two by cap' );

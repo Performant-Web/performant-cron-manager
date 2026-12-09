@@ -126,7 +126,7 @@ final class RunLog {
 	public function recent( int $limit = 50 ): array {
 		$suppress = $this->db->suppress_errors( true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} ORDER BY started_at DESC, id DESC LIMIT %d", max( 1, $limit ) ), ARRAY_A );
+		$rows = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} ORDER BY started_at DESC, id DESC LIMIT %d", max( 1, $limit ) ), ARRAY_A ); // @phpstan-ignore argument.type
 		$this->db->suppress_errors( $suppress );
 		return is_array( $rows ) ? $rows : array();
 	}
@@ -143,12 +143,12 @@ final class RunLog {
 			return 0;
 		}
 		$cutoff  = gmdate( 'Y-m-d H:i:s', time() - $max_age_days * DAY_IN_SECONDS );
-		$deleted = $this->delete_batches( $this->db->prepare( "started_at < %s", $cutoff ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$deleted = $this->delete_batches( $this->db->prepare( 'started_at < %s', $cutoff ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$oldest_kept = $this->db->get_var( $this->db->prepare( "SELECT id FROM {$this->table} ORDER BY started_at DESC, id DESC LIMIT 1 OFFSET %d", max( 0, $max_rows - 1 ) ) );
+		$oldest_kept = $this->db->get_var( $this->db->prepare( "SELECT id FROM {$this->table} ORDER BY started_at DESC, id DESC LIMIT 1 OFFSET %d", max( 0, $max_rows - 1 ) ) ); // @phpstan-ignore argument.type
 		if ( null !== $oldest_kept ) {
-			$kept_at = $this->db->get_var( $this->db->prepare( "SELECT started_at FROM {$this->table} WHERE id = %d", $oldest_kept ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$kept_at  = $this->db->get_var( $this->db->prepare( "SELECT started_at FROM {$this->table} WHERE id = %d", $oldest_kept ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared // @phpstan-ignore argument.type
 			$deleted += $this->delete_batches( $this->db->prepare( '(started_at < %s OR (started_at = %s AND id < %d))', $kept_at, $kept_at, $oldest_kept ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		}
 		return $deleted;
@@ -159,7 +159,8 @@ final class RunLog {
 	 *
 	 * @param string $where A prepared WHERE condition.
 	 */
-	private function delete_batches( string $where ): int {
+	private function delete_batches( ?string $where ): int {
+		$where = (string) $where;
 		$total = 0;
 		do {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
