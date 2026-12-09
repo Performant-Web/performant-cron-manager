@@ -13,6 +13,16 @@
 // is low: it merges itself once the full matrix is green (WPORG.md, #124).
 
 const DEPENDABOT = 'dependabot[bot]';
+
+// The labels decide() reads, besides `risk:*`. No other label, added or
+// removed by anyone, can change the decision, so risk-gate-labels.yml runs the
+// gate only for these (#119 item 2). Keep its filter in step with this list:
+// risk-gate-workflows.test.mjs checks it.
+export const GATE_LABELS = Object.freeze( [ 'needs-human', 'lead-approved', 'mike-approved' ] );
+
+export function isGateLabel( name ) {
+	return typeof name === 'string' && ( name.startsWith( 'risk:' ) || GATE_LABELS.includes( name ) );
+}
 const DEPENDENCY_FILE = /(^|\/)(package(-lock)?\.json|composer\.(json|lock))$|^\.github\/workflows\//;
 
 // Who added `name` last, or null if it was never added.
