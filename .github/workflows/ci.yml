@@ -4,6 +4,12 @@ name: ci
 # wp-stack.yml: PHPUnit, the small fixture, Playwright and a clean debug.log on every version
 # entry (factory research/wp-env-matrix.json). Nightly and manual runs add the other stacks and
 # the large fixture (QUALITY.md §4). Reports, traces, videos and every log are always uploaded.
+#
+# Spend (factory#119, factory .github/actions/README.md "ci-plan"): a docs-only PR runs every
+# job, so the required checks are met, but skips their work; a push to main runs lint and the
+# most-common stack (the PR ran every version on the same code); the nightly runs only if main
+# changed since the last successful one, and every Monday regardless. Required jobs are never
+# skipped by `if`: GitHub reports a skipped job as passing.
 
 on:
   pull_request:
@@ -21,29 +27,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
+  # Scheduled runs only: has main changed since the last successful nightly?
+  # Skipped (and free) on every other event.
+  plan:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - id: plan
+        uses: Performant-Web/factory/.github/actions/ci-plan@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
+
+  lint:
+    needs: plan
+    # If the plan fails or is skipped, run.
+    if: always() && needs.plan.outputs.mode != 'skip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # p95 0.4 min (factory#119)
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - id: plan
+        if: github.event_name == 'pull_request'
+        uses: Performant-Web/factory/.github/actions/ci-plan@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
+
+      - name: Nothing to lint
+        if: steps.plan.outputs.docs-only == 'true'
+        run: echo "Docs-only pull request." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.plan.outputs.docs-only != 'true'
         with:
           persist-credentials: false
 
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        if: steps.plan.outputs.docs-only != 'true'
         with:
           php-version: "8.3"
           tools: composer:v2
           coverage: none
 
-      - run: composer install --no-interaction --no-progress
+      - if: steps.plan.outputs.docs-only != 'true'
+        run: composer install --no-interaction --no-progress
 
       - name: composer.lock matches composer.json
+        if: steps.plan.outputs.docs-only != 'true'
         run: composer validate --no-check-publish
 
       - name: PHPCS
+        if: steps.plan.outputs.docs-only != 'true'
         run: composer phpcs
 
       - name: PHPStan
+        if: steps.plan.outputs.docs-only != 'true'
         run: composer phpstan
 
   # PHPUnit, the fixture, Playwright and the debug-log check on every version entry
@@ -52,8 +93,17 @@ jobs:
   # Chrome stable with its sandbox on, every log uploaded. Nightly and manual runs
   # add MySQL 8.0 and 8.4, a Redis object cache, a 128M host and the large fixture.
   stack:
-    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@98b10a47ddaf52e808c579bbe09c4f4aec82fc2b # main, 2026-12-07
+    needs: plan
+    if: always() && needs.plan.outputs.mode != 'skip'
+    permissions:
+      contents: read
+      pull-requests: read # the docs-only check lists the PR's files
+    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
     with:
+      # Push: most-common only. A WordPress release bump (wp-release/<version>, factory#124):
+      # the full matrix. Otherwise by event: PRs "pr", scheduled and manual "nightly".
+      mode: ${{ github.event_name == 'push' && 'push' || (startsWith(github.head_ref, 'wp-release/') && 'nightly' || '') }}
+      skip-docs-only: true
       # Action Scheduler 4.2 needs WordPress 6.9; 4.1.0 is the newest that runs on 6.8.
       companions: >-
         {"oldest-supported": ["https://downloads.wordpress.org/plugin/action-scheduler.4.1.0.zip"],
@@ -71,19 +121,36 @@ jobs:
         node .github/scripts/debug-log.mjs "$WP_STACK_DIR/logs" || status=1
         exit "$status"
 
+  # Not on pushes: the PR checked the same code.
   plugin-check:
+    needs: plan
+    if: always() && needs.plan.outputs.mode != 'skip' && github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10 # p95 2.6 min (factory#119)
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - id: plan
+        if: github.event_name == 'pull_request'
+        uses: Performant-Web/factory/.github/actions/ci-plan@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
+
+      - name: Nothing to check
+        if: steps.plan.outputs.docs-only == 'true'
+        run: echo "Docs-only pull request." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.plan.outputs.docs-only != 'true'
         with:
           persist-credentials: false
 
       # Check what ships to wordpress.org: the repo minus .distignore.
       - name: Build the distributable
+        if: steps.plan.outputs.docs-only != 'true'
         run: npm run dist
 
       - uses: wordpress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
+        if: steps.plan.outputs.docs-only != 'true'
         with:
           build-dir: ./dist/performant-cron-manager
           slug: performant-cron-manager
