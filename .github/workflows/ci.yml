@@ -40,7 +40,7 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - id: plan
-        uses: Performant-Web/factory/.github/actions/ci-plan@c7b51dc9826a5b1ac2e31d47153a0aa0e5697edf # factory#119
+        uses: Performant-Web/factory/.github/actions/ci-plan@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
 
   lint:
     needs: plan
@@ -54,7 +54,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@c7b51dc9826a5b1ac2e31d47153a0aa0e5697edf # factory#119
+        uses: Performant-Web/factory/.github/actions/ci-plan@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
 
       - name: Nothing to lint
         if: steps.plan.outputs.docs-only == 'true'
@@ -98,7 +98,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # the docs-only check lists the PR's files
-    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@c7b51dc9826a5b1ac2e31d47153a0aa0e5697edf # factory#119
+    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
     with:
       # Push: most-common only. A WordPress release bump (wp-release/<version>, factory#124):
       # the full matrix. Otherwise by event: PRs "pr", scheduled and manual "nightly".
@@ -133,7 +133,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@c7b51dc9826a5b1ac2e31d47153a0aa0e5697edf # factory#119
+        uses: Performant-Web/factory/.github/actions/ci-plan@75526d25b704aac85c2990d29d03af6a173bbe37 # main, 2026-12-09 (factory#126)
 
       - name: Nothing to check
         if: steps.plan.outputs.docs-only == 'true'
