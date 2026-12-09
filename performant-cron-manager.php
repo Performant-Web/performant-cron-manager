@@ -21,6 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'PERFCRON_VERSION', '0.1.0' );
+define( 'PERFCRON_DB_VERSION', '1' );
 define( 'PERFCRON_FILE', __FILE__ );
 define( 'PERFCRON_DIR', __DIR__ );
 
