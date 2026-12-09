@@ -87,7 +87,8 @@ final class Rest {
 		if ( ! current_user_can( $capability ) ) {
 			return new WP_Error( 'perfcron_forbidden', __( 'You are not allowed to do that.', 'performant-cron-manager' ), array( 'status' => 403 ) );
 		}
-		if ( ! wp_verify_nonce( (string) $request->get_header( 'X-WP-Nonce' ), 'wp_rest' ) ) {
+		// Application Passwords authenticate with credentials, not a cookie, so there is no nonce to send.
+		if ( null === rest_get_authenticated_app_password() && ! wp_verify_nonce( (string) $request->get_header( 'X-WP-Nonce' ), 'wp_rest' ) ) {
 			return new WP_Error( 'perfcron_bad_nonce', __( 'Your session has expired. Reload the page and try again.', 'performant-cron-manager' ), array( 'status' => 403 ) );
 		}
 		return true;
@@ -104,21 +105,34 @@ final class Rest {
 		foreach ( $args as $name => $schema ) {
 			$value = $request->get_param( $name );
 			if ( null === $value ) {
+				if ( ! empty( $schema['required'] ) ) {
+					return $this->invalid_param( $name, __( 'This field is required.', 'performant-cron-manager' ) );
+				}
 				continue;
 			}
 			$valid = rest_validate_value_from_schema( $value, $schema, $name );
 			if ( is_wp_error( $valid ) ) {
-				return new WP_Error(
-					'perfcron_invalid_param',
-					$valid->get_error_message(),
-					array(
-						'status' => 400,
-						'field'  => $name,
-					)
-				);
+				return $this->invalid_param( $name, $valid->get_error_message() );
 			}
 			$request->set_param( $name, rest_sanitize_value_from_schema( $value, $schema, $name ) );
 		}
 		return call_user_func( $handler, $request );
+	}
+
+	/**
+	 * The one error shape for a bad argument.
+	 *
+	 * @param string $name    Argument name.
+	 * @param string $message Message.
+	 */
+	private function invalid_param( string $name, string $message ): WP_Error {
+		return new WP_Error(
+			'perfcron_invalid_param',
+			$message,
+			array(
+				'status' => 400,
+				'field'  => $name,
+			)
+		);
 	}
 }
