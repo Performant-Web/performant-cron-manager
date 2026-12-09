@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { decide } from './risk-gate.mjs';
+import { decide, GATE_LABELS, isGateLabel } from './risk-gate.mjs';
 
 const APPROVERS = [ 'Mike-pw' ];
 const BOT = 'performant-agent[bot]';
@@ -123,4 +123,40 @@ test( 'a release bump with any other file, a missing patch, or needs-human stays
 	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt', 'src/a.php' ], patches: { 'readme.txt': BUMP, 'src/a.php': '@@ -1 +1 @@\n-a\n+b' }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
 	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: {}, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
 	assert.equal( decide( { labels: [ 'risk:high', 'needs-human' ], files: [ 'readme.txt' ], patches: { 'readme.txt': BUMP }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
+} );
+
+// #119 item 2: label events run the gate only for the labels it reads
+// (risk-gate-labels.yml). That is safe only if no other label can change the
+// decision, whoever adds or removes it.
+test( 'the gate labels: risk:*, needs-human and the two approvals', () => {
+	assert.deepEqual( [ ...GATE_LABELS ].sort(), [ 'lead-approved', 'mike-approved', 'needs-human' ] );
+	for ( const name of [ 'risk:low', 'risk:medium', 'risk:high', 'needs-human', 'lead-approved', 'mike-approved' ] ) {
+		assert.equal( isGateLabel( name ), true, name );
+	}
+	for ( const name of [ 'ready', 'agent-working', 'agent-waiting-ci', 'documentation', 'dependencies', 'legal-impact', 'risk', 'risk-high', 'Risk:high', 'needs-human ', '' ] ) {
+		assert.equal( isGateLabel( name ), false, JSON.stringify( name ) );
+	}
+} );
+
+test( 'no other label changes the decision, added or removed by anyone', () => {
+	const others = [ 'ready', 'agent-working', 'agent-waiting-ci', 'documentation', 'dependencies', 'legal-impact', 'approved', 'supervised' ];
+	const scenarios = [
+		{ labels: [ 'risk:low' ], files: [ 'README.md' ] },
+		{ labels: [ 'risk:medium' ] },
+		{ labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ] },
+		{ labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', BOT ) ] },
+		{ labels: [ 'risk:high' ] },
+		{ labels: [ 'risk:high', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw' ) ] },
+		{ labels: [ 'risk:high', 'mike-approved', 'needs-human' ], events: [ labeled( 'needs-human', BOT ), labeled( 'mike-approved', BOT ) ] },
+		{ labels: [ 'risk:low' ], files: [ '.github/labeler.yml' ] },
+		{ labels: [ 'risk:medium' ], events: [ labeled( 'needs-human', 'Mike-pw', '2026-12-07T09:00:00Z' ), unlabeled( 'needs-human', BOT ) ] },
+	];
+	for ( const base of scenarios ) {
+		const before = gate( base );
+		for ( const actor of [ 'Mike-pw', BOT, 'someone' ] ) {
+			const noise = others.flatMap( ( name ) => [ labeled( name, actor, '2026-12-07T12:00:00Z' ), unlabeled( name, actor, '2026-12-07T12:30:00Z' ), labeled( name, actor, '2026-12-07T13:00:00Z' ) ] );
+			const after = gate( { ...base, labels: [ ...base.labels, ...others ], events: [ ...( base.events ?? [] ), ...noise ] } );
+			assert.deepEqual( after, before, `${ JSON.stringify( base.labels ) } + other labels by ${ actor }` );
+		}
+	}
 } );

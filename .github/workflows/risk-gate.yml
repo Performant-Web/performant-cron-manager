@@ -8,24 +8,28 @@ name: risk-gate
 #   high   -> pass once the PR has the `mike-approved` label, added by Mike
 # The `needs-human` label forces high, and so does any change under .github/.
 # Rules: .github/scripts/risk-gate.mjs, run from the PR's base commit.
+#
+# Label events go to risk-gate-labels.yml, which runs the same steps only for
+# the labels the decision reads (#119 item 2). The two jobs share one
+# concurrency group per PR, so the newest event's result is the one that
+# stands. risk-gate-workflows.test.mjs keeps their steps identical.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
   pull-requests: write
   issues: read
 
-concurrency:
-  group: risk-gate-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   risk-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: risk-gate-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       # Dependabot's runs get a read-only token, so they can't write labels;
       # the Decide step works out their tier itself.

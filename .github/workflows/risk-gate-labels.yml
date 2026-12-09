@@ -1,0 +1,78 @@
+name: risk-gate-labels
+
+# risk-gate for label events (#119 item 2). risk-gate.yml takes every other
+# pull_request event. The gate's decision reads only `risk:*`, `needs-human`,
+# `lead-approved` and `mike-approved` (risk-gate.mjs GATE_LABELS), so other
+# labels (`ready`, `agent-working`, the board's) skip the job and cost no
+# runner minutes.
+#
+# A job skipped by its `if` reports success under its name, and a success
+# named `risk-gate` satisfies the required check. So this job's id is not
+# risk-gate, and its name is an expression that gives risk-gate only when it
+# runs. GitHub doesn't evaluate a skipped job's name: the skipped check shows
+# the expression's text, never risk-gate, and the last risk-gate result
+# stands (seen live in agent-selftest, #140). Skipped, it also takes a
+# concurrency group of its own, so it never cancels a gate run in progress. agent-selftest.yml checks this live, and
+# risk-gate-workflows.test.mjs keeps the filter in step with GATE_LABELS and
+# the steps identical to risk-gate.yml's.
+#
+# GitHub compares the label names without case, so `Mike-Approved` runs the
+# gate too: running it more is always safe.
+
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: read
+
+jobs:
+  label:
+    name: ${{ (startsWith(github.event.label.name, 'risk:') || contains(fromJSON('["needs-human","lead-approved","mike-approved"]'), github.event.label.name)) && 'risk-gate' || 'label (ignored)' }}
+    if: ${{ startsWith(github.event.label.name, 'risk:') || contains(fromJSON('["needs-human","lead-approved","mike-approved"]'), github.event.label.name) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: ${{ (startsWith(github.event.label.name, 'risk:') || contains(fromJSON('["needs-human","lead-approved","mike-approved"]'), github.event.label.name)) && format('risk-gate-{0}', github.event.pull_request.number) || format('label-ignored-{0}', github.run_id) }}
+      cancel-in-progress: true
+    steps:
+      # Dependabot's runs get a read-only token, so they can't write labels;
+      # the Decide step works out their tier itself.
+      - name: Label by risk
+        if: github.actor != 'dependabot[bot]'
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          sync-labels: true
+
+      # The decision runs from the PR's base commit, never the PR's own copy,
+      # so a PR cannot change the rules it is judged by. Only APPROVERS'
+      # approval labels count: the Performant Agent bot's never do (row 40).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # Only until risk-gate.mjs is on the base branch (the PR that adds it).
+      - if: hashFiles('base/.github/scripts/risk-gate.mjs') == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: base
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          APPROVERS: Mike-pw
+        run: node base/.github/scripts/risk-gate.mjs
