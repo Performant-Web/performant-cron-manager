@@ -64,6 +64,21 @@ class RestTest extends WP_UnitTestCase {
 				),
 			)
 		);
+		$rest->route(
+			'/needs',
+			'POST',
+			'manage_options',
+			function ( WP_REST_Request $request ) {
+				++$this->calls;
+				return array( 'name' => $request->get_param( 'name' ) );
+			},
+			array(
+				'name' => array(
+					'type'     => 'string',
+					'required' => true,
+				),
+			)
+		);
 		$rest->route( '/fail', 'GET', 'manage_options', fn() => new WP_Error( 'perfcron_custom', 'Nope', array( 'status' => 409 ) ) );
 		( new SettingsRoutes( $this->settings ) )->add_to( $rest );
 		$rest->hook();
@@ -97,6 +112,90 @@ class RestTest extends WP_UnitTestCase {
 			$request->set_header( 'X-WP-Nonce', wp_create_nonce( 'wp_rest' ) );
 		}
 		return rest_do_request( $request );
+	}
+
+	/**
+	 * Dispatch a POST with a raw body as an administrator with the nonce.
+	 *
+	 * @param string $path Path under the namespace.
+	 * @param string $raw  Raw request body.
+	 */
+	private function call_raw( string $path, string $raw ) {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$request = new WP_REST_Request( 'POST', '/' . self::NS . $path );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_header( 'X-WP-Nonce', wp_create_nonce( 'wp_rest' ) );
+		$request->set_body( $raw );
+		return rest_do_request( $request );
+	}
+
+	public function test_application_password_request_needs_no_nonce() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		do_action( 'application_password_did_authenticate', wp_get_current_user(), array( 'uuid' => wp_generate_uuid4() ) );
+		$request = new WP_REST_Request( 'POST', '/' . self::NS . '/ping' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( (string) wp_json_encode( array( 'count' => 2 ) ) );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 1, $this->calls );
+	}
+
+	public function test_application_password_still_needs_the_capability() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		do_action( 'application_password_did_authenticate', wp_get_current_user(), array( 'uuid' => wp_generate_uuid4() ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'POST', '/' . self::NS . '/ping' ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 0, $this->calls );
+	}
+
+	public function test_missing_required_argument_is_rejected() {
+		$response = $this->call( 'POST', '/needs', array() );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfcron_invalid_param', $response->get_data()['code'] );
+		$this->assertSame( 'name', $response->get_data()['data']['field'] );
+		$this->assertSame( 0, $this->calls );
+	}
+
+	public function test_present_required_argument_is_accepted() {
+		$this->assertSame( 200, $this->call( 'POST', '/needs', array( 'name' => 'x' ) )->get_status() );
+	}
+
+	/**
+	 * A body that isn't a JSON object is refused before it reaches Settings.
+	 *
+	 * @dataProvider non_object_bodies
+	 *
+	 * @param string $raw Raw body.
+	 */
+	public function test_non_object_json_body_is_rejected( string $raw ) {
+		$response = $this->call_raw( '/settings', $raw );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfcron_invalid_body', $response->get_data()['code'] );
+		$this->assertFalse( get_option( self::OPTION ) );
+	}
+
+	/**
+	 * Bodies that are not objects.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function non_object_bodies(): array {
+		return array(
+			'number'  => array( '5' ),
+			'string'  => array( '"x"' ),
+			'list'    => array( '[1,2]' ),
+			'null'    => array( 'null' ),
+		);
+	}
+
+	public function test_empty_body_is_an_empty_object() {
+		$this->assertSame( 200, $this->call_raw( '/settings', '' )->get_status() );
 	}
 
 	public function test_logged_out_is_rejected() {
