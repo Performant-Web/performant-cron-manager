@@ -87,8 +87,18 @@ class RestTest extends WP_UnitTestCase {
 		rest_get_server();
 	}
 
+	/**
+	 * Pretend core just authenticated the current user with an Application Password.
+	 */
+	private function authenticate_with_application_password(): void {
+		do_action( 'application_password_did_authenticate', wp_get_current_user(), array( 'uuid' => wp_generate_uuid4() ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core hook.
+	}
+
 	public function tear_down() {
-		$GLOBALS['wp_rest_server'] = null; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- core global.
+		// Core keeps the authenticated Application Password in a global; don't leak it into other tests.
+		$GLOBALS['wp_rest_application_password_uuid']   = null; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- core global.
+		$GLOBALS['wp_rest_application_password_status'] = null; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- core global.
+		$GLOBALS['wp_rest_server']                      = null; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- core global.
 		parent::tear_down();
 	}
 
@@ -131,7 +141,7 @@ class RestTest extends WP_UnitTestCase {
 
 	public function test_application_password_request_needs_no_nonce() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		do_action( 'application_password_did_authenticate', wp_get_current_user(), array( 'uuid' => wp_generate_uuid4() ) );
+		$this->authenticate_with_application_password();
 		$request = new WP_REST_Request( 'POST', '/' . self::NS . '/ping' );
 		$request->set_header( 'Content-Type', 'application/json' );
 		$request->set_body( (string) wp_json_encode( array( 'count' => 2 ) ) );
@@ -144,7 +154,7 @@ class RestTest extends WP_UnitTestCase {
 
 	public function test_application_password_still_needs_the_capability() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
-		do_action( 'application_password_did_authenticate', wp_get_current_user(), array( 'uuid' => wp_generate_uuid4() ) );
+		$this->authenticate_with_application_password();
 
 		$response = rest_do_request( new WP_REST_Request( 'POST', '/' . self::NS . '/ping' ) );
 
@@ -187,10 +197,10 @@ class RestTest extends WP_UnitTestCase {
 	 */
 	public static function non_object_bodies(): array {
 		return array(
-			'number'  => array( '5' ),
-			'string'  => array( '"x"' ),
-			'list'    => array( '[1,2]' ),
-			'null'    => array( 'null' ),
+			'number' => array( '5' ),
+			'string' => array( '"x"' ),
+			'list'   => array( '[1,2]' ),
+			'null'   => array( 'null' ),
 		);
 	}
 

@@ -44,7 +44,7 @@ final class SettingsRoutes {
 	private function update( WP_REST_Request $request ): array|WP_Error {
 		// A JSON body such as "5" or "[1]" decodes to a scalar or a list; only an object (or no body) is valid.
 		$body = '' === $request->get_body() ? array() : $request->get_json_params();
-		if ( ! is_array( $body ) || ( array() !== $body && array_is_list( $body ) ) ) { // @phpstan-ignore function.alreadyNarrowedType
+		if ( ! is_array( $body ) || ( array() !== $body && array_keys( $body ) === range( 0, count( $body ) - 1 ) ) ) { // @phpstan-ignore function.alreadyNarrowedType
 			return new WP_Error( 'perfcron_invalid_body', __( 'The request body must be a JSON object.', 'performant-cron-manager' ), array( 'status' => 400 ) );
 		}
 		$done = $this->settings->update( $body );
