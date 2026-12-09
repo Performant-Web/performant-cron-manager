@@ -7,6 +7,8 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\Rest\SettingsRoutes;
 use Performant\CronManager\Core\Settings\Field;
 use Performant\CronManager\Core\Settings\Settings;
 
@@ -51,6 +53,10 @@ final class Plugin {
 			return;
 		}
 		self::$booted = true;
+
+		$rest = new Rest( 'performant-cron/v1' );
+		( new SettingsRoutes( self::settings() ) )->add_to( $rest );
+		$rest->hook();
 
 		/**
 		 * Fires once the plugin has loaded its components.
