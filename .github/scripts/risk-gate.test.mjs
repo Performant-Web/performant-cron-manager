@@ -98,3 +98,29 @@ test( 'Dependabot touching anything else stays high', () => {
 	const r = decide( { labels: [ 'risk:high' ], files: [ 'package.json', '.github/scripts/risk-gate.mjs' ], events: [], author: 'dependabot[bot]', approvers: APPROVERS } );
 	assert.equal( r.tier, 'high' );
 } );
+
+// WPORG.md "Keeping up with WordPress releases" (#124): a PR whose only change
+// is the "Tested up to" line of readme.txt is low risk and merges itself once
+// the full matrix is green. Anything more stays as the labels say.
+const BUMP = '@@ -3,7 +3,7 @@ Tags: cron\n Requires at least: 6.8\n-Tested up to: 7.1\n+Tested up to: 7.2\n Requires PHP: 8.0';
+
+test( 'a WordPress release bump (only the "Tested up to" line) is low', () => {
+	const r = decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: { 'readme.txt': BUMP }, events: [], author: BOT, approvers: APPROVERS } );
+	assert.equal( r.tier, 'low' );
+	assert.equal( r.ok, true );
+} );
+
+test( 'a readme change beyond the "Tested up to" line stays high', () => {
+	const more = BUMP.replace( ' Requires PHP: 8.0', '-Requires PHP: 8.0\n+Requires PHP: 7.4' );
+	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: { 'readme.txt': more }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
+	const words = BUMP.replace( '+Tested up to: 7.2', '+Tested up to: 7.2\n+Now with AI!' );
+	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: { 'readme.txt': words }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
+	const down = BUMP.replace( '-Tested up to: 7.1\n+Tested up to: 7.2', '-Tested up to: 7.2\n+Tested up to: 7.1' );
+	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: { 'readme.txt': down }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high', 'only upwards' );
+} );
+
+test( 'a release bump with any other file, a missing patch, or needs-human stays high', () => {
+	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt', 'src/a.php' ], patches: { 'readme.txt': BUMP, 'src/a.php': '@@ -1 +1 @@\n-a\n+b' }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
+	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: {}, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
+	assert.equal( decide( { labels: [ 'risk:high', 'needs-human' ], files: [ 'readme.txt' ], patches: { 'readme.txt': BUMP }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
+} );

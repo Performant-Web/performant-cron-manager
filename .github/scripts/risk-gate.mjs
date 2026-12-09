@@ -9,6 +9,8 @@
 // Approvers are the accounts in APPROVERS (Mike's; the lead acts through it).
 // The Performant Agent bot is not one, so its labels never approve anything.
 // `needs-human` forces high, and only an approver can take it off.
+// A WordPress release bump (only readme.txt's "Tested up to" line, upwards)
+// is low: it merges itself once the full matrix is green (WPORG.md, #124).
 
 const DEPENDABOT = 'dependabot[bot]';
 const DEPENDENCY_FILE = /(^|\/)(package(-lock)?\.json|composer\.(json|lock))$|^\.github\/workflows\//;
@@ -26,7 +28,23 @@ function removedByOther( events, name, approvers ) {
 	return last?.event === 'unlabeled' && ! approvers.includes( last.actor?.login );
 }
 
-export function decide( { labels, files, events, author, approvers } ) {
+// True when a readme.txt patch changes only its "Tested up to" line, to a
+// newer version.
+export function isTestedUpToBump( patch ) {
+	if ( typeof patch !== 'string' ) {
+		return false;
+	}
+	const changed = patch.split( '\n' ).filter( ( l ) => /^[+-]/.test( l ) && ! /^(\+\+\+|---)/.test( l ) );
+	const from = changed.length === 2 && /^-Tested up to:\s*(\d+)\.(\d+)(\.\d+)?\s*$/.exec( changed[ 0 ] );
+	const to = changed.length === 2 && /^\+Tested up to:\s*(\d+)\.(\d+)(\.\d+)?\s*$/.exec( changed[ 1 ] );
+	if ( ! from || ! to ) {
+		return false;
+	}
+	const [ a, b ] = [ [ +from[ 1 ], +from[ 2 ] ], [ +to[ 1 ], +to[ 2 ] ] ];
+	return b[ 0 ] > a[ 0 ] || ( b[ 0 ] === a[ 0 ] && b[ 1 ] > a[ 1 ] );
+}
+
+export function decide( { labels, files, patches = {}, events, author, approvers } ) {
 	const has = ( name ) => labels.includes( name );
 	const needsHuman = has( 'needs-human' ) || removedByOther( events, 'needs-human', approvers );
 
@@ -51,6 +69,10 @@ export function decide( { labels, files, events, author, approvers } ) {
 	// versions are routine: the lead reviews them (RISK.md).
 	if ( author === DEPENDABOT && ! needsHuman && files.length && files.every( ( f ) => DEPENDENCY_FILE.test( f ) ) ) {
 		tier = 'medium';
+	}
+
+	if ( ! needsHuman && files.length === 1 && files[ 0 ] === 'readme.txt' && isTestedUpToBump( patches[ 'readme.txt' ] ) ) {
+		tier = 'low';
 	}
 
 	const approval = { medium: 'lead-approved', high: 'mike-approved' }[ tier ];
@@ -87,12 +109,14 @@ async function api( path ) {
 
 async function main() {
 	const { PR, AUTHOR, APPROVERS, GITHUB_STEP_SUMMARY } = process.env;
-	const [ labels, files, events ] = await Promise.all( [
+	const [ labels, changed, events ] = await Promise.all( [
 		api( `issues/${ PR }/labels` ).then( ( l ) => l.map( ( x ) => x.name ) ),
-		api( `pulls/${ PR }/files` ).then( ( f ) => f.map( ( x ) => x.filename ) ),
+		api( `pulls/${ PR }/files` ),
 		api( `issues/${ PR }/events` ),
 	] );
-	const r = decide( { labels, files, events, author: AUTHOR, approvers: APPROVERS.split( ',' ).map( ( s ) => s.trim() ).filter( Boolean ) } );
+	const files = changed.map( ( x ) => x.filename );
+	const patches = Object.fromEntries( changed.filter( ( x ) => typeof x.patch === 'string' ).map( ( x ) => [ x.filename, x.patch ] ) );
+	const r = decide( { labels, files, patches, events, author: AUTHOR, approvers: APPROVERS.split( ',' ).map( ( s ) => s.trim() ).filter( Boolean ) } );
 	console.log( `Risk tier: ${ r.tier }` );
 	if ( GITHUB_STEP_SUMMARY ) {
 		const { appendFileSync } = await import( 'node:fs' );
