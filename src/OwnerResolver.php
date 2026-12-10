@@ -62,7 +62,30 @@ final class OwnerResolver {
 			}
 		}
 
-		$this->cache[ $hook ] = $owner;
+		$this->cache[ $hook ] = $this->filter_label( $owner, $hook );
+		return $this->cache[ $hook ];
+	}
+
+	/**
+	 * Let developers rename the owner label (SPEC §9). Type and slug stay ours: filters and status use them.
+	 *
+	 * @param array{type: string, slug: string, label: string} $owner Owner.
+	 * @param string                                           $hook  Hook name.
+	 * @return array{type: string, slug: string, label: string}
+	 */
+	private function filter_label( array $owner, string $hook ): array {
+		/**
+		 * Filters the owner label shown for a cron hook.
+		 *
+		 * @param string                                           $label Label, such as "Plugin: WooCommerce".
+		 * @param string                                           $hook  Hook name.
+		 * @param array{type: string, slug: string, label: string} $owner The resolved owner.
+		 */
+		$label = apply_filters( 'perfcron_owner_resolved', $owner['label'], $hook, $owner );
+		// A third-party filter can return anything, whatever the docblock promises.
+		if ( is_string( $label ) && '' !== $label ) { // @phpstan-ignore function.alreadyNarrowedType
+			$owner['label'] = $label;
+		}
 		return $owner;
 	}
 
@@ -157,12 +180,13 @@ final class OwnerResolver {
 	private function callbacks( string $hook ): array {
 		global $wp_filter;
 		$list = array();
-		if ( ! isset( $wp_filter[ $hook ] ) || ! is_iterable( $wp_filter[ $hook ]->callbacks ) ) {
+		// Another plugin can put anything in $wp_filter; only a WP_Hook has ->callbacks.
+		if ( ! isset( $wp_filter[ $hook ] ) || ! $wp_filter[ $hook ] instanceof \WP_Hook ) {
 			return $list;
 		}
 		foreach ( $wp_filter[ $hook ]->callbacks as $priority ) {
 			foreach ( $priority as $registered ) {
-				$list[] = $registered['function'] ?? null;
+				$list[] = $registered['function'];
 			}
 		}
 		return $list;

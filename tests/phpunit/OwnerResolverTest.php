@@ -120,6 +120,50 @@ class OwnerResolverTest extends WP_UnitTestCase {
 		$this->assertSame( $first, $this->resolver->resolve( self::HOOK ) );
 	}
 
+	public function test_a_non_hook_entry_in_wp_filter_is_orphaned_without_a_warning(): void {
+		global $wp_filter;
+		$wp_filter[ self::HOOK ] = array( 'callbacks' => 'not a WP_Hook' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride
+		$warnings                = array();
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			static function ( int $errno, string $message ) use ( &$warnings ): bool {
+				$warnings[] = $message;
+				return true;
+			}
+		);
+		try {
+			$owner = $this->resolver->resolve( self::HOOK );
+		} finally {
+			restore_error_handler();
+			unset( $wp_filter[ self::HOOK ] );
+		}
+		$this->assertSame( array(), $warnings );
+		$this->assertSame( 'orphaned', $owner['type'] );
+	}
+
+	public function test_the_owner_label_can_be_filtered(): void {
+		add_action( self::HOOK, 'wp_version_check' );
+		$seen   = array();
+		$filter = static function ( string $label, string $hook, array $owner ) use ( &$seen ): string {
+			$seen = array( $hook, $owner['type'] );
+			return 'Custom: ' . $label;
+		};
+		add_filter( 'perfcron_owner_resolved', $filter, 10, 3 );
+		$owner = $this->resolver->resolve( self::HOOK );
+		remove_filter( 'perfcron_owner_resolved', $filter, 10 );
+
+		$this->assertSame( 'Custom: WordPress core', $owner['label'] );
+		$this->assertSame( 'core', $owner['type'] );
+		$this->assertSame( array( self::HOOK, 'core' ), $seen );
+	}
+
+	public function test_a_non_string_filtered_label_is_ignored(): void {
+		$filter = static fn() => array( 'oops' );
+		add_filter( 'perfcron_owner_resolved', $filter );
+		$owner  = $this->resolver->resolve( self::HOOK );
+		remove_filter( 'perfcron_owner_resolved', $filter );
+		$this->assertSame( 'Orphaned: nothing handles this event', $owner['label'] );
+	}
+
 	/**
 	 * Callback fixture.
 	 */

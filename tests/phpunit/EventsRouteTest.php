@@ -94,6 +94,51 @@ class EventsRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 3, $this->get()->get_data()['total'] );
 	}
 
+	public function test_paginates_and_keeps_the_filtered_total(): void {
+		for ( $i = 0; $i < 7; $i++ ) {
+			wp_schedule_single_event( time() + 60 + $i, 'perfcron_test_handled', array( $i ) );
+		}
+		wp_schedule_single_event( time() + 30, 'perfcron_test_nobody' );
+
+		$first = $this->get( array( 'per_page' => '3' ) )->get_data();
+		$this->assertSame( 8, $first['total'] );
+		$this->assertSame( 1, $first['page'] );
+		$this->assertSame( 3, $first['per_page'] );
+		$this->assertSame( 3, $first['pages'] );
+		$this->assertCount( 3, $first['events'] );
+		$this->assertSame( 'perfcron_test_nobody', $first['events'][0]['hook'], 'Soonest first, across pages.' );
+
+		$last = $this->get(
+			array(
+				'per_page' => '3',
+				'page'     => '3',
+			)
+		)->get_data();
+		$this->assertSame( array( array( 5 ), array( 6 ) ), array_column( $last['events'], 'args' ) );
+
+		$filtered = $this->get(
+			array(
+				'status'   => 'scheduled',
+				'per_page' => '5',
+				'page'     => '2',
+			)
+		)->get_data();
+		$this->assertSame( 7, $filtered['total'] );
+		$this->assertCount( 2, $filtered['events'] );
+
+		$this->assertSame( array(), $this->get( array( 'page' => '9' ) )->get_data()['events'] );
+	}
+
+	public function test_per_page_defaults_and_is_capped(): void {
+		$data = $this->get()->get_data();
+		$this->assertSame( 50, $data['per_page'] );
+		$this->assertSame( 1, $data['page'] );
+		$this->assertSame( 0, $data['pages'] );
+		$this->assertSame( 400, $this->get( array( 'per_page' => '101' ) )->get_status() );
+		$this->assertSame( 400, $this->get( array( 'per_page' => '0' ) )->get_status() );
+		$this->assertSame( 400, $this->get( array( 'page' => '0' ) )->get_status() );
+	}
+
 	public function test_a_bad_filter_value_is_rejected(): void {
 		$this->assertSame( 400, $this->get( array( 'status' => 'nonsense' ) )->get_status() );
 	}
