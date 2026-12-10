@@ -50,6 +50,49 @@ test( 'the last time a label was added decides who added it', () => {
 	assert.equal( gate( { labels: [ 'lead-approved' ], events } ).ok, false );
 } );
 
+// #160, the lead's comment: Mike outranks the lead, so mike-approved also
+// passes medium (it didn't on website #9). High still needs mike-approved.
+test( 'medium passes with mike-approved added by Mike', () => {
+	const r = gate( { labels: [ 'risk:medium', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw' ) ] } );
+	assert.equal( r.tier, 'medium' );
+	assert.equal( r.ok, true );
+	assert.equal( r.state, 'success' );
+	assert.equal( r.message, 'Approved by Mike.' );
+} );
+
+test( 'medium: either approval by an approver passes, even beside one the bot added', () => {
+	const events = [ labeled( 'lead-approved', BOT ), labeled( 'mike-approved', 'Mike-pw' ) ];
+	assert.equal( gate( { labels: [ 'risk:medium', 'lead-approved', 'mike-approved' ], events } ).ok, true );
+	const events2 = [ labeled( 'mike-approved', BOT ), labeled( 'lead-approved', 'Mike-pw' ) ];
+	assert.equal( gate( { labels: [ 'risk:medium', 'lead-approved', 'mike-approved' ], events: events2 } ).ok, true );
+} );
+
+test( 'medium: mike-approved added by the bot fails, naming it', () => {
+	const r = gate( { labels: [ 'risk:medium', 'mike-approved' ], events: [ labeled( 'mike-approved', BOT ) ] } );
+	assert.equal( r.ok, false );
+	assert.equal( r.state, 'failure' );
+	assert.match( r.message, /mike-approved was added by 'performant-agent\[bot\]', not Mike-pw/ );
+} );
+
+test( 'medium waiting says either label will do', () => {
+	const r = gate( { labels: [ 'risk:medium' ] } );
+	assert.equal( r.state, 'pending' );
+	assert.equal( r.title, 'Waiting for the lead' );
+	assert.match( r.message, /lead-approved, or mike-approved/ );
+} );
+
+test( 'high still needs mike-approved: lead-approved by Mike is not enough', () => {
+	const r = gate( { labels: [ 'risk:high', 'lead-approved' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ] } );
+	assert.equal( r.ok, false );
+	assert.equal( r.title, 'Waiting for Mike' );
+} );
+
+test( 'a stale mike-approved on a medium PR is reset like lead-approved', () => {
+	const r = gate( { labels: [ 'risk:medium', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw', '2026-12-07T07:00:00Z' ) ] } );
+	assert.deepEqual( r.reset, [ 'mike-approved' ] );
+	assert.equal( r.ok, false );
+} );
+
 test( 'no risk label at all is medium', () => {
 	assert.equal( gate().tier, 'medium' );
 } );
