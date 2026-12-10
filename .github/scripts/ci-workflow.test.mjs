@@ -27,3 +27,17 @@ test( 'every factory pin is the same commit, at or after factory#243 (drafts-mos
 	assert.equal( new Set( pins ).size, 1, `one factory commit: ${ [ ...new Set( pins ) ] }` );
 	assert.notEqual( pins[ 0 ], '5752252b910af20c20b09b3d267152e7b47beb4b', 'factory#142 predates the input' );
 } );
+
+test( 'a docs-only PR passes plugin-check: after the plan, every step but the note is guarded', () => {
+	// plugin-check is required, so it must finish green on a docs-only PR. Any
+	// step that works on the checkout or dist/ fails there without the guard.
+	const steps = job( 'plugin-check' ).split( /^ {6}- /m ).slice( 1 );
+	const named = ( s ) => /^name: (.+)$/m.exec( s )?.[ 1 ] ?? /uses: ([^@\s]+)/.exec( s )?.[ 1 ];
+	for ( const step of steps ) {
+		const name = named( step );
+		if ( /^id: plan$/m.test( step ) || name === 'Nothing to check' ) {
+			continue;
+		}
+		assert.match( step, /^ {8}if: steps\.plan\.outputs\.docs-only != 'true'$/m, `${ name } runs on docs-only PRs` );
+	}
+} );
