@@ -26,35 +26,12 @@ final class SafeRunner {
 	private const CTX_INL  = 'run_now_inline';
 
 	/**
-	 * Hooks WordPress core schedules; running one asks for confirmation (SPEC §8 F3).
-	 *
-	 * @var string[]
-	 */
-	private const CORE_HOOKS = array(
-		'wp_version_check',
-		'wp_update_plugins',
-		'wp_update_themes',
-		'wp_scheduled_delete',
-		'wp_scheduled_auto_draft_delete',
-		'delete_expired_transients',
-		'wp_privacy_delete_old_export_files',
-		'wp_site_health_scheduled_check',
-		'recovery_mode_clean_expired_keys',
-		'wp_https_detection',
-		'wp_delete_temp_updater_backups',
-		'wp_update_user_counts',
-		'wp_split_shared_term_batch',
-		'importer_scheduled_cleanup',
-		'upgrader_scheduled_cleanup',
-		'update_network_counts',
-	);
-
-	/**
 	 * Create the runner.
 	 *
-	 * @param RunLog $log Where each run is recorded.
+	 * @param RunLog        $log    Where each run is recorded.
+	 * @param OwnerResolver $owners Who handles a hook, for the core confirmation.
 	 */
-	public function __construct( private RunLog $log ) {}
+	public function __construct( private RunLog $log, private OwnerResolver $owners ) {}
 
 	/**
 	 * Register the loopback endpoint and the REST route.
@@ -88,7 +65,7 @@ final class SafeRunner {
 	 * @param string $hook Hook name.
 	 */
 	public function requires_confirmation( string $hook ): bool {
-		return in_array( $hook, self::CORE_HOOKS, true );
+		return 'core' === $this->owners->resolve( $hook )['type'];
 	}
 
 	/**
@@ -197,11 +174,21 @@ final class SafeRunner {
 	public function handle_loopback(): void {
 		// The signed one-time token is the authorisation, not a nonce.
 		$token = isset( $_POST['token'] ) ? sanitize_text_field( wp_unslash( $_POST['token'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		wp_send_json( $this->serve( $token ) );
+		// Finish and log the run even if the caller stops waiting after TIMEOUT seconds.
+		ignore_user_abort( true );
+		// Anything the hook prints would corrupt the JSON answer, so it is dropped.
+		ob_start();
+		$result = $this->serve( $token );
+		ob_end_clean();
+		wp_send_json( $result );
 	}
 
 	/**
 	 * Fire the hook, time it, capture an exception or fatal, and log it.
+	 *
+	 * Unlike a real cron run, this runs under admin-ajax (loopback) or REST (inline), not DOING_CRON,
+	 * so a hook that checks wp_doing_cron() sees false. A fatal kills the loopback before it answers,
+	 * so the caller reports "unknown" and the shutdown handler's log row has the details.
 	 *
 	 * @param string       $hook    Hook name.
 	 * @param array<mixed> $args    Arguments.
@@ -290,6 +277,8 @@ final class SafeRunner {
 
 	/**
 	 * Delete the token's stored job. True only if it was still there (nobody used it yet).
+	 * Not atomic: two requests in the same instant could both pass, but only the loopback
+	 * and its caller ever hold the signed token, so that race isn't reachable from outside.
 	 *
 	 * @param string $token Token.
 	 */
