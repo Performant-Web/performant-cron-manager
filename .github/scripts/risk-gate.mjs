@@ -9,6 +9,20 @@
 // Approvers are the accounts in APPROVERS (Mike's; the lead acts through it).
 // The Performant Agent bot is not one, so its labels never approve anything.
 // `needs-human` forces high, and only an approver can take it off.
+// An approval is for the commits it saw (#148), like GitHub's "dismiss stale
+// approvals". Every run checks it against the last push: an approval counts
+// only if it was added after the newest risk-gate.yml run for the PR's head
+// (those runs fire on opened, synchronize, reopened and ready_for_review, never
+// on labels). That doesn't depend on any one run finishing: a push's own run
+// can be cancelled by a label run in the same concurrency group, or fail to
+// remove the label. Stale approvals are taken off, so people see it, and the
+// PR is judged without them until someone re-approves. No push time (no run
+// found, an API error) means stale.
+// The verdict is success, pending when the only thing missing is the
+// approval, or failure for a real problem, such as an approval label from
+// someone who isn't an approver, or needs-human taken off by one. The job is
+// the required risk-gate check, so pending fails it too (exitCode); the title
+// says which it is (#173).
 // A WordPress release bump (only readme.txt's "Tested up to" line, upwards)
 // is low: it merges itself once the full matrix is green (WPORG.md, #124).
 
@@ -20,10 +34,18 @@ const DEPENDABOT = 'dependabot[bot]';
 // risk-gate-workflows.test.mjs checks it.
 export const GATE_LABELS = Object.freeze( [ 'needs-human', 'lead-approved', 'mike-approved' ] );
 
+const APPROVALS = [ 'lead-approved', 'mike-approved' ];
+
 export function isGateLabel( name ) {
 	return typeof name === 'string' && ( name.startsWith( 'risk:' ) || GATE_LABELS.includes( name ) );
 }
 const DEPENDENCY_FILE = /(^|\/)(package(-lock)?\.json|composer\.(json|lock))$|^\.github\/workflows\//;
+
+// When `name` was last added, or null.
+function lastAdded( events, name ) {
+	const adds = events.filter( ( e ) => e.event === 'labeled' && e.label?.name === name );
+	return adds.length ? adds[ adds.length - 1 ].created_at ?? null : null;
+}
 
 // Who added `name` last, or null if it was never added.
 function lastAdder( events, name ) {
@@ -31,11 +53,11 @@ function lastAdder( events, name ) {
 	return adds.length ? adds[ adds.length - 1 ].actor?.login ?? null : null;
 }
 
-// True if `name` was last removed by someone who isn't an approver.
+// Who last removed `name`, if that was someone who isn't an approver; else null.
 function removedByOther( events, name, approvers ) {
 	const changes = events.filter( ( e ) => ( e.event === 'labeled' || e.event === 'unlabeled' ) && e.label?.name === name );
 	const last = changes[ changes.length - 1 ];
-	return last?.event === 'unlabeled' && ! approvers.includes( last.actor?.login );
+	return last?.event === 'unlabeled' && ! approvers.includes( last.actor?.login ) ? last.actor?.login ?? 'unknown' : null;
 }
 
 // True when a readme.txt patch changes only its "Tested up to" line, to a
@@ -54,9 +76,31 @@ export function isTestedUpToBump( patch ) {
 	return b[ 0 ] > a[ 0 ] || ( b[ 0 ] === a[ 0 ] && b[ 1 ] > a[ 1 ] );
 }
 
-export function decide( { labels, files, patches = {}, events, author, approvers } ) {
+export function decide( { labels: given, files, patches = {}, events, author, approvers, pushedAt } ) {
+	// Approvals not added after the last push go, and the PR is judged without
+	// them. On a push's own run that is every approval present. Only the time
+	// decides, never the event: a re-run keeps its event's action (a push's
+	// run re-run after an approval is still `synchronize`) and its created_at
+	// (#160, the lead's comment).
+	const pushed = pushedAt ? new Date( pushedAt ) : null;
+	const stale = ( a ) => {
+		const added = lastAdded( events, a );
+		return ! pushed || ! added || new Date( added ) <= pushed;
+	};
+	const reset = APPROVALS.filter( ( a ) => given.includes( a ) && stale( a ) );
+	const labels = given.filter( ( l ) => ! reset.includes( l ) );
+	const r = judge( { labels, files, patches, events, author, approvers } );
+	if ( reset.length && ! r.ok ) {
+		r.message = `New commits since approval: re-review and re-label (${ reset.join( ', ' ) } removed). ${ r.message }`;
+	}
+	r.state = r.ok ? 'success' : r.state;
+	return { ...r, reset };
+}
+
+function judge( { labels, files, patches, events, author, approvers } ) {
 	const has = ( name ) => labels.includes( name );
-	const needsHuman = has( 'needs-human' ) || removedByOther( events, 'needs-human', approvers );
+	const remover = has( 'needs-human' ) ? null : removedByOther( events, 'needs-human', approvers );
+	const needsHuman = has( 'needs-human' ) || !! remover;
 
 	let tier;
 	if ( has( 'risk:high' ) || needsHuman ) {
@@ -87,17 +131,30 @@ export function decide( { labels, files, patches = {}, events, author, approvers
 
 	const approval = { medium: 'lead-approved', high: 'mike-approved' }[ tier ];
 	if ( ! approval ) {
-		return { tier, ok: true, message: 'Low risk: no approval needed.' };
+		return { tier, ok: true, state: 'success', title: 'Low risk: no approval needed', message: 'Low risk: no approval needed.' };
 	}
 	const waiting = tier === 'medium' ? "Medium risk: waiting for the lead's review (label lead-approved)." : 'High risk: waiting for Mike (label mike-approved).';
 	if ( ! has( approval ) ) {
-		return { tier, ok: false, message: waiting };
+		if ( remover ) {
+			const message = `needs-human was removed by '${ remover }', not ${ approvers.join( ' or ' ) }, so it still counts: the PR is high risk. Put needs-human back, or Mike approves with mike-approved.`;
+			return { tier, ok: false, state: 'failure', title: message, message };
+		}
+		return { tier, ok: false, state: 'pending', title: tier === 'medium' ? 'Waiting for the lead' : 'Waiting for Mike', message: waiting };
 	}
 	const actor = lastAdder( events, approval );
 	if ( ! approvers.includes( actor ) ) {
-		return { tier, ok: false, message: `${ approval } was added by '${ actor }', not ${ approvers.join( ' or ' ) }.` };
+		const message = `${ approval } was added by '${ actor }', not ${ approvers.join( ' or ' ) }.`;
+		return { tier, ok: false, state: 'failure', title: message, message };
 	}
-	return { tier, ok: true, message: tier === 'medium' ? 'Approved by the lead.' : 'Approved by Mike.' };
+	const message = tier === 'medium' ? 'Approved by the lead.' : 'Approved by Mike.';
+	return { tier, ok: true, state: 'success', title: message.slice( 0, -1 ), message };
+}
+
+// The Decide step's exit code, which is the required check's verdict: only
+// success passes. Waiting for an approval fails the check as well; GitHub
+// counts no other source for risk-gate (#173).
+export function exitCode( state ) {
+	return state === 'success' ? 0 : 1;
 }
 
 async function api( path ) {
@@ -117,26 +174,67 @@ async function api( path ) {
 	}
 }
 
+// Takes a label off the PR. A read-only token (Dependabot's runs) can't: the
+// gate still fails, since decide() judged the PR without the label.
+async function removeLabel( name ) {
+	const res = await fetch( `https://api.github.com/repos/${ process.env.REPO }/issues/${ process.env.PR }/labels/${ encodeURIComponent( name ) }`, {
+		method: 'DELETE',
+		headers: { Authorization: `Bearer ${ process.env.GH_TOKEN }`, Accept: 'application/vnd.github+json' },
+	} );
+	if ( ! res.ok && res.status !== 404 ) {
+		console.log( `::warning::Couldn't remove ${ name }: ${ res.status }. Remove it by hand before re-approving.` );
+	}
+}
+
+// When the PR's head was last pushed, as GitHub saw it (committer dates can be
+// forged): the newest risk-gate.yml run for the head. Null if there is none or
+// the API fails, which makes every approval stale.
+async function pushedAt( head ) {
+	try {
+		const res = await fetch( `https://api.github.com/repos/${ process.env.REPO }/actions/workflows/risk-gate.yml/runs?head_sha=${ head }&per_page=100`, {
+			headers: { Authorization: `Bearer ${ process.env.GH_TOKEN }`, Accept: 'application/vnd.github+json' },
+		} );
+		if ( ! res.ok ) {
+			console.log( `::warning::Couldn't read risk-gate.yml's runs: ${ res.status }. Approvals count as stale.` );
+			return null;
+		}
+		const times = ( await res.json() ).workflow_runs.map( ( r ) => r.created_at ).sort();
+		return times.at( -1 ) ?? null;
+	} catch ( e ) {
+		console.log( `::warning::Couldn't read risk-gate.yml's runs: ${ e.message }. Approvals count as stale.` );
+		return null;
+	}
+}
+
 async function main() {
-	const { PR, AUTHOR, APPROVERS, GITHUB_STEP_SUMMARY } = process.env;
-	const [ labels, changed, events ] = await Promise.all( [
+	const { PR, AUTHOR, APPROVERS, HEAD_SHA, GITHUB_STEP_SUMMARY } = process.env;
+	const [ labels, changed, events, pushed ] = await Promise.all( [
 		api( `issues/${ PR }/labels` ).then( ( l ) => l.map( ( x ) => x.name ) ),
 		api( `pulls/${ PR }/files` ),
 		api( `issues/${ PR }/events` ),
+		pushedAt( HEAD_SHA ),
 	] );
 	const files = changed.map( ( x ) => x.filename );
 	const patches = Object.fromEntries( changed.filter( ( x ) => typeof x.patch === 'string' ).map( ( x ) => [ x.filename, x.patch ] ) );
-	const r = decide( { labels, files, patches, events, author: AUTHOR, approvers: APPROVERS.split( ',' ).map( ( s ) => s.trim() ).filter( Boolean ) } );
+	const r = decide( { labels, files, patches, events, author: AUTHOR, approvers: APPROVERS.split( ',' ).map( ( s ) => s.trim() ).filter( Boolean ), pushedAt: pushed } );
+	console.log( `Last push (newest risk-gate.yml run for ${ HEAD_SHA }): ${ pushed ?? 'none found' }` );
 	console.log( `Risk tier: ${ r.tier }` );
+	for ( const name of r.reset ) {
+		console.log( `${ name } was added before the last push: removing it.` );
+		await removeLabel( name );
+	}
+	const { appendFileSync } = await import( 'node:fs' );
 	if ( GITHUB_STEP_SUMMARY ) {
-		const { appendFileSync } = await import( 'node:fs' );
 		appendFileSync( GITHUB_STEP_SUMMARY, `### Risk tier: ${ r.tier }\n\n${ r.message }\n` );
 	}
-	if ( r.ok ) {
+	process.exitCode = exitCode( r.state );
+	if ( r.state === 'success' ) {
 		console.log( r.message );
 	} else {
-		console.log( `::error::${ r.message }` );
-		process.exitCode = 1;
+		// The annotation is what the PR shows: its title says whether the gate
+		// only waits for an approval or found a problem.
+		const clean = ( v ) => String( v ).replace( /[\r\n]+/g, ' ' ).replace( /::/g, ': ' );
+		console.log( `::error title=${ clean( r.title ).replace( /,/g, ';' ) }::${ clean( r.message ) }` );
 	}
 }
 
