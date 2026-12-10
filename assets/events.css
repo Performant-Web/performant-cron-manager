@@ -1,0 +1,56 @@
+/* Events screen (SPEC §8 F2). Colours are WordPress admin's own, so contrast follows core. */
+.perfcron-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	margin: 12px 0;
+}
+
+.perfcron-state:empty {
+	display: none;
+}
+
+.perfcron-events code {
+	word-break: break-all;
+}
+
+.perfcron-events pre {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.perfcron-muted {
+	color: #50575e;
+}
+
+.perfcron-status {
+	display: inline-block;
+	padding: 0 8px;
+	border-radius: 2px;
+	background: #f0f0f1;
+	color: #1d2327;
+}
+
+.perfcron-status-overdue {
+	background: #fcf9e8;
+	color: #614200;
+}
+
+.perfcron-status-orphaned {
+	background: #fcf0f1;
+	color: #8a2424;
+}
+
+.perfcron-status-paused {
+	background: #f0f6fc;
+	color: #0a4b78;
+}
+
+.perfcron-pager {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 12px;
+}

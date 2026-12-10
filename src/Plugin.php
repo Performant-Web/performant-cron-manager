@@ -59,6 +59,10 @@ final class Plugin {
 		( new RestController( new CronReader(), new OwnerResolver() ) )->add_to( $rest );
 		$rest->hook();
 
+		if ( is_admin() ) {
+			( new AdminScreens() )->hook();
+		}
+
 		/**
 		 * Fires once the plugin has loaded its components.
 		 */

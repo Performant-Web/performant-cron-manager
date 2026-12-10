@@ -1,0 +1,119 @@
+import { test, expect } from '@wordpress/e2e-test-utils-playwright';
+import { clearDebugLog, e2eEvents, ourLogLines, readDebugLog } from './utils/debug-log';
+
+// SPEC §8 F2 and §9 Admin UI: the Events screen lists events with owner and status,
+// filters by owner and status, searches hooks, and has empty, loading and error states.
+const SLUG = 'performant-cron-manager';
+const SCREEN = `tools.php?page=${ SLUG }`;
+
+test.describe( 'Events screen', () => {
+	test.beforeAll( async ( { requestUtils } ) => {
+		await requestUtils.activatePlugin( SLUG );
+		e2eEvents( 'add' );
+	} );
+
+	test.afterAll( () => e2eEvents( 'remove' ) );
+
+	test.beforeEach( () => clearDebugLog() );
+
+	test.afterEach( () => {
+		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
+	} );
+
+	test( 'is one submenu under Tools', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'index.php' );
+		const links = page.locator( '#menu-tools a', { hasText: 'Cron Manager' } );
+		await expect( links ).toHaveCount( 1 );
+		await expect( page.locator( '#adminmenu > li > a', { hasText: 'Cron Manager' } ) ).toHaveCount( 0 );
+	} );
+
+	test( 'lists events with owner, recurrence, next run, arguments and status', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const orphan = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } );
+		await expect( orphan ).toBeVisible();
+
+		await expect( orphan.locator( 'td' ).nth( 1 ) ).toHaveText( 'Orphaned: nothing handles this event' );
+		await expect( orphan.locator( 'td' ).nth( 2 ) ).toHaveText( 'Once' );
+		await expect( orphan.locator( 'time' ) ).toHaveText( /^in / );
+		await expect( orphan.locator( 'td' ).nth( 5 ) ).toHaveText( 'Orphaned' );
+
+		// Arguments start collapsed.
+		const args = orphan.locator( 'details' );
+		await expect( args.locator( 'summary' ) ).toHaveText( '2 arguments' );
+		await expect( args.locator( 'pre' ) ).toBeHidden();
+		await args.locator( 'summary' ).click();
+		await expect( args.locator( 'pre' ) ).toContainText( '"nested": 1' );
+
+		const plain = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_plain' } );
+		await expect( plain.locator( 'td' ).nth( 2 ) ).toHaveText( 'Once Daily' );
+		await expect( plain.locator( 'td' ).nth( 4 ) ).toHaveText( 'None' );
+	} );
+
+	test( 'filters by status and owner, and searches hooks', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const rows = page.locator( '#perfcron-events tbody tr' );
+		await expect( rows.filter( { hasText: 'perfcron_e2e_orphan' } ) ).toBeVisible();
+
+		await page.getByLabel( 'Status' ).selectOption( 'orphaned' );
+		await expect( rows.first() ).toBeVisible();
+		for ( const status of await rows.evaluateAll( ( trs ) => trs.map( ( tr ) => ( tr as HTMLElement ).dataset.status ) ) ) {
+			expect( status ).toBe( 'orphaned' );
+		}
+
+		await page.getByLabel( 'Status' ).selectOption( '' );
+		await page.getByLabel( 'Owner' ).selectOption( 'core' );
+		await expect( rows.filter( { hasText: 'perfcron_e2e_orphan' } ) ).toHaveCount( 0 );
+		await expect( rows.filter( { hasText: 'WordPress core' } ).first() ).toBeVisible();
+
+		await page.getByLabel( 'Owner' ).selectOption( '' );
+		await page.getByLabel( 'Search hooks' ).fill( 'e2e_pla' );
+		await page.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows ).toHaveCount( 1 );
+		await expect( rows.first() ).toContainText( 'perfcron_e2e_plain' );
+
+		await page.getByLabel( 'Search hooks' ).fill( 'no_such_hook_anywhere' );
+		await page.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows ).toHaveCount( 0 );
+		await expect( page.getByRole( 'status' ) ).toHaveText( 'No events match these filters.' );
+	} );
+
+	test( 'shows loading, then an error with a retry when the request fails', async ( { admin, page } ) => {
+		let fail = true;
+		// Plain permalinks put the route in ?rest_route=, encoded; match either form.
+		const eventsRoute = ( url: URL ) => decodeURIComponent( url.toString() ).includes( 'performant-cron/v1/events' );
+		await page.route( eventsRoute, async ( route ) => {
+			if ( ! fail ) {
+				return route.continue();
+			}
+			await new Promise( ( resolve ) => setTimeout( resolve, 500 ) );
+			return route.fulfill( {
+				status: 500,
+				contentType: 'application/json',
+				body: JSON.stringify( { code: 'boom', message: 'Server went away', data: { status: 500 } } ),
+			} );
+		} );
+
+		await admin.visitAdminPage( SCREEN );
+		await expect( page.getByRole( 'status' ) ).toHaveText( 'Loading events…' );
+		await expect( page.getByRole( 'status' ) ).toContainText( 'Could not load events: Server went away' );
+
+		fail = false;
+		await page.getByRole( 'button', { name: 'Try again' } ).click();
+		await expect( page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } ) ).toBeVisible();
+	} );
+
+	test( 'has no axe-core violations', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		await expect( page.locator( '#perfcron-events tbody tr' ).first() ).toBeVisible();
+		await page.locator( '#perfcron-events details summary' ).first().click();
+
+		// axe-core is already in the lockfile (through @wordpress/scripts); no new dependency.
+		await page.addScriptTag( { path: require.resolve( 'axe-core/axe.min.js' ) } );
+		const violations = await page.evaluate( async () => {
+			// @ts-expect-error axe is injected above.
+			const result = await window.axe.run( '.perfcron' );
+			return result.violations.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
+		} );
+		expect( violations ).toEqual( [] );
+	} );
+} );
