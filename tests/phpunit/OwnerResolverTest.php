@@ -159,7 +159,7 @@ class OwnerResolverTest extends WP_UnitTestCase {
 	public function test_a_non_string_filtered_label_is_ignored(): void {
 		$filter = static fn() => array( 'oops' );
 		add_filter( 'perfcron_owner_resolved', $filter );
-		$owner = $this->resolver->resolve( self::HOOK );
+		$owner  = $this->resolver->resolve( self::HOOK );
 		remove_filter( 'perfcron_owner_resolved', $filter );
 		$this->assertSame( 'Orphaned: nothing handles this event', $owner['label'] );
 	}

@@ -71,9 +71,9 @@ final class RestController {
 	 * @return array{total: int, page: int, per_page: int, pages: int, events: array<int, array<string, mixed>>}
 	 */
 	public function list_events( WP_REST_Request $request ): array {
-		$status = (string) $request->get_param( 'status' );
-		$owner  = (string) $request->get_param( 'owner' );
-		$search = strtolower( trim( (string) $request->get_param( 'search' ) ) );
+		$status   = (string) $request->get_param( 'status' );
+		$owner    = (string) $request->get_param( 'owner' );
+		$search   = strtolower( trim( (string) $request->get_param( 'search' ) ) );
 		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
 		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
 		$now      = time();
