@@ -43,7 +43,7 @@ class PluginLoadsTest extends WP_UnitTestCase {
 		$log = new \Performant\CronManager\Core\RunLog\RunLog( $wpdb );
 		$log->drop_table();
 
-		do_action( 'activate_' . plugin_basename( PERFCRON_FILE ) );
+		do_action( 'activate_' . plugin_basename( PERFCRON_FILE ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own activation hook.
 
 		$this->assertTrue( $log->table_exists() );
 		$log->drop_table();

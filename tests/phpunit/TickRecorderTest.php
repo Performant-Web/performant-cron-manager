@@ -176,7 +176,13 @@ class TickRecorderTest extends WP_UnitTestCase {
 	 */
 	public function test_unfinished_hook_without_a_fatal_is_logged(): void {
 		$recorder = $this->recorder;
-		add_action( 'perfcron_test_exit', static fn() => $recorder->write( array( 'type' => E_WARNING, 'message' => 'x', 'file' => 'x.php', 'line' => 1 ) ) );
+		$warning  = array(
+			'type'    => E_WARNING,
+			'message' => 'x',
+			'file'    => 'x.php',
+			'line'    => 1,
+		);
+		add_action( 'perfcron_test_exit', static fn() => $recorder->write( $warning ) );
 		$this->recorder->watch( array( 'perfcron_test_exit' ) );
 
 		do_action( 'perfcron_test_exit' );
