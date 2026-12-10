@@ -10,9 +10,15 @@ name: ci
 # most-common stack (the PR ran every version on the same code); the nightly runs only if main
 # changed since the last successful one, and every Monday regardless. Required jobs are never
 # skipped by `if`: GitHub reports a skipped job as passing.
+#
+# Drafts (factory#212, Mike's terms): a draft PR tests only the most-common stack; the other
+# legs still report their required names and skip their steps. Marking the PR ready, and every
+# push to a ready PR, runs every leg.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # ready_for_review: a draft tested only most-common, so marking it ready runs every leg.
   push:
     branches: [main]
   schedule:
@@ -40,7 +46,7 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - id: plan
-        uses: Performant-Web/factory/.github/actions/ci-plan@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        uses: Performant-Web/factory/.github/actions/ci-plan@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
 
   lint:
     needs: plan
@@ -54,7 +60,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        uses: Performant-Web/factory/.github/actions/ci-plan@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
 
       - name: Nothing to lint
         if: steps.plan.outputs.docs-only == 'true'
@@ -98,12 +104,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # the docs-only check lists the PR's files
-    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
     with:
       # Push: most-common only. A WordPress release bump (wp-release/<version>, factory#124):
       # the full matrix. Otherwise by event: PRs "pr", scheduled and manual "nightly".
       mode: ${{ github.event_name == 'push' && 'push' || (startsWith(github.head_ref, 'wp-release/') && 'nightly' || '') }}
       skip-docs-only: true
+      # A draft PR tests only most-common; the other legs report their required names and
+      # skip their steps (factory#212). Ready PRs, and marking a draft ready, run every leg.
+      drafts-most-common-only: true
       # Action Scheduler 4.2 needs WordPress 6.9; 4.1.0 is the newest that runs on 6.8.
       companions: >-
         {"oldest-supported": ["https://downloads.wordpress.org/plugin/action-scheduler.4.1.0.zip"],
@@ -133,7 +142,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        uses: Performant-Web/factory/.github/actions/ci-plan@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
 
       - name: Nothing to check
         if: steps.plan.outputs.docs-only == 'true'
@@ -156,7 +165,7 @@ jobs:
 
       # Everything a WordPress.org reviewer would bounce (factory WPORG.md, factory#123).
       - name: WordPress.org readiness
-        uses: Performant-Web/factory/.github/actions/wporg-readiness@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        uses: Performant-Web/factory/.github/actions/wporg-readiness@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
         with:
           zip: dist/performant-cron-manager.zip
 
