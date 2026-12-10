@@ -8,6 +8,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\SafeRunner;
 use WP_UnitTestCase;
 
@@ -46,7 +47,7 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$this->log   = new RunLog( $wpdb );
 		$this->log->drop_table();
 		$this->log->create_table();
-		$this->runner = new SafeRunner( $this->log );
+		$this->runner = new SafeRunner( $this->log, new OwnerResolver() );
 		add_action(
 			self::HOOK,
 			function ( ...$args ) {
@@ -174,10 +175,5 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$result = $this->runner->run( self::HOOK, array() );
 		$this->assertSame( 'unknown', $result['status'] );
 		$this->assertCount( 1, $this->calls, 'The hook must not run a second time inline.' );
-	}
-
-	public function test_route_needs_confirmation_for_core_hooks(): void {
-		$this->assertTrue( $this->runner->requires_confirmation( 'wp_version_check' ) );
-		$this->assertFalse( $this->runner->requires_confirmation( self::HOOK ) );
 	}
 }

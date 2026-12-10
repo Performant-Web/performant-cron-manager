@@ -1,0 +1,147 @@
+<?php
+/**
+ * SPEC §8 F3: the admin-ajax loopback endpoint that runs the hook in the background request.
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Tests;
+
+use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\OwnerResolver;
+use Performant\CronManager\SafeRunner;
+use WP_Ajax_UnitTestCase;
+use WPAjaxDieContinueException;
+
+/**
+ * Drives handle_loopback() through the real wp_ajax_ hook, as admin-ajax.php does.
+ *
+ * @group ajax
+ */
+class SafeRunnerLoopbackTest extends WP_Ajax_UnitTestCase {
+
+	private const HOOK = 'perfcron_test_loopback_hook';
+
+	/**
+	 * Run log.
+	 *
+	 * @var RunLog
+	 */
+	private RunLog $log;
+
+	/**
+	 * Runner under test.
+	 *
+	 * @var SafeRunner
+	 */
+	private SafeRunner $runner;
+
+	/**
+	 * Arguments the test callback received.
+	 *
+	 * @var array<int, array<int, mixed>>
+	 */
+	private array $calls = array();
+
+	public function set_up() {
+		global $wpdb;
+		parent::set_up();
+		$this->log = new RunLog( $wpdb );
+		$this->log->drop_table();
+		$this->log->create_table();
+		$this->runner = new SafeRunner( $this->log, new OwnerResolver() );
+		$this->runner->add_to( new Rest( 'perfcron-test/v1' ) );
+		$this->calls = array();
+	}
+
+	public function tear_down() {
+		remove_all_actions( self::HOOK );
+		remove_all_actions( 'wp_ajax_perfcron_run_now' );
+		remove_all_actions( 'wp_ajax_nopriv_perfcron_run_now' );
+		$this->log->drop_table();
+		unset( $_POST['token'] );
+		parent::tear_down();
+	}
+
+	/**
+	 * Post a token to the endpoint and decode its JSON answer.
+	 *
+	 * @param string $token Token.
+	 * @return mixed
+	 */
+	private function post_token( string $token ) {
+		$_POST['token'] = $token;
+		try {
+			$this->_handleAjax( 'perfcron_run_now' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e ); // wp_send_json() ends with wp_die(); this is the normal end.
+		}
+		return json_decode( $this->_last_response, true );
+	}
+
+	public function test_endpoint_runs_the_token_once_and_answers_json(): void {
+		add_action(
+			self::HOOK,
+			function ( ...$args ) {
+				$this->calls[] = $args;
+			},
+			10,
+			2
+		);
+		$token = $this->runner->issue_token( self::HOOK, array( 'a', 1 ) );
+
+		$reply = $this->post_token( $token );
+
+		$this->assertIsArray( $reply );
+		$this->assertSame( 'ok', $reply['status'] );
+		$this->assertSame( 'run_now_loopback', $reply['context'] );
+		$this->assertSame( array( array( 'a', 1 ) ), $this->calls );
+		$this->assertSame( 'run_now_loopback', $this->log->recent( 1 )[0]['context'] );
+	}
+
+	public function test_output_from_the_hook_does_not_break_the_json_answer(): void {
+		add_action(
+			self::HOOK,
+			static function () {
+				echo 'Stray output from a plugin.';
+			}
+		);
+		$token = $this->runner->issue_token( self::HOOK, array() );
+
+		$reply = $this->post_token( $token );
+
+		$this->assertIsArray( $reply, 'The answer must still be valid JSON.' );
+		$this->assertSame( 'ok', $reply['status'] );
+	}
+
+	public function test_exception_over_the_loopback_is_reported_with_file_and_line(): void {
+		add_action(
+			self::HOOK,
+			static function () {
+				throw new \RuntimeException( 'boom over loopback' );
+			}
+		);
+		$token = $this->runner->issue_token( self::HOOK, array() );
+
+		$reply = $this->post_token( $token );
+
+		$this->assertSame( 'failed', $reply['status'] );
+		$this->assertMatchesRegularExpression( '/boom over loopback \(SafeRunnerLoopbackTest\.php:\d+\)/', $reply['error'] );
+		$this->assertSame( 'failed', $this->log->recent( 1 )[0]['status'] );
+	}
+
+	public function test_bad_token_runs_nothing(): void {
+		add_action(
+			self::HOOK,
+			function () {
+				$this->calls[] = array();
+			}
+		);
+
+		$reply = $this->post_token( 'abc.def' );
+
+		$this->assertSame( 'invalid', $reply['status'] );
+		$this->assertSame( array(), $this->calls );
+	}
+}
