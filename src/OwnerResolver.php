@@ -82,7 +82,8 @@ final class OwnerResolver {
 		 * @param array{type: string, slug: string, label: string} $owner The resolved owner.
 		 */
 		$label = apply_filters( 'perfcron_owner_resolved', $owner['label'], $hook, $owner );
-		if ( is_string( $label ) && '' !== $label ) {
+		// A third-party filter can return anything, whatever the docblock promises.
+		if ( is_string( $label ) && '' !== $label ) { // @phpstan-ignore function.alreadyNarrowedType
 			$owner['label'] = $label;
 		}
 		return $owner;
@@ -180,12 +181,12 @@ final class OwnerResolver {
 		global $wp_filter;
 		$list = array();
 		// Another plugin can put anything in $wp_filter; only a WP_Hook has ->callbacks.
-		if ( ! isset( $wp_filter[ $hook ] ) || ! $wp_filter[ $hook ] instanceof \WP_Hook || ! is_iterable( $wp_filter[ $hook ]->callbacks ) ) {
+		if ( ! isset( $wp_filter[ $hook ] ) || ! $wp_filter[ $hook ] instanceof \WP_Hook ) {
 			return $list;
 		}
 		foreach ( $wp_filter[ $hook ]->callbacks as $priority ) {
-			foreach ( is_iterable( $priority ) ? $priority : array() as $registered ) {
-				$list[] = $registered['function'] ?? null;
+			foreach ( $priority as $registered ) {
+				$list[] = $registered['function'];
 			}
 		}
 		return $list;
