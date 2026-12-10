@@ -3,7 +3,9 @@ name: board
 # Adds every new issue and pull request to the org's single "Performant"
 # project board (factory DECISIONS.md row 35). Uses the org variable
 # PROJECT_URL and the org secret ADD_TO_PROJECT_TOKEN. Skips quietly until
-# both exist, and skips Dependabot (its runs get no secrets).
+# both exist, and skips Dependabot (its runs get no secrets). Items from
+# outside the org stay off the board: they get `triage` instead (triage.yml,
+# factory#259), and the lead adds what's real in our own words.
 
 on:
   issues:
@@ -15,7 +17,11 @@ permissions: {}
 
 jobs:
   add-to-board:
-    if: github.actor != 'dependabot[bot]'
+    if: >-
+      github.actor != 'dependabot[bot]' && (
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association || github.event.pull_request.author_association)
+        || contains(fromJSON('["performant-agent[bot]","github-actions[bot]"]'), github.event.issue.user.login || github.event.pull_request.user.login)
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

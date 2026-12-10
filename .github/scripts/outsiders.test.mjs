@@ -1,0 +1,49 @@
+// Outsiders on a public repo (factory#259): their issues and PRs are labelled
+// `triage` from the author alone, stay off the board, and no workflow ever
+// runs their code with our token. Run: node --test .github/scripts
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { needsTriage, TRUSTED_ASSOCIATIONS, TRUSTED_BOTS, trusted } from './triage.mjs';
+
+const dir = new URL( '../workflows/', import.meta.url );
+const workflows = readdirSync( dir ).filter( ( f ) => f.endsWith( '.yml' ) ).map( ( f ) => [ f, readFileSync( new URL( f, dir ), 'utf8' ) ] );
+const item = ( author_association, login = 'someone', labels = [] ) => ( { author_association, user: { login }, labels } );
+
+test( 'members, collaborators and our bots are trusted; everyone else is triaged once', () => {
+	for ( const a of [ 'OWNER', 'MEMBER', 'COLLABORATOR' ] ) {
+		assert.ok( ! needsTriage( item( a ) ), a );
+	}
+	for ( const bot of [ 'performant-agent[bot]', 'dependabot[bot]' ] ) {
+		assert.ok( ! needsTriage( item( 'NONE', bot ) ), bot );
+	}
+	for ( const a of [ 'NONE', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN' ] ) {
+		assert.ok( needsTriage( item( a ) ), `${ a } gets triage` );
+	}
+	assert.ok( ! needsTriage( item( 'NONE', 'someone', [ { name: 'triage' } ] ) ), 'labelled once, not again' );
+	assert.ok( ! trusted( item( 'NONE', 'performant-agent' ) ), 'a user named like our bot is not the bot' );
+} );
+
+test( 'no workflow runs outside code with our token: no pull_request_target or issue_comment', () => {
+	for ( const [ f, yml ] of workflows ) {
+		assert.doesNotMatch( yml, /^\s*(pull_request_target|issue_comment|workflow_run)\s*:/m, `${ f }: these triggers run with secrets on events outsiders control` );
+	}
+} );
+
+test( 'the board takes only members and our bots, from the same lists as triage', () => {
+	const board = workflows.find( ( [ f ] ) => f === 'board.yml' )[ 1 ];
+	const lists = [ ...board.matchAll( /fromJSON\('(\[.*?\])'\)/g ) ].map( ( m ) => JSON.parse( m[ 1 ] ) );
+	assert.deepEqual( lists[ 0 ], TRUSTED_ASSOCIATIONS );
+	for ( const bot of lists[ 1 ] ) {
+		assert.ok( TRUSTED_BOTS.includes( bot ), `${ bot } is trusted by triage too` );
+	}
+} );
+
+test( 'triage reads no item text and runs no PR code', () => {
+	const yml = workflows.find( ( [ f ] ) => f === 'triage.yml' )[ 1 ];
+	assert.doesNotMatch( yml, /github\.event\.(issue|pull_request)\.(title|body)/ );
+	assert.doesNotMatch( yml, /^\s*pull_request\s*:/m, 'fork PRs are labelled by the scheduled pass, not on PR events' );
+	const src = readFileSync( new URL( './triage.mjs', import.meta.url ), 'utf8' );
+	assert.doesNotMatch( src, /\.(title|body)\b/ );
+} );
