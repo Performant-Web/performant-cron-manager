@@ -34,4 +34,18 @@ class PluginLoadsTest extends WP_UnitTestCase {
 	public function test_boot_runs_once() {
 		$this->assertSame( 1, did_action( 'perfcron_loaded' ) );
 	}
+
+	/**
+	 * Activating the plugin creates and verifies the run log table (SPEC §12 P7).
+	 */
+	public function test_activation_creates_the_run_log_table() {
+		global $wpdb;
+		$log = new \Performant\CronManager\Core\RunLog\RunLog( $wpdb );
+		$log->drop_table();
+
+		do_action( 'activate_' . plugin_basename( PERFCRON_FILE ) );
+
+		$this->assertTrue( $log->table_exists() );
+		$log->drop_table();
+	}
 }
