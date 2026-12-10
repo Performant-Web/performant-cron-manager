@@ -68,7 +68,8 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->screens->enqueue( 'plugins.php' );
 		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 
-		$this->screens->enqueue( 'tools_page_' . AdminScreens::SLUG );
+		// The suffix WordPress gave our page ("tools_page_…" in a real admin request).
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
 		$this->assertTrue( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertContains( 'wp-api-fetch', wp_scripts()->registered[ AdminScreens::SCRIPT ]->deps );

@@ -68,7 +68,7 @@ final class AdminScreens {
 	public function screen_data(): array {
 		$schedules = array();
 		foreach ( wp_get_schedules() as $name => $schedule ) {
-			$schedules[ $name ] = (string) ( $schedule['display'] ?? $name );
+			$schedules[ $name ] = (string) $schedule['display'];
 		}
 		return array(
 			'path'      => '/performant-cron/v1/events',
