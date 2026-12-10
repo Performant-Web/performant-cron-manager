@@ -1,18 +1,25 @@
 name: ci
 
-# Every pull request: lint (PHPCS + PHPStan), WordPress.org Plugin Check, and the factory's
+# Every pull request: lint (PHPCS + PHPStan), WordPress.org Plugin Check, and Performant-Web/ci's
 # wp-stack.yml: PHPUnit, the small fixture, Playwright and a clean debug.log on every version
-# entry (factory research/wp-env-matrix.json). Nightly and manual runs add the other stacks and
-# the large fixture (QUALITY.md §4). Reports, traces, videos and every log are always uploaded.
+# entry (ci's defaults: oldest supported, most common, newest). Nightly and manual runs add the
+# other stacks and the large fixture (QUALITY.md §4). Reports, traces, videos and every log are
+# always uploaded. The building blocks are public (factory#263): pin them by full commit SHA.
 #
-# Spend (factory#119, factory .github/actions/README.md "ci-plan"): a docs-only PR runs every
+# Spend (factory#119, Performant-Web/ci README "ci-plan"): a docs-only PR runs every
 # job, so the required checks are met, but skips their work; a push to main runs lint and the
 # most-common stack (the PR ran every version on the same code); the nightly runs only if main
 # changed since the last successful one, and every Monday regardless. Required jobs are never
 # skipped by `if`: GitHub reports a skipped job as passing.
+#
+# Drafts (factory#212, Mike's terms): a draft PR tests only the most-common stack; the other
+# legs still report their required names and skip their steps. Marking the PR ready, and every
+# push to a ready PR, runs every leg.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # ready_for_review: a draft tested only most-common, so marking it ready runs every leg.
   push:
     branches: [main]
   schedule:
@@ -40,7 +47,7 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - id: plan
-        uses: Performant-Web/factory/.github/actions/ci-plan@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        uses: Performant-Web/ci/.github/actions/ci-plan@ce9dc2e127b01ea1f1b6de6b567c75e913a7fae8 # v1.0.0
 
   lint:
     needs: plan
@@ -54,7 +61,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        uses: Performant-Web/ci/.github/actions/ci-plan@ce9dc2e127b01ea1f1b6de6b567c75e913a7fae8 # v1.0.0
 
       - name: Nothing to lint
         if: steps.plan.outputs.docs-only == 'true'
@@ -88,7 +95,7 @@ jobs:
         run: composer phpstan
 
   # PHPUnit, the fixture, Playwright and the debug-log check on every version entry
-  # of factory research/wp-env-matrix.json, on the factory's production-like stack
+  # (Performant-Web/ci's defaults), on its production-like stack
   # (#16): both sites log notices (WP_DEBUG on, display off), an account per role,
   # Chrome stable with its sandbox on, every log uploaded. Nightly and manual runs
   # add MySQL 8.0 and 8.4, a Redis object cache, a 128M host and the large fixture.
@@ -98,12 +105,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # the docs-only check lists the PR's files
-    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+    uses: Performant-Web/ci/.github/workflows/wp-stack.yml@ce9dc2e127b01ea1f1b6de6b567c75e913a7fae8 # v1.0.0
     with:
       # Push: most-common only. A WordPress release bump (wp-release/<version>, factory#124):
       # the full matrix. Otherwise by event: PRs "pr", scheduled and manual "nightly".
       mode: ${{ github.event_name == 'push' && 'push' || (startsWith(github.head_ref, 'wp-release/') && 'nightly' || '') }}
       skip-docs-only: true
+      # A draft PR tests only most-common; the other legs report their required names and
+      # skip their steps (factory#212). Ready PRs, and marking a draft ready, run every leg.
+      drafts-most-common-only: true
       # Action Scheduler 4.2 needs WordPress 6.9; 4.1.0 is the newest that runs on 6.8.
       companions: >-
         {"oldest-supported": ["https://downloads.wordpress.org/plugin/action-scheduler.4.1.0.zip"],
@@ -133,7 +143,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        uses: Performant-Web/ci/.github/actions/ci-plan@ce9dc2e127b01ea1f1b6de6b567c75e913a7fae8 # v1.0.0
 
       - name: Nothing to check
         if: steps.plan.outputs.docs-only == 'true'
@@ -151,12 +161,14 @@ jobs:
 
       # The release zip, as WordPress.org will receive it.
       - name: Zip it
+        if: steps.plan.outputs.docs-only != 'true'
         working-directory: dist
         run: zip -qr performant-cron-manager.zip performant-cron-manager
 
       # Everything a WordPress.org reviewer would bounce (factory WPORG.md, factory#123).
       - name: WordPress.org readiness
-        uses: Performant-Web/factory/.github/actions/wporg-readiness@5752252b910af20c20b09b3d267152e7b47beb4b # main, 2026-12-09 (factory#142)
+        if: steps.plan.outputs.docs-only != 'true'
+        uses: Performant-Web/ci/.github/actions/wporg-readiness@ce9dc2e127b01ea1f1b6de6b567c75e913a7fae8 # v1.0.0
         with:
           zip: dist/performant-cron-manager.zip
 

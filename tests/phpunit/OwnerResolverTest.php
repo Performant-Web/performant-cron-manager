@@ -1,0 +1,139 @@
+<?php
+/**
+ * SPEC §8 F2 / §12 (P3): every event's owner is resolved from its callbacks' files.
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Tests;
+
+use Performant\CronManager\OwnerResolver;
+use WP_UnitTestCase;
+
+/**
+ * Covers OwnerResolver.
+ */
+class OwnerResolverTest extends WP_UnitTestCase {
+
+	private const HOOK = 'perfcron_test_owner_hook';
+
+	/**
+	 * Resolver under test.
+	 *
+	 * @var OwnerResolver
+	 */
+	private OwnerResolver $resolver;
+
+	public function set_up() {
+		parent::set_up();
+		$this->resolver = new OwnerResolver();
+		remove_all_actions( self::HOOK );
+	}
+
+	public function test_file_in_a_plugin_folder_is_a_plugin(): void {
+		$owner = $this->resolver->owner_for_file( WP_PLUGIN_DIR . '/some-plugin/includes/class.php' );
+		$this->assertSame( 'plugin', $owner['type'] );
+		$this->assertSame( 'some-plugin', $owner['slug'] );
+		$this->assertSame( 'Plugin: some-plugin', $owner['label'] );
+	}
+
+	public function test_single_file_plugin_is_a_plugin(): void {
+		$owner = $this->resolver->owner_for_file( WP_PLUGIN_DIR . '/solo.php' );
+		$this->assertSame( 'plugin', $owner['type'] );
+		$this->assertSame( 'solo.php', $owner['slug'] );
+	}
+
+	public function test_file_in_mu_plugins_is_a_mu_plugin(): void {
+		$owner = $this->resolver->owner_for_file( WPMU_PLUGIN_DIR . '/loader.php' );
+		$this->assertSame( 'mu-plugin', $owner['type'] );
+		$this->assertSame( 'Must-use plugin: loader.php', $owner['label'] );
+	}
+
+	public function test_file_in_a_theme_is_a_theme(): void {
+		$owner = $this->resolver->owner_for_file( get_theme_root() . '/some-theme/functions.php' );
+		$this->assertSame( 'theme', $owner['type'] );
+		$this->assertSame( 'some-theme', $owner['slug'] );
+	}
+
+	public function test_wordpress_files_are_core(): void {
+		$this->assertSame( 'core', $this->resolver->owner_for_file( ABSPATH . WPINC . '/default-filters.php' )['type'] );
+		$this->assertSame( 'core', $this->resolver->owner_for_file( ABSPATH . 'wp-admin/includes/update.php' )['type'] );
+	}
+
+	public function test_other_files_are_unknown(): void {
+		$this->assertSame( 'unknown', $this->resolver->owner_for_file( '/elsewhere/code.php' )['type'] );
+		$this->assertSame( 'unknown', $this->resolver->owner_for_file( '' )['type'] );
+	}
+
+	public function test_a_hook_without_callbacks_is_orphaned(): void {
+		$owner = $this->resolver->resolve( self::HOOK );
+		$this->assertSame( 'orphaned', $owner['type'] );
+		$this->assertSame( 'Orphaned: nothing handles this event', $owner['label'] );
+	}
+
+	public function test_closure_is_resolved_from_its_file_without_fatal(): void {
+		add_action( self::HOOK, static function (): void {} );
+		$owner = $this->resolver->resolve( self::HOOK );
+		$this->assertSame( $this->resolver->owner_for_file( __FILE__ ), $owner );
+	}
+
+	public function test_function_method_static_and_invokable_callbacks_are_resolved(): void {
+		$expected  = $this->resolver->owner_for_file( __FILE__ );
+		$callbacks = array(
+			__NAMESPACE__ . '\\perfcron_test_owner_function',
+			array( $this, 'a_method' ),
+			array( self::class, 'a_static' ),
+			self::class . '::a_static',
+			new class() {
+				/**
+				 * Callback.
+				 */
+				public function __invoke(): void {}
+			},
+		);
+		foreach ( $callbacks as $callback ) {
+			remove_all_actions( self::HOOK );
+			add_action( self::HOOK, $callback );
+			$this->assertSame( $expected, ( new OwnerResolver() )->resolve( self::HOOK ), 'Callback type: ' . gettype( $callback ) );
+		}
+	}
+
+	public function test_a_callback_that_cannot_be_reflected_is_unknown_not_orphaned(): void {
+		add_action( self::HOOK, 'perfcron_test_missing_function' );
+		$this->assertSame( 'unknown', $this->resolver->resolve( self::HOOK )['type'] );
+	}
+
+	public function test_a_plugin_owner_wins_over_core_on_the_same_hook(): void {
+		add_action( self::HOOK, 'wp_version_check' );
+		add_action( self::HOOK, static function (): void {} );
+		$this->assertSame( $this->resolver->owner_for_file( __FILE__ )['type'], $this->resolver->resolve( self::HOOK )['type'] );
+	}
+
+	public function test_core_hook_is_core(): void {
+		$this->assertSame( 'core', $this->resolver->resolve( 'wp_version_check' )['type'] );
+	}
+
+	public function test_result_is_cached_per_request(): void {
+		add_action( self::HOOK, static function (): void {} );
+		$first = $this->resolver->resolve( self::HOOK );
+		remove_all_actions( self::HOOK );
+		$this->assertSame( $first, $this->resolver->resolve( self::HOOK ) );
+	}
+
+	/**
+	 * Callback fixture.
+	 */
+	public function a_method(): void {}
+
+	/**
+	 * Callback fixture.
+	 */
+	public static function a_static(): void {}
+}
+
+/**
+ * Callback fixture.
+ *
+ * @param mixed ...$unused Ignored.
+ */
+function perfcron_test_owner_function( ...$unused ): void {} // phpcs:ignore Universal.Files.SeparateFunctionsFromOO, WordPress.NamingConventions.PrefixAllGlobals
