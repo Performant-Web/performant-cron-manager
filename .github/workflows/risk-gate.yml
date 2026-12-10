@@ -1,6 +1,6 @@
 name: risk-gate
 
-# Copied from Performant-Web/factory at a9e4821 (factory#160, #173); keep in step with it.
+# Copied from Performant-Web/factory at a9e4821 (factory#160, #173), plus factory#210 (dedecee); keep in step with it.
 # Labels each pull request by risk (RISK.md), then is the required
 # "risk-gate" check:
 #   low    -> pass
@@ -40,8 +40,13 @@ jobs:
     name: risk-gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One group per PR head: a newer event on the same head (a push's run, its
+    # label re-runs) replaces the older one, but a run for another head never
+    # cancels this one. Reopening a PR after a push made while it was closed
+    # starts runs for both heads at once; with one group per PR, the old
+    # head's run could cancel the new head's and leave it with no verdict.
     concurrency:
-      group: risk-gate-${{ github.event.pull_request.number }}
+      group: risk-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
       cancel-in-progress: true
     steps:
       # Dependabot's runs get a read-only token, so they can't write labels;
