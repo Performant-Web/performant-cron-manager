@@ -56,6 +56,7 @@ final class Plugin {
 
 		$rest = new Rest( 'performant-cron/v1' );
 		( new SettingsRoutes( self::settings() ) )->add_to( $rest );
+		( new RestController( new CronReader(), new OwnerResolver() ) )->add_to( $rest );
 		$rest->hook();
 
 		/**
