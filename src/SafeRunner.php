@@ -1,0 +1,330 @@
+<?php
+/**
+ * Run now without touching the schedule (SPEC §8 F3, §9 component 4).
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager;
+
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\Core\Rest\Rest;
+use Throwable;
+use WP_Error;
+use WP_REST_Request;
+
+/**
+ * Fires a hook with its arguments in a background loopback request, or inside the current request
+ * when the site can't call itself. It never reads or writes the cron array, so the next run stays put.
+ */
+final class SafeRunner {
+
+	private const ACTION   = 'perfcron_run_now';
+	private const TTL      = 120;
+	private const TIMEOUT  = 30;
+	private const CTX_LOOP = 'run_now_loopback';
+	private const CTX_INL  = 'run_now_inline';
+
+	/**
+	 * Hooks WordPress core schedules; running one asks for confirmation (SPEC §8 F3).
+	 *
+	 * @var string[]
+	 */
+	private const CORE_HOOKS = array(
+		'wp_version_check',
+		'wp_update_plugins',
+		'wp_update_themes',
+		'wp_scheduled_delete',
+		'wp_scheduled_auto_draft_delete',
+		'delete_expired_transients',
+		'wp_privacy_delete_old_export_files',
+		'wp_site_health_scheduled_check',
+		'recovery_mode_clean_expired_keys',
+		'wp_https_detection',
+		'wp_delete_temp_updater_backups',
+		'wp_update_user_counts',
+		'wp_split_shared_term_batch',
+		'importer_scheduled_cleanup',
+		'upgrader_scheduled_cleanup',
+		'update_network_counts',
+	);
+
+	/**
+	 * Create the runner.
+	 *
+	 * @param RunLog $log Where each run is recorded.
+	 */
+	public function __construct( private RunLog $log ) {}
+
+	/**
+	 * Register the loopback endpoint and the REST route.
+	 *
+	 * @param Rest $rest REST base.
+	 */
+	public function add_to( Rest $rest ): void {
+		// Not logged in on purpose: the loopback carries a signed one-time token, not cookies.
+		add_action( 'wp_ajax_nopriv_' . self::ACTION, array( $this, 'handle_loopback' ) );
+		add_action( 'wp_ajax_' . self::ACTION, array( $this, 'handle_loopback' ) );
+		$rest->route(
+			'/events/run',
+			'POST',
+			'manage_options',
+			fn( WP_REST_Request $request ) => $this->handle_route( $request ),
+			array(
+				'hook'      => array(
+					'type'      => 'string',
+					'required'  => true,
+					'minLength' => 1,
+				),
+				'args'      => array( 'type' => 'array' ),
+				'confirmed' => array( 'type' => 'boolean' ),
+			)
+		);
+	}
+
+	/**
+	 * Whether the hook belongs to WordPress core and needs an explicit confirmation to run.
+	 *
+	 * @param string $hook Hook name.
+	 */
+	public function requires_confirmation( string $hook ): bool {
+		return in_array( $hook, self::CORE_HOOKS, true );
+	}
+
+	/**
+	 * REST handler for POST /events/run.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	private function handle_route( WP_REST_Request $request ): array|WP_Error {
+		$hook = (string) $request->get_param( 'hook' );
+		if ( $this->requires_confirmation( $hook ) && true !== $request->get_param( 'confirmed' ) ) {
+			return new WP_Error( 'perfcron_confirm_required', __( 'This event belongs to WordPress core. Confirm to run it.', 'performant-cron-manager' ), array( 'status' => 409 ) );
+		}
+		$args = $request->get_param( 'args' );
+		return $this->run( $hook, is_array( $args ) ? array_values( $args ) : array() );
+	}
+
+	/**
+	 * Run a hook now. Tries a loopback request first; falls back to running it here.
+	 *
+	 * @param string       $hook Hook name.
+	 * @param array<mixed> $args Arguments the event was scheduled with.
+	 * @return array{status: string, context: string, duration_ms: int, error: string, message: string}
+	 */
+	public function run( string $hook, array $args = array() ): array {
+		$token = $this->issue_token( $hook, $args );
+		$reply = wp_remote_post(
+			admin_url( 'admin-ajax.php' ),
+			array(
+				'timeout'   => self::TIMEOUT,
+				'sslverify' => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's own filter, as wp-cron.php's spawn uses.
+				'body'      => array(
+					'action' => self::ACTION,
+					'token'  => $token,
+				),
+			)
+		);
+
+		$decoded = is_wp_error( $reply ) || 200 !== wp_remote_retrieve_response_code( $reply )
+			? null
+			: json_decode( wp_remote_retrieve_body( $reply ), true );
+		if ( is_array( $decoded ) && isset( $decoded['status'], $decoded['context'] ) && 'invalid' !== $decoded['status'] ) {
+			return $this->shape( $decoded, __( 'Ran in a background request.', 'performant-cron-manager' ) );
+		}
+
+		// The loopback failed. If it already took the token, the hook started over there: don't run it twice.
+		if ( ! $this->forget_token( $token ) ) {
+			return $this->shape(
+				array(
+					'status'  => 'unknown',
+					'context' => self::CTX_LOOP,
+				),
+				__( 'The background request started but did not answer in time. Check the Log for the result.', 'performant-cron-manager' )
+			);
+		}
+		$result = $this->execute( $hook, $args, self::CTX_INL );
+		return $this->shape( $result, __( "Ran directly because this site can't call itself; see Diagnosis.", 'performant-cron-manager' ) );
+	}
+
+	/**
+	 * Create a signed one-time token holding what to run.
+	 *
+	 * @param string       $hook Hook name.
+	 * @param array<mixed> $args Arguments.
+	 */
+	public function issue_token( string $hook, array $args ): string {
+		$id = bin2hex( random_bytes( 8 ) );
+		set_transient(
+			'perfcron_run_' . $id,
+			array(
+				'hook' => $hook,
+				'args' => $args,
+			),
+			self::TTL
+		);
+		return $id . '.' . $this->sign( $id );
+	}
+
+	/**
+	 * Redeem a token and run what it holds. Works once; a bad or used token runs nothing.
+	 *
+	 * @param string $token Token from issue_token().
+	 * @return array{status: string, context: string, duration_ms: int, error: string}
+	 */
+	public function serve( string $token ): array {
+		$invalid = array(
+			'status'      => 'invalid',
+			'context'     => self::CTX_LOOP,
+			'duration_ms' => 0,
+			'error'       => '',
+		);
+		$parts   = explode( '.', $token );
+		if ( 2 !== count( $parts ) || ! hash_equals( $this->sign( $parts[0] ), $parts[1] ) ) {
+			return $invalid;
+		}
+		$job = get_transient( 'perfcron_run_' . $parts[0] );
+		if ( ! is_array( $job ) || ! $this->forget_token( $token ) ) {
+			return $invalid;
+		}
+		return $this->execute( (string) $job['hook'], (array) $job['args'], self::CTX_LOOP );
+	}
+
+	/**
+	 * The loopback endpoint (admin-ajax): serve the posted token and answer in JSON.
+	 */
+	public function handle_loopback(): void {
+		// The signed one-time token is the authorisation, not a nonce.
+		$token = isset( $_POST['token'] ) ? sanitize_text_field( wp_unslash( $_POST['token'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		wp_send_json( $this->serve( $token ) );
+	}
+
+	/**
+	 * Fire the hook, time it, capture an exception or fatal, and log it.
+	 *
+	 * @param string       $hook    Hook name.
+	 * @param array<mixed> $args    Arguments.
+	 * @param string       $context Log context.
+	 * @return array{status: string, context: string, duration_ms: int, error: string}
+	 */
+	private function execute( string $hook, array $args, string $context ): array {
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, Squiz.PHP.DiscouragedFunctions.Discouraged -- Not allowed on every host; failing is fine.
+		}
+		$started = microtime( true );
+		$state   = array(
+			'done'  => false,
+			'error' => '',
+		);
+		$this->log_fatal_on_shutdown( $hook, $context, $started, $state );
+
+		try {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Running a cron hook is the point.
+			do_action_ref_array( $hook, $args ); // @phpstan-ignore argument.type
+		} catch ( Throwable $e ) {
+			$state['error'] = sprintf( '%s: %s (%s:%d)', get_class( $e ), $e->getMessage(), basename( $e->getFile() ), $e->getLine() );
+		}
+		$state['done'] = true;
+
+		$result = array(
+			'status'      => '' === $state['error'] ? 'ok' : 'failed',
+			'context'     => $context,
+			'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
+			'error'       => $state['error'],
+		);
+		$this->record( $hook, $started, $result );
+		return $result;
+	}
+
+	/**
+	 * If PHP dies inside the hook, a shutdown handler still logs the fatal with file:line.
+	 *
+	 * @param string               $hook    Hook name.
+	 * @param string               $context Log context.
+	 * @param float                $started Start time.
+	 * @param array<string, mixed> $state   Shared flag, set when the run finished normally.
+	 */
+	private function log_fatal_on_shutdown( string $hook, string $context, float $started, array &$state ): void {
+		register_shutdown_function(
+			function () use ( $hook, $context, $started, &$state ) {
+				$error = error_get_last();
+				if ( $state['done'] || ! $error || ! in_array( $error['type'], array( E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_PARSE, E_RECOVERABLE_ERROR ), true ) ) {
+					return;
+				}
+				$this->record(
+					$hook,
+					$started,
+					array(
+						'status'      => 'failed',
+						'context'     => $context,
+						'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
+						'error'       => sprintf( '%s (%s:%d)', $error['message'], basename( $error['file'] ), $error['line'] ),
+					)
+				);
+			}
+		);
+	}
+
+	/**
+	 * Write one row to the run log.
+	 *
+	 * @param string               $hook    Hook name.
+	 * @param float                $started Start time.
+	 * @param array<string, mixed> $result  Status, context, duration, error.
+	 */
+	private function record( string $hook, float $started, array $result ): void {
+		$this->log->record(
+			array(
+				'run_id'      => bin2hex( random_bytes( 8 ) ),
+				'hook'        => substr( $hook, 0, 191 ),
+				'started_at'  => gmdate( 'Y-m-d H:i:s', (int) $started ),
+				'duration_ms' => $result['duration_ms'],
+				'peak_mem_kb' => (int) ( memory_get_peak_usage() / 1024 ),
+				'status'      => $result['status'],
+				'error'       => '' === $result['error'] ? null : $result['error'],
+				'context'     => $result['context'],
+			)
+		);
+	}
+
+	/**
+	 * Delete the token's stored job. True only if it was still there (nobody used it yet).
+	 *
+	 * @param string $token Token.
+	 */
+	private function forget_token( string $token ): bool {
+		$id  = (string) strtok( $token, '.' );
+		$key = 'perfcron_run_' . $id;
+		if ( false === get_transient( $key ) ) {
+			return false;
+		}
+		return delete_transient( $key );
+	}
+
+	/**
+	 * Signature for a token id.
+	 *
+	 * @param string $id Token id.
+	 */
+	private function sign( string $id ): string {
+		return hash_hmac( 'sha256', $id, wp_salt( 'auth' ) );
+	}
+
+	/**
+	 * Fill the fields the screen needs.
+	 *
+	 * @param array<string, mixed> $result  Status and context at least.
+	 * @param string               $message Human message.
+	 * @return array{status: string, context: string, duration_ms: int, error: string, message: string}
+	 */
+	private function shape( array $result, string $message ): array {
+		return array(
+			'status'      => (string) $result['status'],
+			'context'     => (string) $result['context'],
+			'duration_ms' => (int) ( $result['duration_ms'] ?? 0 ),
+			'error'       => (string) ( $result['error'] ?? '' ),
+			'message'     => $message,
+		);
+	}
+}

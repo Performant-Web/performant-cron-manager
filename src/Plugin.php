@@ -9,6 +9,7 @@ namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
 use Performant\CronManager\Core\Rest\SettingsRoutes;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Core\Settings\Field;
 use Performant\CronManager\Core\Settings\Settings;
 
@@ -56,6 +57,8 @@ final class Plugin {
 
 		$rest = new Rest( 'performant-cron/v1' );
 		( new SettingsRoutes( self::settings() ) )->add_to( $rest );
+		global $wpdb;
+		( new SafeRunner( new RunLog( $wpdb ) ) )->add_to( $rest );
 		$rest->hook();
 
 		/**

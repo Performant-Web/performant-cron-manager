@@ -42,8 +42,8 @@ class SafeRunnerTest extends WP_UnitTestCase {
 	public function set_up() {
 		global $wpdb;
 		parent::set_up();
-		$this->calls  = array();
-		$this->log    = new RunLog( $wpdb );
+		$this->calls = array();
+		$this->log   = new RunLog( $wpdb );
 		$this->log->drop_table();
 		$this->log->create_table();
 		$this->runner = new SafeRunner( $this->log );
