@@ -21,11 +21,15 @@ test( 'the stack opts in to drafts-most-common-only', () => {
 	assert.match( job( 'stack' ), /^ {6}drafts-most-common-only: true$/m );
 } );
 
-test( 'every factory pin is the same commit, at or after factory#243 (drafts-most-common-only)', () => {
-	const pins = [ ...yml.matchAll( /Performant-Web\/factory\/[^@\s]+@([0-9a-f]{40})/g ) ].map( ( m ) => m[ 1 ] );
+test( 'every CI building block comes from the public Performant-Web/ci, all at one commit (factory#263)', () => {
+	// A public repo can't use actions or reusable workflows from a private one.
+	assert.doesNotMatch( yml, /Performant-Web\/factory\//, 'the factory is private: use Performant-Web/ci' );
+	const pins = [ ...yml.matchAll( /Performant-Web\/ci\/[^@\s]+@([^\s#]+)/g ) ].map( ( m ) => m[ 1 ] );
 	assert.ok( pins.length >= 5 );
-	assert.equal( new Set( pins ).size, 1, `one factory commit: ${ [ ...new Set( pins ) ] }` );
-	assert.notEqual( pins[ 0 ], '5752252b910af20c20b09b3d267152e7b47beb4b', 'factory#142 predates the input' );
+	for ( const pin of pins ) {
+		assert.match( pin, /^[0-9a-f]{40}$/, `pinned by full commit SHA: ${ pin }` );
+	}
+	assert.equal( new Set( pins ).size, 1, `one ci commit: ${ [ ...new Set( pins ) ] }` );
 } );
 
 test( 'a docs-only PR passes plugin-check: after the plan, every step but the note is guarded', () => {

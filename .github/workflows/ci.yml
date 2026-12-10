@@ -1,11 +1,12 @@
 name: ci
 
-# Every pull request: lint (PHPCS + PHPStan), WordPress.org Plugin Check, and the factory's
+# Every pull request: lint (PHPCS + PHPStan), WordPress.org Plugin Check, and Performant-Web/ci's
 # wp-stack.yml: PHPUnit, the small fixture, Playwright and a clean debug.log on every version
-# entry (factory research/wp-env-matrix.json). Nightly and manual runs add the other stacks and
-# the large fixture (QUALITY.md §4). Reports, traces, videos and every log are always uploaded.
+# entry (ci's defaults: oldest supported, most common, newest). Nightly and manual runs add the
+# other stacks and the large fixture (QUALITY.md §4). Reports, traces, videos and every log are
+# always uploaded. The building blocks are public (factory#263): pin them by full commit SHA.
 #
-# Spend (factory#119, factory .github/actions/README.md "ci-plan"): a docs-only PR runs every
+# Spend (factory#119, Performant-Web/ci README "ci-plan"): a docs-only PR runs every
 # job, so the required checks are met, but skips their work; a push to main runs lint and the
 # most-common stack (the PR ran every version on the same code); the nightly runs only if main
 # changed since the last successful one, and every Monday regardless. Required jobs are never
@@ -46,7 +47,7 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - id: plan
-        uses: Performant-Web/factory/.github/actions/ci-plan@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
+        uses: Performant-Web/ci/.github/actions/ci-plan@efdae11da9a83e5039dd6a07e0e1e7d5f392be07 # ci#1, 2026-12-10
 
   lint:
     needs: plan
@@ -60,7 +61,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
+        uses: Performant-Web/ci/.github/actions/ci-plan@efdae11da9a83e5039dd6a07e0e1e7d5f392be07 # ci#1, 2026-12-10
 
       - name: Nothing to lint
         if: steps.plan.outputs.docs-only == 'true'
@@ -94,7 +95,7 @@ jobs:
         run: composer phpstan
 
   # PHPUnit, the fixture, Playwright and the debug-log check on every version entry
-  # of factory research/wp-env-matrix.json, on the factory's production-like stack
+  # (Performant-Web/ci's defaults), on its production-like stack
   # (#16): both sites log notices (WP_DEBUG on, display off), an account per role,
   # Chrome stable with its sandbox on, every log uploaded. Nightly and manual runs
   # add MySQL 8.0 and 8.4, a Redis object cache, a 128M host and the large fixture.
@@ -104,7 +105,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # the docs-only check lists the PR's files
-    uses: Performant-Web/factory/.github/workflows/wp-stack.yml@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
+    uses: Performant-Web/ci/.github/workflows/wp-stack.yml@efdae11da9a83e5039dd6a07e0e1e7d5f392be07 # ci#1, 2026-12-10
     with:
       # Push: most-common only. A WordPress release bump (wp-release/<version>, factory#124):
       # the full matrix. Otherwise by event: PRs "pr", scheduled and manual "nightly".
@@ -142,7 +143,7 @@ jobs:
     steps:
       - id: plan
         if: github.event_name == 'pull_request'
-        uses: Performant-Web/factory/.github/actions/ci-plan@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
+        uses: Performant-Web/ci/.github/actions/ci-plan@efdae11da9a83e5039dd6a07e0e1e7d5f392be07 # ci#1, 2026-12-10
 
       - name: Nothing to check
         if: steps.plan.outputs.docs-only == 'true'
@@ -167,7 +168,7 @@ jobs:
       # Everything a WordPress.org reviewer would bounce (factory WPORG.md, factory#123).
       - name: WordPress.org readiness
         if: steps.plan.outputs.docs-only != 'true'
-        uses: Performant-Web/factory/.github/actions/wporg-readiness@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
+        uses: Performant-Web/ci/.github/actions/wporg-readiness@efdae11da9a83e5039dd6a07e0e1e7d5f392be07 # ci#1, 2026-12-10
         with:
           zip: dist/performant-cron-manager.zip
 
