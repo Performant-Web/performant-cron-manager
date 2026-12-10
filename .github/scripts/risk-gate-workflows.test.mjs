@@ -121,10 +121,14 @@ test( 'the filter re-runs the gate for every label the decision reads, and no ot
 	}
 } );
 
-test( 'one cancel-in-progress group per PR for each workflow; an ignored label joins none', () => {
+test( 'one cancel-in-progress group per PR head for the gate, per PR for re-runs; an ignored label joins none', () => {
 	assert.doesNotMatch( main, /^concurrency:/m, 'no workflow-level group: the job holds it' );
 	assert.doesNotMatch( labels, /^concurrency:/m, 'no workflow-level group: the job holds it' );
-	assert.match( main, /^ {4}concurrency:\n {6}group: risk-gate-\$\{\{ github\.event\.pull_request\.number \}\}\n {6}cancel-in-progress: true$/m );
+	// Per head, not just per PR: reopening a PR after a push made while it was
+	// closed starts runs for the old head and the new one at the same moment,
+	// and with one group per PR the old head's run could cancel the new head's,
+	// leaving the head with no verdict (agent-selftest run 48448454394).
+	assert.match( main, /^ {4}concurrency:\n {6}group: risk-gate-\$\{\{ github\.event\.pull_request\.number \}\}-\$\{\{ github\.event\.pull_request\.head\.sha \}\}\n {6}cancel-in-progress: true$/m );
 	// A skipped run in the re-run group would cancel a re-run waiting for the
 	// gate run to finish, and the new label would never be judged.
 	const group = /^ {4}concurrency:\n {6}group: \$\{\{ (.*) \}\}\n {6}cancel-in-progress: true$/m.exec( labels )?.[ 1 ];
