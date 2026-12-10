@@ -93,4 +93,64 @@ class CronReaderTest extends WP_UnitTestCase {
 		$this->assertTrue( $events[0]['paused'] );
 		$this->assertFalse( $events[1]['paused'] );
 	}
+
+	public function test_keyed_arguments_keep_their_keys(): void {
+		wp_schedule_single_event(
+			time() + 60,
+			'perfcron_test_keyed',
+			array(
+				'post_id' => 7,
+				'mode'    => 'full',
+			)
+		);
+
+		$events = ( new CronReader() )->events();
+
+		$this->assertSame(
+			array(
+				'post_id' => 7,
+				'mode'    => 'full',
+			),
+			$events[0]['args']
+		);
+	}
+
+	public function test_same_values_with_different_keys_get_different_pause_keys(): void {
+		wp_schedule_single_event( time() + 60, 'perfcron_test_k', array( 'a' => 1 ) );
+		wp_schedule_single_event( time() + 61, 'perfcron_test_k', array( 1 ) );
+
+		$this->assertNotSame(
+			CronReader::pause_key( 'perfcron_test_k', array( 'a' => 1 ) ),
+			CronReader::pause_key( 'perfcron_test_k', array( 1 ) )
+		);
+
+		update_option( 'perfcron_paused_hooks', array( CronReader::pause_key( 'perfcron_test_k', array( 'a' => 1 ) ) ), false );
+		$events = ( new CronReader() )->events();
+
+		$this->assertSame( array( 'a' => 1 ), $events[0]['args'] );
+		$this->assertTrue( $events[0]['paused'] );
+		$this->assertSame( array( 1 ), $events[1]['args'] );
+		$this->assertFalse( $events[1]['paused'], 'Pausing the keyed event must not pause the list one.' );
+	}
+
+	public function test_pause_key_matches_the_event_signature_wordpress_stores(): void {
+		$args = array(
+			'id'   => 3,
+			'tags' => array( 'x', 'y' ),
+		);
+		wp_schedule_single_event( time() + 60, 'perfcron_test_sig', $args );
+
+		$event     = ( new CronReader() )->events()[0];
+		$signature = substr( $event['key'], strrpos( $event['key'], ':' ) + 1 );
+
+		$this->assertSame( 'perfcron_test_sig:' . $signature, CronReader::pause_key( 'perfcron_test_sig', $args ) );
+	}
+
+	public function test_args_that_json_cannot_encode_still_get_distinct_pause_keys(): void {
+		// Invalid UTF-8 makes wp_json_encode() return false, which once collapsed both keys to md5('').
+		$this->assertNotSame(
+			CronReader::pause_key( 'perfcron_test_bin', array( "\xff" ) ),
+			CronReader::pause_key( 'perfcron_test_bin', array( "\xfe" ) )
+		);
+	}
 }

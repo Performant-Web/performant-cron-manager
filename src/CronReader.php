@@ -15,17 +15,20 @@ final class CronReader {
 	/**
 	 * Key used in perfcron_paused_hooks for one event (hook + args hash, SPEC §9).
 	 *
-	 * @param string            $hook Hook name.
-	 * @param array<int, mixed> $args Event arguments.
+	 * The hash is WordPress's own event signature, md5( serialize( $args ) ), so keys count:
+	 * two events WordPress treats as different never share a pause key.
+	 *
+	 * @param string                   $hook Hook name.
+	 * @param array<int|string, mixed> $args Event arguments, exactly as stored.
 	 */
 	public static function pause_key( string $hook, array $args ): string {
-		return $hook . ':' . md5( (string) wp_json_encode( $args ) );
+		return $hook . ':' . md5( serialize( $args ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- matches the signature WordPress stores (wp-includes/cron.php).
 	}
 
 	/**
 	 * Every event, soonest first. Malformed entries are skipped, never fatal.
 	 *
-	 * @return array<int, array{key: string, hook: string, args: array<int, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool}>
+	 * @return array<int, array{key: string, hook: string, args: array<int|string, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool}>
 	 */
 	public function events(): array {
 		// WordPress documents a tidy shape, but the option can hold anything after a bad write.
@@ -47,7 +50,8 @@ final class CronReader {
 					if ( ! is_array( $event ) ) {
 						continue;
 					}
-					$args     = isset( $event['args'] ) && is_array( $event['args'] ) ? array_values( $event['args'] ) : array();
+					// Kept exactly as stored: WordPress passes args on as given, keys included.
+					$args     = isset( $event['args'] ) && is_array( $event['args'] ) ? $event['args'] : array();
 					$events[] = array(
 						'key'       => $timestamp . ':' . $hook . ':' . $signature,
 						'hook'      => (string) $hook,
