@@ -21,12 +21,9 @@ Each item links to its SPEC flow. An item moves to Now only when the one before 
 5. readme.txt, screenshots, FAQ from `research/performant-cron-manager.md`; submit to wordpress.org.
 6. Content and a free "Is my WP-Cron running?" tool on performantweb.dev (validation runs in parallel; not yet scheduled, DECISIONS.md row 20).
 
-## Later (v1.x: Pro)
+## Later: Pro
 
-1. Freemius integration with the free/premium split (CORE.md C11). Licence failure falls back to free (STANDARDS.md §2).
-2. Pro alerts (rules, channels, quiet hours, delivery log).
-3. Heartbeat Worker (separate repo, its own spec and tests) + the Pro connector.
-4. Network view; scheduled AS retention; log export; 90-day history.
+Pro is built in the private repo `performant-cron-manager-pro`. Its plans live in the factory (`research/performant-cron-manager.md`, factory#46). Hooks Pro needs from the free plugin are added here, as items in Now or Next, when Pro work starts.
 
 ## Not doing
 
