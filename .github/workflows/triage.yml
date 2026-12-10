@@ -13,6 +13,11 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would be labelled, without labelling"
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -37,4 +42,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
         run: node .github/scripts/triage.mjs
