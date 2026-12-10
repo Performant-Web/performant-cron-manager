@@ -110,7 +110,7 @@ final class OwnerResolver {
 	private function owner( string $type, string $slug, string $label ): array {
 		return array(
 			'type'  => $type,
-			'slug'  => $label, // DELIBERATELY BROKEN (factory#212 proof), reverted next
+			'slug'  => $slug,
 			'label' => $label,
 		);
 	}
