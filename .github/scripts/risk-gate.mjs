@@ -3,7 +3,7 @@
 // rules it is judged by.
 //
 //   low    -> pass
-//   medium -> pass once `lead-approved` was added by an approver
+//   medium -> pass once `lead-approved` (or `mike-approved`) was added by an approver
 //   high   -> pass once `mike-approved` was added by an approver (Mike)
 //
 // Approvers are the accounts in APPROVERS (Mike's; the lead acts through it).
@@ -155,24 +155,29 @@ function judge( { labels, files, patches, events, author, approvers } ) {
 		tier = 'low';
 	}
 
-	const approval = { medium: 'lead-approved', high: 'mike-approved' }[ tier ];
-	if ( ! approval ) {
+	// Mike outranks the lead, so mike-approved also passes medium (#160, the
+	// lead's comment). High needs mike-approved.
+	const accepted = { medium: [ 'lead-approved', 'mike-approved' ], high: [ 'mike-approved' ] }[ tier ];
+	if ( ! accepted ) {
 		return { tier, ok: true, state: 'success', title: 'Low risk: no approval needed', message: 'Low risk: no approval needed.' };
 	}
-	const waiting = tier === 'medium' ? "Medium risk: waiting for the lead's review (label lead-approved)." : 'High risk: waiting for Mike (label mike-approved).';
-	if ( ! has( approval ) ) {
+	const waiting = tier === 'medium' ? "Medium risk: waiting for the lead's review (label lead-approved, or mike-approved)." : 'High risk: waiting for Mike (label mike-approved).';
+	const present = accepted.filter( has );
+	if ( ! present.length ) {
 		if ( remover ) {
 			const message = `needs-human was removed by '${ remover }', not ${ approvers.join( ' or ' ) }, so it still counts: the PR is high risk. Put needs-human back, or Mike approves with mike-approved.`;
 			return { tier, ok: false, state: 'failure', title: message, message };
 		}
 		return { tier, ok: false, state: 'pending', title: tier === 'medium' ? 'Waiting for the lead' : 'Waiting for Mike', message: waiting };
 	}
-	const actor = lastAdder( events, approval );
-	if ( ! approvers.includes( actor ) ) {
-		const message = `${ approval } was added by '${ actor }', not ${ approvers.join( ' or ' ) }.`;
+	// Any accepted label added by an approver passes; otherwise name the first
+	// one that wasn't.
+	const approved = present.find( ( a ) => approvers.includes( lastAdder( events, a ) ) );
+	if ( ! approved ) {
+		const message = `${ present[ 0 ] } was added by '${ lastAdder( events, present[ 0 ] ) }', not ${ approvers.join( ' or ' ) }.`;
 		return { tier, ok: false, state: 'failure', title: message, message };
 	}
-	const message = tier === 'medium' ? 'Approved by the lead.' : 'Approved by Mike.';
+	const message = approved === 'mike-approved' ? 'Approved by Mike.' : 'Approved by the lead.';
 	return { tier, ok: true, state: 'success', title: message.slice( 0, -1 ), message };
 }
 

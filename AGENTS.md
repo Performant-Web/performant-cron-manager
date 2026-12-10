@@ -37,7 +37,7 @@ npm run fixtures:large                   # 10k cron events, 200k Action Schedule
 
 ## Taking work and merging
 
-Follow the factory's [`RISK.md`](https://github.com/Performant-Web/factory/blob/main/RISK.md): take the oldest `ready` issue, label it `agent-working`, open a PR that says `Closes #<n>`, and turn on auto-merge (`gh pr merge --auto --squash`). Low-risk PRs merge themselves; medium waits for the lead's `lead-approved`; high (this file, `CLAUDE.md`, `SPEC.md`, `ROADMAP.md`, `readme.txt`, `uninstall.php`, dependencies, `.github/`) waits for Mike's `mike-approved`. Add `needs-human` when a change alters behaviour users would notice, migrates data, or touches uninstall or licensing.
+Follow the factory's [`RISK.md`](https://github.com/Performant-Web/factory/blob/main/RISK.md): take the oldest `ready` issue, label it `agent-working`, open a PR that says `Closes #<n>`, and turn on auto-merge (`gh pr merge --auto --squash`). Low-risk PRs merge themselves; medium waits for the lead's `lead-approved` (or Mike's `mike-approved`); high (this file, `CLAUDE.md`, `SPEC.md`, `ROADMAP.md`, `readme.txt`, `uninstall.php`, `src/Pro/`, dependencies, `.github/`) waits for Mike's `mike-approved`. Add `needs-human` when a change alters behaviour users would notice, migrates data, or touches uninstall or licensing.
 
 ## Never (in addition to SPEC §6 and STANDARDS.md §1)
 
