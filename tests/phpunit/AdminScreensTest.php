@@ -17,13 +17,19 @@ use WP_UnitTestCase;
  */
 class AdminScreensTest extends WP_UnitTestCase {
 
+	/**
+	 * Screens under test.
+	 *
+	 * @var AdminScreens
+	 */
 	private AdminScreens $screens;
 
 	public function set_up() {
 		parent::set_up();
+		// Start each test with an empty menu; the test suite resets these globals itself.
 		global $submenu, $_registered_pages;
-		$submenu           = array();
-		$_registered_pages = array();
+		$submenu           = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$_registered_pages = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'dashboard' );
 		$this->screens = new AdminScreens();
