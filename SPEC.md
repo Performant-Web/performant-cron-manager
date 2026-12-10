@@ -255,7 +255,7 @@ Edge cases to test: events with identical hooks and different arguments; events 
 ## 15. Open questions
 
 1. Alert email provider for the Pro heartbeat: chosen when Pro work starts (DECISIONS.md row 28).
-2. **Pro price:** deferred by DECISIONS.md row 21; proposal $39/year single site in `research/pricing.md`. Decides: Mike, near launch.
+2. **Pro price:** tracked in the factory (factory#46), not here. Decides: Mike, near launch.
 3. Free cron-stopped email: on by default, can be turned off (DECISIONS.md row 26).
 4. Paused runs are logged as "skipped (paused)" (DECISIONS.md row 27).
 5. **Search volumes** for "cron manager", "wp cron not working" and "missed schedule" are unknown (not measured). Decides: check in a keyword tool or Search Console before the readme is final (research agent).

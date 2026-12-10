@@ -37,15 +37,19 @@ npm run fixtures:large                   # 10k cron events, 200k Action Schedule
 
 ## Taking work and merging
 
-Follow the factory's [`RISK.md`](https://github.com/Performant-Web/factory/blob/main/RISK.md): take the oldest `ready` issue, label it `agent-working`, open a PR that says `Closes #<n>`, and turn on auto-merge (`gh pr merge --auto --squash`). Low-risk PRs merge themselves; medium waits for the lead's `lead-approved`; high (this file, `CLAUDE.md`, `SPEC.md`, `ROADMAP.md`, `readme.txt`, `uninstall.php`, `src/Pro/`, dependencies, `.github/`) waits for Mike's `mike-approved`. Add `needs-human` when a change alters behaviour users would notice, migrates data, or touches uninstall or licensing.
+Follow the factory's [`RISK.md`](https://github.com/Performant-Web/factory/blob/main/RISK.md): take the oldest `ready` issue, label it `agent-working`, open a PR that says `Closes #<n>`, and turn on auto-merge (`gh pr merge --auto --squash`). Low-risk PRs merge themselves; medium waits for the lead's `lead-approved`; high (this file, `CLAUDE.md`, `SPEC.md`, `ROADMAP.md`, `readme.txt`, `uninstall.php`, dependencies, `.github/`) waits for Mike's `mike-approved`. Add `needs-human` when a change alters behaviour users would notice, migrates data, or touches uninstall or licensing.
 
 ## Never (in addition to SPEC §6 and STANDARDS.md §1)
 
 - Never modify the cron array except through `EventActions` (it logs every write).
 - Never call `do_action()` for a cron hook in an admin page request; use `SafeRunner` (its inline fallback is the only exception, and it logs as `run_now_inline`).
 - Never add an admin notice outside our own screens, a dashboard widget that is on by default, or an admin-bar item.
-- Never send data off the site outside `Pro\Heartbeat` and the consent-gated core reporter.
+- Never send data off the site outside the Pro heartbeat (in the Pro repo) and the consent-gated core reporter.
 - Never push to `main`, add `lead-approved` or `mike-approved` yourself, or change CI to make a failing test pass.
+
+## Free and Pro
+
+This repo is the free plugin: GPL, and public once factory#46 is done. **Pro** means the private repo [`Performant-Web/performant-cron-manager-pro`](https://github.com/Performant-Web/performant-cron-manager-pro): all Pro-only code lives there, never here. Pro plans, pricing and other business planning live in the Pro repo or the factory, never here either. When Pro needs something from the free plugin, add it here as a public hook or filter; the free plugin always works fully without Pro.
 
 ## Where things are
 
@@ -53,7 +57,6 @@ Follow the factory's [`RISK.md`](https://github.com/Performant-Web/factory/blob/
 performant-cron-manager.php       bootstrap: constants, autoload, requirement checks, hooks
 src/Core/              shared core (until extracted)
 src/                   product components, one per file (SPEC §9)
-src/Pro/               premium-only code (stripped from the wordpress.org build)
 tests/phpunit/         unit + integration (wp-env tests-cli)
 tests/e2e/             Playwright specs; tests/e2e/org/ is the shared pain suite
 tests/fixtures/        WP-CLI scripts that build the small and large fixtures
