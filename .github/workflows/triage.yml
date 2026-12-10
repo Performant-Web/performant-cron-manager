@@ -1,10 +1,11 @@
 name: triage
 
-# Issues and PRs from outside the org get the `triage` label and stay off the
-# board until the lead triages them (factory#259). It reads only who opened
-# each item, never its text, and runs the default branch's script, never PR
-# code: no pull_request_target. Fork PRs are caught by the hourly pass,
-# because pull_request runs from forks get a read-only token.
+# Community issues and PRs (from people outside the team) get the `triage`
+# label, so the team reads them first and adds them to the board after
+# (factory#259). It looks only at who opened each item, never its text, and
+# runs the default branch's script, never PR code: no pull_request_target.
+# PRs from forks are labelled by the hourly pass, because pull_request runs
+# from forks get a read-only token.
 
 on:
   issues:
@@ -32,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
-      - name: Label outside items triage
+      - name: Label community issues and PRs for triage
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

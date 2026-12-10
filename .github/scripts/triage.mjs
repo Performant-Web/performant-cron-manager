@@ -1,6 +1,6 @@
-// Labels open issues and PRs from outside the org `triage` (factory#259), so
-// they stay off the board and agents treat them as data. Decides from the
-// author alone (author_association and login), never from the text.
+// Labels community issues and PRs (from people outside the team) `triage`
+// (factory#259), so the team reads them first. Decides from the author alone
+// (author_association and login), never from the text.
 // Runs from the default branch (triage.yml), never on PR code.
 // Usage: GH_TOKEN=... REPO=owner/name node .github/scripts/triage.mjs
 export const TRUSTED_ASSOCIATIONS = [ 'OWNER', 'MEMBER', 'COLLABORATOR' ];

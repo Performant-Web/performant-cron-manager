@@ -1,6 +1,7 @@
-// Outsiders on a public repo (factory#259): their issues and PRs are labelled
-// `triage` from the author alone, stay off the board, and no workflow ever
-// runs their code with our token. Run: node --test .github/scripts
+// Community contributions on a public repo (factory#259): issues and PRs from
+// people outside the team are labelled `triage` from the author alone, join the
+// board after the team reads them, and no workflow runs a contribution's code
+// with our token. Run: node --test .github/scripts
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -11,7 +12,7 @@ const dir = new URL( '../workflows/', import.meta.url );
 const workflows = readdirSync( dir ).filter( ( f ) => f.endsWith( '.yml' ) ).map( ( f ) => [ f, readFileSync( new URL( f, dir ), 'utf8' ) ] );
 const item = ( author_association, login = 'someone', labels = [] ) => ( { author_association, user: { login }, labels } );
 
-test( 'members, collaborators and our bots are trusted; everyone else is triaged once', () => {
+test( 'the team and our bots skip triage; community issues and PRs get it once', () => {
 	for ( const a of [ 'OWNER', 'MEMBER', 'COLLABORATOR' ] ) {
 		assert.ok( ! needsTriage( item( a ) ), a );
 	}
@@ -25,13 +26,13 @@ test( 'members, collaborators and our bots are trusted; everyone else is triaged
 	assert.ok( ! trusted( item( 'NONE', 'performant-agent' ) ), 'a user named like our bot is not the bot' );
 } );
 
-test( 'no workflow runs outside code with our token: no pull_request_target or issue_comment', () => {
+test( 'no workflow runs a contribution\'s code with our token: no pull_request_target, issue_comment or workflow_run', () => {
 	for ( const [ f, yml ] of workflows ) {
-		assert.doesNotMatch( yml, /^\s*(pull_request_target|issue_comment|workflow_run)\s*:/m, `${ f }: these triggers run with secrets on events outsiders control` );
+		assert.doesNotMatch( yml, /^\s*(pull_request_target|issue_comment|workflow_run)\s*:/m, `${ f }: these triggers run with our secrets on events anyone can start` );
 	}
 } );
 
-test( 'the board takes only members and our bots, from the same lists as triage', () => {
+test( 'the board adds the team\'s and our bots\' items itself, from the same lists as triage', () => {
 	const board = workflows.find( ( [ f ] ) => f === 'board.yml' )[ 1 ];
 	const lists = [ ...board.matchAll( /fromJSON\('(\[.*?\])'\)/g ) ].map( ( m ) => JSON.parse( m[ 1 ] ) );
 	assert.deepEqual( lists[ 0 ], TRUSTED_ASSOCIATIONS );
