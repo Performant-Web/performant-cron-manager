@@ -26,7 +26,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		// Start each test with an empty menu; the test suite resets these globals itself.
+		// Start each test with an empty Tools menu.
 		global $submenu, $_registered_pages;
 		$submenu           = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$_registered_pages = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
