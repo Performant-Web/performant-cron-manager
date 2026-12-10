@@ -160,11 +160,13 @@ jobs:
 
       # The release zip, as WordPress.org will receive it.
       - name: Zip it
+        if: steps.plan.outputs.docs-only != 'true'
         working-directory: dist
         run: zip -qr performant-cron-manager.zip performant-cron-manager
 
       # Everything a WordPress.org reviewer would bounce (factory WPORG.md, factory#123).
       - name: WordPress.org readiness
+        if: steps.plan.outputs.docs-only != 'true'
         uses: Performant-Web/factory/.github/actions/wporg-readiness@39849eb99aa279bd3a0d47fb079be13397b1a124 # main, 2026-12-10 (factory#243)
         with:
           zip: dist/performant-cron-manager.zip
