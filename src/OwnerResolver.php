@@ -1,0 +1,196 @@
+<?php
+/**
+ * Maps a cron hook to who handles it (SPEC §9 component 2, §8 F2).
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager;
+
+use ReflectionException;
+use ReflectionFunction;
+use ReflectionMethod;
+
+/**
+ * Resolves hook -> callbacks -> files -> owner, by reflection. Never calls a callback.
+ */
+final class OwnerResolver {
+
+	/**
+	 * Owners found so far in this request, by hook.
+	 *
+	 * @var array<string, array{type: string, slug: string, label: string}>
+	 */
+	private array $cache = array();
+
+	/**
+	 * Plugin file => name, read on first use.
+	 *
+	 * @var array<string, string>|null
+	 */
+	private ?array $plugin_names = null;
+
+	/**
+	 * Who handles this hook. A plugin, theme or mu-plugin beats core when several callbacks exist.
+	 *
+	 * @param string $hook Hook name.
+	 * @return array{type: string, slug: string, label: string}
+	 */
+	public function resolve( string $hook ): array {
+		if ( isset( $this->cache[ $hook ] ) ) {
+			return $this->cache[ $hook ];
+		}
+
+		$owners = array();
+		foreach ( $this->callbacks( $hook ) as $callback ) {
+			$owners[] = $this->owner_for_file( $this->file_of( $callback ) );
+		}
+
+		if ( ! $owners ) {
+			$owner = array(
+				'type'  => 'orphaned',
+				'slug'  => '',
+				'label' => __( 'Orphaned: nothing handles this event', 'performant-cron-manager' ),
+			);
+		} else {
+			$owner = $owners[0];
+			foreach ( $owners as $candidate ) {
+				if ( in_array( $candidate['type'], array( 'plugin', 'theme', 'mu-plugin' ), true ) ) {
+					$owner = $candidate;
+					break;
+				}
+			}
+		}
+
+		$this->cache[ $hook ] = $owner;
+		return $owner;
+	}
+
+	/**
+	 * Classify a source file by where it lives.
+	 *
+	 * @param string $file Absolute path ('' when unknown).
+	 * @return array{type: string, slug: string, label: string}
+	 */
+	public function owner_for_file( string $file ): array {
+		$file = wp_normalize_path( $file );
+
+		$slug = $this->first_segment_under( $file, WP_PLUGIN_DIR );
+		if ( null !== $slug ) {
+			/* translators: %s: plugin name. */
+			return $this->owner( 'plugin', $slug, sprintf( __( 'Plugin: %s', 'performant-cron-manager' ), $this->plugin_name( $slug ) ) );
+		}
+		$slug = $this->first_segment_under( $file, WPMU_PLUGIN_DIR );
+		if ( null !== $slug ) {
+			/* translators: %s: must-use plugin file or folder. */
+			return $this->owner( 'mu-plugin', $slug, sprintf( __( 'Must-use plugin: %s', 'performant-cron-manager' ), $slug ) );
+		}
+		$slug = $this->first_segment_under( $file, get_theme_root() );
+		if ( null !== $slug ) {
+			$theme = wp_get_theme( $slug );
+			/* translators: %s: theme name. */
+			return $this->owner( 'theme', $slug, sprintf( __( 'Theme: %s', 'performant-cron-manager' ), $theme->exists() ? (string) $theme->get( 'Name' ) : $slug ) );
+		}
+		foreach ( array( ABSPATH . 'wp-includes/', ABSPATH . 'wp-admin/' ) as $core_dir ) {
+			if ( str_starts_with( $file, wp_normalize_path( $core_dir ) ) ) {
+				return $this->owner( 'core', '', __( 'WordPress core', 'performant-cron-manager' ) );
+			}
+		}
+		return $this->owner( 'unknown', '', __( 'Unknown', 'performant-cron-manager' ) );
+	}
+
+	/**
+	 * Build an owner record.
+	 *
+	 * @param string $type  Owner type.
+	 * @param string $slug  Folder or file name.
+	 * @param string $label Human label.
+	 * @return array{type: string, slug: string, label: string}
+	 */
+	private function owner( string $type, string $slug, string $label ): array {
+		return array(
+			'type'  => $type,
+			'slug'  => $slug,
+			'label' => $label,
+		);
+	}
+
+	/**
+	 * The first path segment of $file below $root, or null when it isn't below it.
+	 *
+	 * @param string $file Normalised file path.
+	 * @param string $root Directory.
+	 */
+	private function first_segment_under( string $file, string $root ): ?string {
+		$prefix = trailingslashit( wp_normalize_path( $root ) );
+		if ( '' === $file || ! str_starts_with( $file, $prefix ) ) {
+			return null;
+		}
+		$segment = strtok( substr( $file, strlen( $prefix ) ), '/' );
+		return false === $segment ? null : $segment;
+	}
+
+	/**
+	 * Plugin name from its header; falls back to the folder name.
+	 *
+	 * @param string $slug Plugin folder or single-file name.
+	 */
+	private function plugin_name( string $slug ): string {
+		if ( null === $this->plugin_names ) {
+			if ( ! function_exists( 'get_plugins' ) ) {
+				require_once ABSPATH . 'wp-admin/includes/plugin.php';
+			}
+			$this->plugin_names = array();
+			foreach ( get_plugins() as $path => $data ) {
+				$this->plugin_names[ strtok( $path, '/' ) ?: $path ] = $data['Name'] ?? $path; // phpcs:ignore Universal.Operators.DisallowShortTernary
+			}
+		}
+		return '' !== ( $this->plugin_names[ $slug ] ?? '' ) ? $this->plugin_names[ $slug ] : $slug;
+	}
+
+	/**
+	 * Every callback registered on a hook, at any priority.
+	 *
+	 * @param string $hook Hook name.
+	 * @return array<int, mixed>
+	 */
+	private function callbacks( string $hook ): array {
+		global $wp_filter;
+		$list = array();
+		if ( ! isset( $wp_filter[ $hook ] ) || ! is_iterable( $wp_filter[ $hook ]->callbacks ) ) {
+			return $list;
+		}
+		foreach ( $wp_filter[ $hook ]->callbacks as $priority ) {
+			foreach ( $priority as $registered ) {
+				$list[] = $registered['function'] ?? null;
+			}
+		}
+		return $list;
+	}
+
+	/**
+	 * Source file of a callback ('' when it can't be reflected, such as an undefined function).
+	 *
+	 * @param mixed $callback Function name, closure, array, "Class::method" or invokable object.
+	 */
+	private function file_of( mixed $callback ): string {
+		try {
+			if ( is_string( $callback ) && str_contains( $callback, '::' ) ) {
+				$callback = explode( '::', $callback, 2 );
+			}
+			if ( is_array( $callback ) && 2 === count( $callback ) ) {
+				$method = new ReflectionMethod( $callback[0], (string) $callback[1] );
+				return (string) $method->getFileName();
+			}
+			if ( is_object( $callback ) && ! ( $callback instanceof \Closure ) ) {
+				return (string) ( new ReflectionMethod( $callback, '__invoke' ) )->getFileName();
+			}
+			if ( is_string( $callback ) || $callback instanceof \Closure ) {
+				return (string) ( new ReflectionFunction( $callback ) )->getFileName();
+			}
+		} catch ( ReflectionException ) {
+			return '';
+		}
+		return '';
+	}
+}
