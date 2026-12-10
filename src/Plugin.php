@@ -48,6 +48,14 @@ final class Plugin {
 	}
 
 	/**
+	 * Activation: create and verify the run log table (SPEC §12 P7). Network-wide activation is F9.
+	 */
+	public static function activate(): void {
+		global $wpdb;
+		( new RunLog( $wpdb ) )->create_table();
+	}
+
+	/**
 	 * Start the plugin. Safe to call more than once.
 	 */
 	public static function boot(): void {
@@ -63,6 +71,8 @@ final class Plugin {
 		( new RestController( new CronReader(), $owners ) )->add_to( $rest );
 		( new SafeRunner( new RunLog( $wpdb ), $owners ) )->add_to( $rest );
 		$rest->hook();
+
+		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
 
 		if ( is_admin() ) {
 			( new AdminScreens() )->hook();
