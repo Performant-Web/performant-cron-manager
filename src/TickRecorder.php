@@ -115,14 +115,14 @@ final class TickRecorder {
 	 * First callback on a watched hook.
 	 */
 	public function start(): void {
-		$this->running[] = array( current_filter(), microtime( true ) );
+		$this->running[] = array( (string) current_filter(), microtime( true ) );
 	}
 
 	/**
 	 * Last callback on a watched hook: the run succeeded.
 	 */
 	public function finish(): void {
-		$hook = current_filter();
+		$hook = (string) current_filter();
 		for ( $i = count( $this->running ) - 1; $i >= 0; $i-- ) {
 			if ( $this->running[ $i ][0] === $hook ) {
 				$this->add_row( $hook, $this->running[ $i ][1], 'ok', null );
