@@ -1,0 +1,112 @@
+<?php
+/**
+ * F4 Diagnosis (SPEC §8, §9 #7): run every check and report the worst status.
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Diagnosis;
+
+use Performant\CronManager\Plugin;
+use Throwable;
+
+/**
+ * Runs the checks in order. One broken check never hides the others.
+ */
+final class Diagnosis {
+
+	private const SEVERITY = array(
+		'pass'  => 0,
+		'warn'  => 1,
+		'error' => 2,
+		'fail'  => 3,
+	);
+
+	/**
+	 * Built-in checks.
+	 *
+	 * @var Check[]
+	 */
+	private array $checks;
+
+	/**
+	 * Create the runner.
+	 *
+	 * @param Check ...$checks Built-in checks, in display order.
+	 */
+	public function __construct( Check ...$checks ) {
+		$this->checks = $checks;
+	}
+
+	/**
+	 * The checks for this site, built from its constants, last tick and settings at call time.
+	 */
+	public static function for_site(): self {
+		$now         = time();
+		$last_tick   = (int) get_option( 'perfcron_last_tick', 0 );
+		$stale_after = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
+
+		return new self(
+			new DisableWpCronCheck( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON, $last_tick, $now, $stale_after ),
+			new AlternateWpCronCheck( defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON ),
+			new LastTickCheck( $last_tick, $now, $stale_after ),
+			new SpawnCheck()
+		);
+	}
+
+	/**
+	 * Run every check.
+	 *
+	 * @return array{status: string, checks: array<int, array<string, mixed>>}
+	 */
+	public function run(): array {
+		/**
+		 * Filters the diagnosis checks. Add an object that implements
+		 * Performant\CronManager\Diagnosis\Check; anything else is skipped.
+		 *
+		 * @param mixed $checks Check objects, in display order; anything else is skipped.
+		 */
+		$checks = apply_filters( 'perfcron_diagnosis_checks', $this->checks );
+
+		$status  = 'pass';
+		$results = array();
+		foreach ( is_array( $checks ) ? $checks : array() as $check ) {
+			if ( ! $check instanceof Check ) {
+				continue;
+			}
+			$result    = $this->run_one( $check );
+			$results[] = $result->to_array();
+			if ( self::SEVERITY[ $result->status ] > self::SEVERITY[ $status ] ) {
+				$status = $result->status;
+			}
+		}
+
+		return array(
+			'status' => $status,
+			'checks' => $results,
+		);
+	}
+
+	/**
+	 * Run one check, turning anything it throws into an `error` result.
+	 *
+	 * @param Check $check Check.
+	 */
+	private function run_one( Check $check ): Result {
+		try {
+			return $check->run();
+		} catch ( Throwable $e ) {
+			return Result::error( $this->id_of( $check ), $e->getMessage() );
+		}
+	}
+
+	/**
+	 * An id for a check that threw: its short class name, snake_cased.
+	 *
+	 * @param Check $check Check.
+	 */
+	private function id_of( Check $check ): string {
+		$name = ( new \ReflectionClass( $check ) )->getShortName();
+		return strtolower( (string) preg_replace( '/(?<!^)[A-Z]/', '_$0', $name ) );
+	}
+}

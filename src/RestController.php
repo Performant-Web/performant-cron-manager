@@ -8,10 +8,11 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_REST_Request;
 
 /**
- * GET /events (F2).
+ * GET /events (F2), POST /diagnose (F4).
  */
 final class RestController {
 
@@ -62,6 +63,16 @@ final class RestController {
 				),
 			)
 		);
+		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+	}
+
+	/**
+	 * Run every diagnosis check (F4).
+	 *
+	 * @return array{status: string, checks: array<int, array<string, mixed>>}
+	 */
+	public function diagnose(): array {
+		return Diagnosis::for_site()->run();
 	}
 
 	/**
