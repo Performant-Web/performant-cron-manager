@@ -6,7 +6,8 @@
 #   .github/scripts/dev-image.sh [SETUP] [DB_IMAGE]
 #
 # SETUP (default most-common) is pulled at its pin in docker/dev/pins.env.
-# When this pull request changes docker/dev/, the most-common image is built
+# When this pull request changes docker/dev/ (other than pins.env: a pin bump
+# tests the pinned image), the most-common image is built
 # from it instead, tagged pr-build, and DEV_IMAGE_TAG=pr-build is written to
 # $GITHUB_ENV so bin/dev runs that build. DB_IMAGE defaults to .dev.env's.
 set -euo pipefail
@@ -16,7 +17,7 @@ db="${2:-$(sed -n 's/^DB_IMAGE=//p' .dev.env)}"
 image=ghcr.io/performant-web/cm-dev
 
 git fetch --quiet --depth=1 origin main
-if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet FETCH_HEAD HEAD -- docker/dev; then
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet FETCH_HEAD HEAD -- docker/dev ':(exclude)docker/dev/pins.env'; then
 	docker build --quiet -f docker/dev/Dockerfile -t "$image:pr-build" .
 	echo "DEV_IMAGE_TAG=pr-build" >>"${GITHUB_ENV:-/dev/null}"
 	echo "Built the image from this pull request ($image:pr-build)"

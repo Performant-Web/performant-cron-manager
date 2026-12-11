@@ -19,12 +19,14 @@ on:
       - composer.lock
       - package-lock.json
       - docker/dev/**
+      - "!docker/dev/pins.env" # a pin bump uses the image, it doesn't change it
       - .github/workflows/dev-image.yml
   pull_request:
     paths:
       - composer.lock
       - package-lock.json
       - docker/dev/**
+      - "!docker/dev/pins.env" # a pin bump uses the image, it doesn't change it
       - .github/workflows/dev-image.yml
   schedule:
     - cron: "23 5 * * 1"
