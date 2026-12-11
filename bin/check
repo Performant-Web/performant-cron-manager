@@ -167,6 +167,11 @@ check_phpunit() {
 	[ -n "$filter" ] && cmd="$cmd --filter '$filter'"
 	step phpunit "$log" "$cmd"
 	counts="$(grep -E '^(OK \(|Tests: |No tests executed)' "$LOGS/$log" | tail -n1)"
+	# The WordPress test suite says so when WP_MULTISITE took.
+	if [[ "$env" == *WP_MULTISITE=1* ]] && ! grep -q 'Running as multisite' "$LOGS/$log"; then
+		report FAIL "$name" "didn't run as multisite" "$SECS"
+		return 0
+	fi
 	if [ "$STATUS" = 0 ]; then
 		report PASS "$name" "${counts:-done}" "$SECS"
 	else

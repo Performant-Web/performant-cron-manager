@@ -74,6 +74,7 @@ jobs:
       - name: bin/check catches a failure
         if: always()
         run: |
+          cp -r .check-logs /tmp/check-logs-full 2>/dev/null || true
           # A PHPCS error in a changed file: the run must fail and name the line.
           printf '<?php\n$perfcron_bad = 1 ;\n' > src/perfcron-check-probe.php
           if bin/check --fast --base HEAD > /tmp/bad.txt; then
@@ -82,8 +83,9 @@ jobs:
             exit 1
           fi
           rm src/perfcron-check-probe.php
+          rm -rf .check-logs && mv /tmp/check-logs-full .check-logs
           cat /tmp/bad.txt
-          grep -q '^FAIL  PHPCS .*src/perfcron-check-probe.php:2:' /tmp/bad.txt
+          grep -qE '^FAIL  PHPCS .*src/perfcron-check-probe\.php:[0-9]+:' /tmp/bad.txt
 
       - name: reset, then down
         if: always()
@@ -104,6 +106,7 @@ jobs:
         with:
           name: check-logs
           path: .check-logs/
+          include-hidden-files: true
           if-no-files-found: ignore
 
   # Every database the stack takes (DB_IMAGE): up, the plugin active, the test

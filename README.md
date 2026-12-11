@@ -36,7 +36,7 @@ bin/check           # --fast: the files you changed against origin/main, committ
 bin/check --full    # everything, as CI runs it
 ```
 
-- `--fast` (about a minute): PHPCS and PHPStan on the changed files, PHPUnit for the changed classes (the whole suite when a file has no test of its own), and one Playwright spec when admin screen files change.
+- `--fast` (about 30 s): PHPCS and PHPStan on the changed files, PHPUnit for the changed classes (the whole suite when a file has no test of its own), and one Playwright spec when admin screen files change.
 - `--full`: PHPCS, PHPStan, PHPUnit single site and multisite, and every Playwright spec.
 - Both end with the debug.log check: no notice, warning or deprecation from our files during the run.
 
