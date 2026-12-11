@@ -36,3 +36,8 @@ export function ourLogLines( log: string ): string[] {
 		.split( '\n' )
 		.filter( ( line ) => line.includes( PLUGIN_PATH ) || /PHP Fatal error/.test( line ) );
 }
+
+/** Test-only events for the Events screen (tests/e2e/fixtures/events.php). */
+export function e2eEvents( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/events.php ${ action }` );
+}
