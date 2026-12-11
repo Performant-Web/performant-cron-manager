@@ -57,6 +57,7 @@ jobs:
           bin/check --fast --base HEAD | tee /tmp/fast.txt || status=$?
           seconds=$(echo "$(date +%s.%N) - $start" | bc)
           git checkout -- src/AdminScreens.php
+          # shellcheck disable=SC2016 # literal backticks in the format
           printf '### bin/check --fast\n\n%.1f s (target 120 s)\n\n```\n%s\n```\n' "$seconds" "$(cat /tmp/fast.txt)" >> "$GITHUB_STEP_SUMMARY"
           printf 'bin/check --fast took %.1f s, %s lines\n' "$seconds" "$(wc -l < /tmp/fast.txt)"
           exit "$status"
@@ -69,6 +70,7 @@ jobs:
           status=0
           bin/check --full | tee /tmp/full.txt || status=$?
           seconds=$(echo "$(date +%s.%N) - $start" | bc)
+          # shellcheck disable=SC2016 # literal backticks in the format
           printf '### bin/check --full\n\n%.1f s\n\n```\n%s\n```\n' "$seconds" "$(cat /tmp/full.txt)" >> "$GITHUB_STEP_SUMMARY"
           printf 'bin/check --full took %.1f s, %s lines\n' "$seconds" "$(wc -l < /tmp/full.txt)"
           exit "$status"
@@ -76,8 +78,9 @@ jobs:
       - name: bin/check catches a failure
         if: always()
         run: |
-          cp -r .check-logs /tmp/check-logs-full 2>/dev/null || true
+          cp -R .check-logs /tmp/check-logs-full 2>/dev/null || true
           # A PHPCS error in a changed file: the run must fail and name the line.
+          # shellcheck disable=SC2016 # a literal $ in the PHP
           printf '<?php\n$perfcron_bad = 1 ;\n' > src/perfcron-check-probe.php
           if bin/check --fast --base HEAD > /tmp/bad.txt; then
             cat /tmp/bad.txt
