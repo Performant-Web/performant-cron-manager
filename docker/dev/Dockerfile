@@ -74,7 +74,9 @@ RUN set -eux; \
 	curl -fsSLo /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar; \
 	chmod +x /usr/local/bin/wp; \
 	wp --allow-root --version; \
-	WP_CLI_PHP_ARGS='-d memory_limit=1G' wp --allow-root package install wp-cli/profile-command:@stable wp-cli/doctor-command:@stable; \
+	for pkg in wp-cli/profile-command:@stable wp-cli/doctor-command:@stable; do \
+		WP_CLI_PHP_ARGS='-d memory_limit=1G' wp --allow-root package install "$pkg"; \
+	done; \
 	rm -rf /root/.wp-cli/cache "$COMPOSER_HOME/cache"; \
 	chmod -R a+rX "$WP_CLI_PACKAGES_DIR"; \
 	wp --allow-root package list --fields=name,version
