@@ -15,7 +15,8 @@
 #   /opt/perfcron/node_modules  npm devDependencies except @wordpress/env
 #   /opt/wp-tests-lib       the WordPress PHPUnit suite for the same version
 #                           (WP_TESTS_DIR)
-#   /ms-playwright          Playwright Chromium and WebKit
+#   /ms-playwright          Playwright Chromium and WebKit (BROWSERS; none in
+#                           the PHP 8.0 image, see below)
 #   /opt/perfcron/wp-version  the exact WordPress version inside
 ARG PHP_VERSION=8.3
 
@@ -24,6 +25,10 @@ FROM node:22-bookworm-slim AS node
 
 FROM wordpress:php${PHP_VERSION}-apache
 ARG WP_VERSION=latest
+# Playwright browsers to install, or empty for none. The PHP 8.0 base image
+# is Debian 11, for which Playwright 1.65 ships no browsers; Playwright talks
+# to WordPress over HTTP, so the most-common image's browsers test that stack.
+ARG BROWSERS="chromium webkit"
 
 LABEL org.opencontainers.image.source="https://github.com/Performant-Web/performant-cron-manager" \
 	org.opencontainers.image.description="Performant Cron Manager dev image: WordPress, WP-CLI, Composer vendor/, the WordPress test suite, Node tools and Playwright" \
@@ -37,8 +42,18 @@ ENV PERFCRON_TOOLS=/opt/perfcron \
 	NPM_CONFIG_UPDATE_NOTIFIER=false \
 	PATH=/opt/perfcron/vendor/bin:/opt/perfcron/node_modules/.bin:$PATH
 
-# Tools the steps below and the checks use.
+# Tools the steps below and the checks use. The PHP 8.0 base image was last
+# built in 2023 on Debian 11, whose packages now come from archive.debian.org
+# (deb.debian.org's security pool no longer has them: 404s, 12-11).
 RUN set -eux; \
+	if grep -q '^VERSION_CODENAME=bullseye' /etc/os-release; then \
+		rm -f /etc/apt/sources.list.d/*; \
+		printf '%s\n' \
+			'deb http://archive.debian.org/debian bullseye main' \
+			'deb http://archive.debian.org/debian bullseye-updates main' \
+			'deb http://archive.debian.org/debian-security bullseye-security main' \
+			> /etc/apt/sources.list; \
+	fi; \
 	apt-get update; \
 	apt-get install -y --no-install-recommends git unzip subversion less mariadb-client; \
 	rm -rf /var/lib/apt/lists/*
@@ -119,6 +134,8 @@ RUN set -eux; \
 # the lock file pins.
 RUN set -eux; \
 	cd /opt/perfcron; \
-	npx playwright install --with-deps chromium webkit; \
-	rm -rf /var/lib/apt/lists/*; \
-	npx playwright --version
+	npx playwright --version; \
+	if [ -n "$BROWSERS" ]; then \
+		npx playwright install --with-deps $BROWSERS; \
+		rm -rf /var/lib/apt/lists/*; \
+	fi

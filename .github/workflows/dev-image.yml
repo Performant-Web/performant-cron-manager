@@ -49,20 +49,25 @@ jobs:
           - name: most-common
             php: "8.3"
             wp: latest
+            browsers: chromium webkit
             default: true
           - name: oldest-supported
             php: "8.0"
             wp: "6.8"
+            # Debian 11 base: Playwright 1.65 has no browsers for it (see the Dockerfile).
+            browsers: ""
             default: false
           - name: newest
             php: "8.5"
             wp: trunk
+            browsers: chromium webkit
             default: false
     env:
       IMAGE: ghcr.io/performant-web/cm-dev
       NAME: ${{ matrix.name }}
       PHP: ${{ matrix.php }}
       WP: ${{ matrix.wp }}
+      BROWSERS: ${{ matrix.browsers }}
       DEFAULT: ${{ matrix.default }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,7 +78,7 @@ jobs:
         run: |
           start=$(date +%s)
           docker build --pull -f docker/dev/Dockerfile \
-            --build-arg "PHP_VERSION=$PHP" --build-arg "WP_VERSION=$WP" \
+            --build-arg "PHP_VERSION=$PHP" --build-arg "WP_VERSION=$WP" --build-arg "BROWSERS=$BROWSERS" \
             -t cm-dev:local .
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
@@ -89,7 +94,8 @@ jobs:
             phpunit --version
             phpcs -i
             phpstan --version
-            cd /opt/perfcron && npx playwright --version && ls "$PLAYWRIGHT_BROWSERS_PATH"
+            cd /opt/perfcron && npx playwright --version
+            if [ -d "$PLAYWRIGHT_BROWSERS_PATH" ]; then ls "$PLAYWRIGHT_BROWSERS_PATH"; else echo "no browsers in this image"; fi
             test ! -e /opt/perfcron/node_modules/@wordpress/env && echo "no @wordpress/env"
           '
 
