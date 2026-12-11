@@ -190,7 +190,9 @@ if ! cmp -s composer.lock /opt/perfcron/composer.lock; then
 	echo "Note: composer.lock differs from the image's, so vendor/ is the image's versions. The image rebuilds when composer.lock changes on main." >&2
 fi
 SH
-	# The WordPress test suite: its own database, and a pristine copy of core.
+	# The WordPress test suite: its own database, on the stack's WordPress, so
+	# the plugin is inside WP_PLUGIN_DIR as on a real site (owner detection
+	# depends on it).
 	dc exec -T db mariadb -uroot -proot -e "CREATE DATABASE IF NOT EXISTS wordpress_test; GRANT ALL ON wordpress_test.* TO 'wordpress'@'%';"
 	in_wp <<'SH'
 set -eu
@@ -199,7 +201,7 @@ sed -e "s/youremptytestdbnamehere/wordpress_test/" \
 	-e "s/yourusernamehere/wordpress/" \
 	-e "s/yourpasswordhere/wordpress/" \
 	-e "s/'localhost'/'db'/" \
-	-e "s#dirname( __FILE__ ) . '/src/'#'/usr/src/wordpress/'#" \
+	-e "s#dirname( __FILE__ ) . '/src/'#'/var/www/html/'#" \
 	wp-tests-config-sample.php > wp-tests-config.php
 SH
 }
