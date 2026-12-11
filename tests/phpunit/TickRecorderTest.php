@@ -154,7 +154,7 @@ class TickRecorderTest extends WP_UnitTestCase {
 	 */
 	private function owner_logged_for( string $hook ): string {
 		$this->recorder->watch( array( $hook ) );
-		do_action( $hook );
+		do_action( $hook ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- every caller passes a perfcron_test_ hook.
 		$this->recorder->write( null );
 
 		$rows = $this->log->recent();
