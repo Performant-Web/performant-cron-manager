@@ -30,6 +30,11 @@ const labels = read( 'risk-gate-labels.yml' );
 
 const types = ( yml ) => /^ {4}types: \[([^\]]*)\]$/m.exec( yml )?.[ 1 ].split( ',' ).map( ( s ) => s.trim() );
 const jobIds = ( yml ) => [ ...yml.slice( yml.search( /^jobs:$/m ) ).matchAll( /^ {2}([A-Za-z0-9_-]+):$/gm ) ].map( ( m ) => m[ 1 ] );
+const steps = ( yml ) => {
+	const at = yml.search( /^ {4}steps:$/m );
+	assert.ok( at >= 0, 'the job has steps' );
+	return yml.slice( at );
+};
 const expr = ( yml, key ) => {
 	const m = new RegExp( `^ {4}${ key }: \\$\\{\\{ (.*) \\}\\}$`, 'm' ).exec( yml );
 	assert.ok( m, `${ key } is one expression` );
@@ -58,7 +63,7 @@ function runsGate( label ) {
 	return new Function( 'L', 'startsWith', 'contains', 'fromJSON', `return ${ cond.replaceAll( 'github.event.label.name', 'L' ) };` )( label, startsWith, contains, JSON.parse );
 }
 
-test( 'risk-gate.yml runs on every pull_request event but label events, and is the only risk-gate', () => {
+test( 'risk-gate.yml runs on every pull_request event but label events', () => {
 	assert.deepEqual( types( main ), [ 'opened', 'synchronize', 'reopened', 'ready_for_review' ] );
 	assert.deepEqual( jobIds( main ), [ 'decide' ] );
 } );
@@ -105,10 +110,11 @@ test( 'the label job re-runs the gate and is never called risk-gate', () => {
 test( 'only the label job may re-run workflows', () => {
 	assert.doesNotMatch( perms( labels ), /actions: write/ );
 	assert.match( jobPerms( labels ), /^ {6}actions: write/m );
+	assert.doesNotMatch( labels, /(contents|pull-requests|issues): write/, 'and the label job writes nothing else' );
 	assert.doesNotMatch( main, /actions: write/ );
 } );
 
-test( 'the filter re-runs the gate for every label the decision reads, and no other', () => {
+test( 'the filter runs the gate for every label the decision reads, and no other', () => {
 	for ( const label of [ 'risk:low', 'risk:medium', 'risk:high', ...GATE_LABELS ] ) {
 		assert.equal( isGateLabel( label ), true, label );
 		assert.equal( runsGate( label ), true, label );

@@ -1,6 +1,5 @@
 name: risk-gate-labels
 
-# Copied from Performant-Web/factory at a9e4821 (factory#160, #173); keep in step with it.
 # Label events for risk-gate (#119 item 2, #160). risk-gate.yml takes every
 # other pull_request event and posts the required risk-gate check run.
 #
@@ -16,8 +15,12 @@ name: risk-gate-labels
 # A job skipped by its `if` reports success under its name, and a success
 # named `risk-gate` would satisfy the required check, so this job is never
 # named risk-gate. Skipped, it takes a concurrency group of its own, so it
-# never cancels a re-run that is waiting. factory's agent-selftest.yml checks this live,
-# and risk-gate-workflows.test.mjs keeps the filter in step with GATE_LABELS.
+# never cancels a re-run that is waiting. risk-gate-workflows.test.mjs keeps
+# the filter in step with GATE_LABELS.
+#
+# Ported from factory (#160, factory#173) for cm#48 and cm#49, where the
+# passing label run sat beside the push's failing one until it was re-run by
+# hand.
 #
 # GitHub compares the label names without case, so `Mike-Approved` re-runs the
 # gate too: re-running it more is always safe.

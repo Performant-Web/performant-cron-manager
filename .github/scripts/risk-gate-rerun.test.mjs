@@ -1,4 +1,4 @@
-// Unit tests for risk-gate-rerun.mjs (#160 part 1). Run: node --test .github/scripts
+// Unit tests for risk-gate-rerun.mjs (#160 part 1). Run: node --test '.github/scripts/*.test.mjs'
 //
 // A gate label event re-runs the head's newest risk-gate.yml run instead of
 // reporting a result of its own, so there is one risk-gate verdict per head
