@@ -55,10 +55,10 @@ test.describe( 'Events screen', () => {
 		await expect( rows.filter( { hasText: 'perfcron_e2e_orphan' } ) ).toBeVisible();
 
 		await page.getByLabel( 'Status' ).selectOption( 'orphaned' );
-		await expect( rows.first() ).toBeVisible();
-		for ( const status of await rows.evaluateAll( ( trs ) => trs.map( ( tr ) => ( tr as HTMLElement ).dataset.status ) ) ) {
-			expect( status ).toBe( 'orphaned' );
-		}
+		// Retrying assertions: the table reloads after the filter changes, so reading the
+		// rows once could see the old list.
+		await expect( page.locator( '#perfcron-events tbody tr:not([data-status="orphaned"])' ) ).toHaveCount( 0 );
+		await expect( rows.filter( { hasText: 'perfcron_e2e_orphan' } ) ).toBeVisible();
 
 		await page.getByLabel( 'Status' ).selectOption( '' );
 		await page.getByLabel( 'Owner' ).selectOption( 'core' );
