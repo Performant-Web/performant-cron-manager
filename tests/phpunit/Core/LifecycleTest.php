@@ -21,6 +21,10 @@ class LifecycleTest extends WP_UnitTestCase {
 	 */
 	public function set_up() {
 		parent::set_up();
+		// A real table, not the test suite's temporary one: SHOW TABLES (RunLog::table_exists())
+		// lists temporary tables only on MariaDB 11.2+, so MySQL and older MariaDB missed it (#62).
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		$this->create_table();
 	}
 
@@ -29,9 +33,10 @@ class LifecycleTest extends WP_UnitTestCase {
 	 */
 	public function tear_down() {
 		global $wpdb;
-		( new RunLog( $wpdb ) )->drop_table();
 		_set_cron_array( array() );
 		parent::tear_down();
+		// After the rollback: DROP TABLE commits, which would keep the test's writes (#62).
+		( new RunLog( $wpdb ) )->drop_table();
 	}
 
 	/**
