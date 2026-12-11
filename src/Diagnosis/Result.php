@@ -1,0 +1,98 @@
+<?php
+/**
+ * One diagnosis check's outcome (SPEC §8 F4: status, plain cause, fix).
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Diagnosis;
+
+/**
+ * One result (properties are public, not readonly: the plugin supports PHP 8.0). `pass` has no cause or fix; `warn` and `fail` always have both.
+ */
+final class Result {
+
+	public const STATUSES = array( 'pass', 'warn', 'fail', 'error' );
+
+	/**
+	 * Create a result. Use the named constructors.
+	 *
+	 * @param string               $id      Check id, such as last_tick.
+	 * @param string               $label   Short label for the screen.
+	 * @param string               $status  pass, warn, fail or error.
+	 * @param string               $cause   What is wrong, in plain words.
+	 * @param string               $fix     What to do about it.
+	 * @param array<string, mixed> $details Raw facts behind the verdict (status codes, times).
+	 */
+	private function __construct(
+		public string $id,
+		public string $label,
+		public string $status,
+		public string $cause,
+		public string $fix,
+		public array $details
+	) {}
+
+	/**
+	 * A passing check.
+	 *
+	 * @param string               $id      Check id.
+	 * @param string               $label   Label.
+	 * @param array<string, mixed> $details Details.
+	 */
+	public static function pass( string $id, string $label, array $details = array() ): self {
+		return new self( $id, $label, 'pass', '', '', $details );
+	}
+
+	/**
+	 * Something to look at; cron may still work.
+	 *
+	 * @param string               $id      Check id.
+	 * @param string               $label   Label.
+	 * @param string               $cause   Cause.
+	 * @param string               $fix     Fix.
+	 * @param array<string, mixed> $details Details.
+	 */
+	public static function warn( string $id, string $label, string $cause, string $fix, array $details = array() ): self {
+		return new self( $id, $label, 'warn', $cause, $fix, $details );
+	}
+
+	/**
+	 * Cron is broken, or will be.
+	 *
+	 * @param string               $id      Check id.
+	 * @param string               $label   Label.
+	 * @param string               $cause   Cause.
+	 * @param string               $fix     Fix.
+	 * @param array<string, mixed> $details Details.
+	 */
+	public static function fail( string $id, string $label, string $cause, string $fix, array $details = array() ): self {
+		return new self( $id, $label, 'fail', $cause, $fix, $details );
+	}
+
+	/**
+	 * The check itself broke, so it says nothing about cron.
+	 *
+	 * @param string $id    Check id.
+	 * @param string $cause What went wrong.
+	 */
+	public static function error( string $id, string $cause ): self {
+		return new self( $id, __( 'Check could not run', 'performant-cron-manager' ), 'error', $cause, '', array() );
+	}
+
+	/**
+	 * The REST shape.
+	 *
+	 * @return array{id: string, label: string, status: string, cause: string, fix: string, details: array<string, mixed>}
+	 */
+	public function to_array(): array {
+		return array(
+			'id'      => $this->id,
+			'label'   => $this->label,
+			'status'  => $this->status,
+			'cause'   => $this->cause,
+			'fix'     => $this->fix,
+			'details' => $this->details,
+		);
+	}
+}
