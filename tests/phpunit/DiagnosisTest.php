@@ -243,7 +243,22 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$report = Diagnosis::for_site()->run();
 		$by_id  = array_column( $report['checks'], null, 'id' );
 
-		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'last_tick', 'spawn' ), array_keys( $by_id ) );
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'last_tick', 'doing_cron', 'spawn', 'event_count' ), array_keys( $by_id ) );
 		$this->assertSame( 'fail', $by_id['last_tick']['status'] );
+		$this->assertSame( WP_CRON_LOCK_TIMEOUT, $by_id['lock_timeout']['details']['lock_timeout'] );
+	}
+
+	public function test_for_site_reads_the_doing_cron_lock_and_the_events(): void {
+		set_transient( 'doing_cron', sprintf( '%.22F', microtime( true ) + HOUR_IN_SECONDS ) );
+		for ( $i = 0; $i < 1000; $i++ ) {
+			wp_schedule_single_event( time() + HOUR_IN_SECONDS + $i, 'perfcron_test_flood', array( $i ) );
+		}
+		$this->fake_http( $this->response( 200 ) );
+
+		$by_id = array_column( Diagnosis::for_site()->run()['checks'], null, 'id' );
+
+		$this->assertSame( 'fail', $by_id['doing_cron']['status'] );
+		$this->assertSame( 'warn', $by_id['event_count']['status'] );
+		$this->assertStringContainsString( 'perfcron_test_flood', $by_id['event_count']['cause'] );
 	}
 }
