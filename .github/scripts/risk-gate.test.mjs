@@ -364,3 +364,16 @@ test( 'exitCode: only success passes; waiting fails the required check too (#173
 	assert.equal( exitCode( 'failure' ), 1 );
 	assert.equal( exitCode( undefined ), 1 );
 } );
+
+// #35 and #36 together: mike-approved passes medium only when it was added
+// after the last push, like lead-approved; a stale one is reset.
+test( 'mike-approved on a medium PR: fresh passes, added before the last push is reset', () => {
+	const before = new Date( new Date( PUSHED ).getTime() - 60000 ).toISOString();
+	const after = new Date( new Date( PUSHED ).getTime() + 60000 ).toISOString();
+	const fresh = gate( { labels: [ 'risk:medium', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw', after ) ] } );
+	assert.equal( fresh.ok, true );
+	const stale = gate( { labels: [ 'risk:medium', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw', before ) ] } );
+	assert.equal( stale.ok, false );
+	assert.deepEqual( stale.reset, [ 'mike-approved' ] );
+	assert.match( stale.message, /New commits since approval/ );
+} );
