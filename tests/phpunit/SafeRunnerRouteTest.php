@@ -50,6 +50,10 @@ class SafeRunnerRouteTest extends WP_UnitTestCase {
 		parent::set_up();
 		$this->calls = array();
 		$this->log   = new RunLog( $wpdb );
+		// A real table, not the test suite's temporary one: SHOW TABLES (RunLog::table_exists())
+		// lists temporary tables only on MariaDB 11.2+, so MySQL and older MariaDB missed it.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		$this->log->drop_table();
 		$this->log->create_table();
 		$this->runner = new SafeRunner( $this->log, new OwnerResolver() );
@@ -93,8 +97,9 @@ class SafeRunnerRouteTest extends WP_UnitTestCase {
 		$wp_rest_server = null;
 		remove_all_actions( self::HOOK );
 		remove_all_filters( 'pre_http_request' );
-		$this->log->drop_table();
 		parent::tear_down();
+		// After the rollback: DROP TABLE commits, which would keep the test's writes.
+		$this->log->drop_table();
 	}
 
 	/**
