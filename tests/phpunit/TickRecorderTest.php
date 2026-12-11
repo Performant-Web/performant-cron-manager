@@ -38,6 +38,10 @@ class TickRecorderTest extends WP_UnitTestCase {
 		parent::set_up();
 		global $wpdb;
 		$this->log = new RunLog( $wpdb );
+		// A real table, not the test suite's temporary one: SHOW TABLES (RunLog::table_exists())
+		// lists temporary tables only on MariaDB 11.2+, so MySQL and older MariaDB missed it.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		$this->log->drop_table();
 		$this->log->create_table();
 		$this->recorder = new TickRecorder( $this->log, new OwnerResolver() );
@@ -49,8 +53,9 @@ class TickRecorderTest extends WP_UnitTestCase {
 	public function tear_down() {
 		remove_filter( 'wp_doing_cron', '__return_true' );
 		remove_all_actions( 'wp_loaded' );
-		$this->log->drop_table();
 		parent::tear_down();
+		// After the rollback: DROP TABLE commits, which would keep the test's writes.
+		$this->log->drop_table();
 	}
 
 	/**

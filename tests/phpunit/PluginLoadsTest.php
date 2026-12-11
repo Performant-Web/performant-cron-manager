@@ -41,6 +41,9 @@ class PluginLoadsTest extends WP_UnitTestCase {
 	public function test_activation_creates_the_run_log_table() {
 		global $wpdb;
 		$log = new \Performant\CronManager\Core\RunLog\RunLog( $wpdb );
+		// A real table, as in RunLogTest: SHOW TABLES misses the suite's temporary tables before MariaDB 11.2.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		$log->drop_table();
 
 		do_action( 'activate_' . plugin_basename( PERFCRON_FILE ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own activation hook.
