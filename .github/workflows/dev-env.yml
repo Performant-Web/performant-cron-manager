@@ -52,6 +52,7 @@ jobs:
         run: |
           echo '// A one-line change, to time bin/check --fast.' >> src/AdminScreens.php
           start=$(date +%s.%N)
+          set -o pipefail # bin/check's exit code, not tee's
           status=0
           bin/check --fast --base HEAD | tee /tmp/fast.txt || status=$?
           seconds=$(echo "$(date +%s.%N) - $start" | bc)
@@ -64,6 +65,7 @@ jobs:
         if: always()
         run: |
           start=$(date +%s.%N)
+          set -o pipefail # bin/check's exit code, not tee's
           status=0
           bin/check --full | tee /tmp/full.txt || status=$?
           seconds=$(echo "$(date +%s.%N) - $start" | bc)
