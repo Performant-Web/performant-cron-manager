@@ -118,6 +118,52 @@ class TickRecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A hook handled only by core is logged as core, not as this plugin (whose bookends sit on the hook too).
+	 */
+	public function test_a_core_only_hook_is_logged_as_core(): void {
+		add_action( 'perfcron_test_core', '__return_null', 10, 0 );
+
+		$this->assertSame( 'core', $this->owner_logged_for( 'perfcron_test_core' ) );
+	}
+
+	/**
+	 * A hook nothing handles is logged as orphaned, although the recorder's own callbacks are on it.
+	 */
+	public function test_a_hook_nothing_handles_is_logged_orphaned(): void {
+		$this->assertSame( 'orphaned', $this->owner_logged_for( 'perfcron_test_orphan' ) );
+	}
+
+	/**
+	 * A hook handled by another plugin keeps that plugin's slug (Action Scheduler, as the test bootstrap loads it).
+	 */
+	public function test_a_hook_of_another_plugin_keeps_its_slug(): void {
+		$this->assertTrue( class_exists( \ActionScheduler::class ), 'Action Scheduler is loaded by the test bootstrap.' );
+		add_action( 'perfcron_test_other_plugin', array( \ActionScheduler::class, 'store' ), 10, 0 );
+		$file     = (string) ( new \ReflectionMethod( \ActionScheduler::class, 'store' ) )->getFileName();
+		$expected = ( new OwnerResolver() )->owner_for_file( $file );
+
+		$this->assertSame( 'plugin', $expected['type'] );
+		$this->assertNotSame( 'performant-cron-manager', $expected['slug'] );
+		$this->assertSame( $expected['slug'], $this->owner_logged_for( 'perfcron_test_other_plugin' ) );
+	}
+
+	/**
+	 * Run a hook through the real watch(), do_action() and write() path and return the logged owner.
+	 *
+	 * @param string $hook Hook name.
+	 */
+	private function owner_logged_for( string $hook ): string {
+		$this->recorder->watch( array( $hook ) );
+		do_action( $hook );
+		$this->recorder->write( null );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( $hook, $rows[0]['hook'] );
+		return (string) $rows[0]['owner'];
+	}
+
+	/**
 	 * Nested due hooks are each logged once, with the same run id.
 	 */
 	public function test_logs_nested_hooks_once_each(): void {
