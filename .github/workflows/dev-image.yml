@@ -49,17 +49,20 @@ jobs:
           - name: most-common
             php: "8.3"
             wp: latest
+            action_scheduler: 4.2.0
             browsers: chromium webkit
             default: true
           - name: oldest-supported
             php: "8.0"
             wp: "6.8"
+            action_scheduler: 4.1.0
             # Debian 11 base: Playwright 1.65 has no browsers for it (see the Dockerfile).
             browsers: ""
             default: false
           - name: newest
             php: "8.5"
             wp: trunk
+            action_scheduler: 4.2.0
             browsers: chromium webkit
             default: false
     env:
@@ -68,6 +71,7 @@ jobs:
       PHP: ${{ matrix.php }}
       WP: ${{ matrix.wp }}
       BROWSERS: ${{ matrix.browsers }}
+      ACTION_SCHEDULER: ${{ matrix.action_scheduler }}
       DEFAULT: ${{ matrix.default }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,6 +83,7 @@ jobs:
           start=$(date +%s)
           docker build --pull -f docker/dev/Dockerfile \
             --build-arg "PHP_VERSION=$PHP" --build-arg "WP_VERSION=$WP" --build-arg "BROWSERS=$BROWSERS" \
+            --build-arg "ACTION_SCHEDULER_VERSION=$ACTION_SCHEDULER" \
             -t cm-dev:local .
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
@@ -87,6 +92,7 @@ jobs:
           docker run --rm cm-dev:local bash -euc '
             php -r "echo \"PHP \", PHP_VERSION, \"\n\";"
             echo "WordPress $(cat /opt/perfcron/wp-version)"
+            grep -m1 "Version:" /usr/src/wordpress/wp-content/plugins/action-scheduler/action-scheduler.php
             wp --allow-root --version
             composer --version
             node --version
