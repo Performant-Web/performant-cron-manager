@@ -1,0 +1,124 @@
+# The Cron Manager dev image (factory#292, step 1): everything a check needs,
+# installed once by GitHub Actions, so a cloud session or a CI job pulls it
+# instead of fetching packages. Claude sessions can't fetch GitHub-hosted
+# Composer packages at all (12-11), so vendor/ is baked in here.
+#
+# Built by .github/workflows/dev-image.yml for the three SPEC setups (§ CI
+# matrix): PHP_VERSION and WP_VERSION, where WP_VERSION is x.y, "latest" or
+# "trunk". Published as ghcr.io/performant-web/cm-dev.
+#
+# What's where:
+#   /usr/src/wordpress      WordPress WP_VERSION (the official image copies it
+#                           to /var/www/html on first start)
+#   /opt/perfcron/vendor    composer install from composer.lock (dev tools:
+#                           PHPCS + WPCS, PHPStan, PHPUnit, polyfills)
+#   /opt/perfcron/node_modules  npm devDependencies except @wordpress/env
+#   /opt/wp-tests-lib       the WordPress PHPUnit suite for the same version
+#                           (WP_TESTS_DIR)
+#   /ms-playwright          Playwright Chromium and WebKit
+#   /opt/perfcron/wp-version  the exact WordPress version inside
+ARG PHP_VERSION=8.3
+
+FROM composer:2 AS composer
+FROM node:22-bookworm-slim AS node
+
+FROM wordpress:php${PHP_VERSION}-apache
+ARG WP_VERSION=latest
+
+LABEL org.opencontainers.image.source="https://github.com/Performant-Web/performant-cron-manager" \
+	org.opencontainers.image.description="Performant Cron Manager dev image: WordPress, WP-CLI, Composer vendor/, the WordPress test suite, Node tools and Playwright" \
+	org.opencontainers.image.licenses="GPL-2.0-or-later"
+
+ENV PERFCRON_TOOLS=/opt/perfcron \
+	WP_TESTS_DIR=/opt/wp-tests-lib \
+	PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+	COMPOSER_HOME=/tmp/composer \
+	COMPOSER_NO_INTERACTION=1 \
+	NPM_CONFIG_UPDATE_NOTIFIER=false \
+	PATH=/opt/perfcron/vendor/bin:/opt/perfcron/node_modules/.bin:$PATH
+
+# Tools the steps below and the checks use.
+RUN set -eux; \
+	apt-get update; \
+	apt-get install -y --no-install-recommends git unzip subversion less mariadb-client; \
+	rm -rf /var/lib/apt/lists/*
+
+# WP-CLI and Composer.
+RUN set -eux; \
+	curl -fsSLo /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar; \
+	chmod +x /usr/local/bin/wp; \
+	wp --allow-root --version
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+
+# WordPress WP_VERSION in place of the version the base image ships. The
+# image's own wp-config-docker.php and .htaccess are kept.
+RUN set -eux; \
+	case "$WP_VERSION" in \
+		latest) url=https://wordpress.org/latest.tar.gz ;; \
+		trunk) url=https://wordpress.org/nightly-builds/wordpress-latest.zip ;; \
+		*) url="https://wordpress.org/wordpress-${WP_VERSION}.tar.gz" ;; \
+	esac; \
+	mkdir -p /tmp/keep; \
+	cp -a /usr/src/wordpress/wp-config-docker.php /tmp/keep/; \
+	[ ! -f /usr/src/wordpress/.htaccess ] || cp -a /usr/src/wordpress/.htaccess /tmp/keep/; \
+	rm -rf /usr/src/wordpress; \
+	cd /usr/src; \
+	case "$url" in \
+		*.zip) curl -fsSLo wp.zip "$url"; unzip -q wp.zip; rm wp.zip ;; \
+		*) curl -fsSL "$url" | tar -xz ;; \
+	esac; \
+	cp -a /tmp/keep/. /usr/src/wordpress/; \
+	rm -rf /tmp/keep; \
+	mkdir -p /usr/src/wordpress/wp-content/uploads; \
+	chown -R www-data:www-data /usr/src/wordpress; \
+	mkdir -p /opt/perfcron; \
+	php -r 'include "/usr/src/wordpress/wp-includes/version.php"; echo $wp_version, "\n";' > /opt/perfcron/wp-version; \
+	cat /opt/perfcron/wp-version
+
+# The WordPress PHPUnit suite for the same version: the release's tag on
+# develop.svn.wordpress.org, or trunk.
+RUN set -eux; \
+	version="$(cat /opt/perfcron/wp-version)"; \
+	case "$WP_VERSION" in trunk) path=trunk ;; *) path="tags/${version}" ;; esac; \
+	base="https://develop.svn.wordpress.org/${path}"; \
+	mkdir -p "$WP_TESTS_DIR"; \
+	svn export -q "${base}/tests/phpunit/includes/" "$WP_TESTS_DIR/includes"; \
+	svn export -q "${base}/tests/phpunit/data/" "$WP_TESTS_DIR/data"; \
+	svn export -q "${base}/wp-tests-config-sample.php" "$WP_TESTS_DIR/wp-tests-config-sample.php"; \
+	test -f "$WP_TESTS_DIR/includes/bootstrap.php"
+
+# Composer dev tools from the lock file. Only the manifests are copied, so
+# this layer changes only when they do. A checkout uses it with
+# `composer dump-autoload` (offline) after linking or copying vendor/.
+COPY composer.json composer.lock /opt/perfcron/
+RUN set -eux; \
+	cd /opt/perfcron; \
+	composer install --no-progress --prefer-dist --no-scripts; \
+	rm -rf "$COMPOSER_HOME/cache"; \
+	vendor/bin/phpunit --version; \
+	vendor/bin/phpcs -i
+
+# Node, and the npm devDependencies from the lock file except @wordpress/env
+# (the dev image replaces it). --ignore-scripts: nothing runs at install;
+# Playwright's browsers are installed explicitly below.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN set -eux; \
+	ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm; \
+	ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx; \
+	node --version; npm --version
+COPY package.json package-lock.json /opt/perfcron/
+RUN set -eux; \
+	cd /opt/perfcron; \
+	npm pkg delete 'devDependencies.@wordpress/env'; \
+	npm install --no-audit --no-fund --ignore-scripts; \
+	npm cache clean --force; \
+	test ! -e node_modules/@wordpress/env
+
+# Playwright Chromium and WebKit with their system libraries, at the version
+# the lock file pins.
+RUN set -eux; \
+	cd /opt/perfcron; \
+	npx playwright install --with-deps chromium webkit; \
+	rm -rf /var/lib/apt/lists/*; \
+	npx playwright --version
