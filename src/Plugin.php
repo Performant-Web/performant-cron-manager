@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Core\Lifecycle\Lifecycle;
 use Performant\CronManager\Core\Rest\Rest;
 use Performant\CronManager\Core\Rest\SettingsRoutes;
 use Performant\CronManager\Core\RunLog\RunLog;
@@ -67,9 +68,34 @@ final class Plugin {
 			( new AdminScreens() )->hook();
 		}
 
+		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );
+
 		/**
 		 * Fires once the plugin has loaded its components.
 		 */
 		do_action( 'perfcron_loaded' );
+	}
+
+	/**
+	 * What deactivation and uninstall remove (SPEC §8 F9, §14). Found by prefix, so later components need no change here.
+	 */
+	public static function lifecycle(): Lifecycle {
+		global $wpdb;
+		return new Lifecycle(
+			$wpdb,
+			'perfcron_',
+			array( 'perfcron_log' ),
+			array( 'perfcron_settings', 'perfcron_db_version' ),
+			static fn(): bool => (bool) self::settings()->get( 'keep_data_on_uninstall' )
+		);
+	}
+
+	/**
+	 * Deactivation hook: unschedule our events, keep data.
+	 *
+	 * @param bool $network_wide Whether the plugin is being network-deactivated.
+	 */
+	public static function deactivate( $network_wide = false ): void {
+		self::lifecycle()->deactivate( (bool) $network_wide );
 	}
 }
