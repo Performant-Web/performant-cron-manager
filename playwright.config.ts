@@ -18,6 +18,11 @@ if ( process.env.WP_STACK_DIR ) {
 
 const baseURL = process.env.WP_BASE_URL || 'http://localhost:8889';
 
+// Google Chrome stable by default. bin/check runs inside the dev image, which has
+// Playwright's own Chromium instead: it sets PERFCRON_BROWSER_CHANNEL=chromium.
+// The sandbox stays on either way.
+const channel = process.env.PERFCRON_BROWSER_CHANNEL ?? 'chrome';
+
 export default defineConfig( {
 	testDir: './tests/e2e',
 	outputDir: path.join( process.env.WP_ARTIFACTS_PATH, 'test-results' ),
@@ -44,7 +49,7 @@ export default defineConfig( {
 	projects: [
 		{
 			name: 'chrome',
-			use: { ...devices[ 'Desktop Chrome' ], channel: 'chrome', launchOptions: { chromiumSandbox: true } },
+			use: { ...devices[ 'Desktop Chrome' ], channel: channel || undefined, launchOptions: { chromiumSandbox: true } },
 		},
 	],
 } );
