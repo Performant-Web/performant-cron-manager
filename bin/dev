@@ -25,7 +25,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-KEYS="DEV_IMAGE_TAG DB_IMAGE WP_PORT WOOCOMMERCE MULTISITE"
+KEYS="DEV_IMAGE_TAG DB_IMAGE WP_PORT WOOCOMMERCE MULTISITE QUERY_MONITOR"
 STATE="$ROOT/.dev.state"
 REPO=Performant-Web/performant-cron-manager
 PLUGIN=/var/www/html/wp-content/plugins/performant-cron-manager
@@ -129,10 +129,10 @@ settings() {
 	for k in $KEYS; do
 		[ -n "${!k:-}" ] || die "$k has no value (.dev.env sets every key)"
 	done
-	case "$WOOCOMMERCE $MULTISITE" in
-	on\ on | on\ off | off\ on | off\ off) ;;
-	*) die "WOOCOMMERCE and MULTISITE are on or off" ;;
-	esac
+	local s
+	for s in WOOCOMMERCE MULTISITE QUERY_MONITOR; do
+		case "${!s}" in on | off) ;; *) die "$s is on or off" ;; esac
+	done
 	# WordPress multisite doesn't accept a port in the site address.
 	if [ "$MULTISITE" = on ] && [ "$WP_PORT" != 80 ]; then
 		die "MULTISITE=on needs WP_PORT=80 (multisite doesn't allow a port in the URL)"
@@ -153,8 +153,21 @@ current() {
 	load_file "$STATE"
 }
 
+# The image for DEV_IMAGE_TAG: a setup's pin from docker/dev/pins.env
+# (<tag>@sha256:<digest>), or the tag itself when it isn't a setup.
+image_ref() {
+	local pin
+	pin="$(awk -F= -v k="$DEV_IMAGE_TAG" '$1 == k { print $2; exit }' "$ROOT/docker/dev/pins.env" 2>/dev/null)"
+	if [ -n "$pin" ]; then
+		[[ "$pin" =~ ^[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$ ]] || die "docker/dev/pins.env: '$pin' isn't <tag>@sha256:<digest>"
+		echo "$pin"
+	else
+		echo "$DEV_IMAGE_TAG"
+	fi
+}
+
 dc() {
-	docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" "$@"
+	DEV_IMAGE_REF="$(image_ref)" docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" "$@"
 }
 
 # A TTY only when there is one, so scripts and CI work too.
@@ -242,6 +255,14 @@ install_site() {
 		wpcli plugin activate action-scheduler "${network[@]}" >/dev/null
 	fi
 	wpcli plugin activate performant-cron-manager "${network[@]}" >/dev/null
+	# Query Monitor: in the image, for people looking at the dev site.
+	if wpcli plugin is-installed query-monitor >/dev/null 2>&1; then
+		if [ "$QUERY_MONITOR" = on ]; then
+			wpcli plugin activate query-monitor "${network[@]}" >/dev/null
+		elif wpcli plugin is-active query-monitor "${network[@]}" >/dev/null 2>&1; then
+			wpcli plugin deactivate query-monitor "${network[@]}" >/dev/null
+		fi
+	fi
 }
 
 wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...
@@ -259,7 +280,7 @@ cmd_up() {
 	settings "$@"
 	command -v docker >/dev/null || die "Docker isn't installed"
 	save_state
-	echo "Starting: cm-dev:${DEV_IMAGE_TAG}, ${DB_IMAGE}, WooCommerce ${WOOCOMMERCE}, multisite ${MULTISITE}"
+	echo "Starting: cm-dev:$(image_ref), ${DB_IMAGE}, WooCommerce ${WOOCOMMERCE}, multisite ${MULTISITE}, Query Monitor ${QUERY_MONITOR}"
 	dc up -d --wait --quiet-pull
 	# The image's entrypoint copies WordPress into place as it starts.
 	wait_for 60 "WordPress's files" dc exec -T wp test -f /var/www/html/wp-config.php

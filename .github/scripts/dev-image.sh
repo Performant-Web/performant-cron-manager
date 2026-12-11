@@ -1,20 +1,33 @@
 #!/usr/bin/env bash
-# CI helper for dev-env.yml: the cm-dev image (built from docker/dev/ when this
-# pull request changes it, otherwise the published one) and a database image
-# (the argument, or .dev.env's DB_IMAGE). Pulling or building doesn't count
-# toward bin/dev's times.
+# CI helper for the dev-stack workflows: the cm-dev image and a database
+# image, present before bin/dev runs, so pulling or building doesn't count
+# toward its times.
 #
-#   .github/scripts/dev-image.sh [DB_IMAGE]
+#   .github/scripts/dev-image.sh [SETUP] [DB_IMAGE]
+#
+# SETUP (default most-common) is pulled at its pin in docker/dev/pins.env.
+# When this pull request changes docker/dev/, the most-common image is built
+# from it instead, tagged pr-build, and DEV_IMAGE_TAG=pr-build is written to
+# $GITHUB_ENV so bin/dev runs that build. DB_IMAGE defaults to .dev.env's.
 set -euo pipefail
 
+setup="${1:-most-common}"
+db="${2:-$(sed -n 's/^DB_IMAGE=//p' .dev.env)}"
+image=ghcr.io/performant-web/cm-dev
+
 git fetch --quiet --depth=1 origin main
-if git diff --quiet FETCH_HEAD HEAD -- docker/dev; then
-	start=$(date +%s)
-	docker pull --quiet ghcr.io/performant-web/cm-dev:most-common
-	echo "Pulled the published image in $(($(date +%s) - start)) s"
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet FETCH_HEAD HEAD -- docker/dev; then
+	docker build --quiet -f docker/dev/Dockerfile -t "$image:pr-build" .
+	echo "DEV_IMAGE_TAG=pr-build" >>"${GITHUB_ENV:-/dev/null}"
+	echo "Built the image from this pull request ($image:pr-build)"
 else
-	docker build --quiet -f docker/dev/Dockerfile -t ghcr.io/performant-web/cm-dev:most-common .
-	echo "Built the image from this pull request"
+	pin="$(awk -F= -v k="$setup" '$1 == k { print $2; exit }' docker/dev/pins.env)"
+	[ -n "$pin" ] || {
+		echo "No pin for $setup in docker/dev/pins.env" >&2
+		exit 1
+	}
+	start=$(date +%s)
+	docker pull --quiet "$image:$pin"
+	echo "Pulled $setup ($pin) in $(($(date +%s) - start)) s"
 fi
-db="${1:-$(sed -n 's/^DB_IMAGE=//p' .dev.env)}"
 docker pull --quiet "$db"

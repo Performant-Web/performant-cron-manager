@@ -1,0 +1,137 @@
+name: dev-nightly
+
+# The nightly matrix in the dev image (factory#292, step 4): bin/check --full
+# on every setup in docker/dev/setups.json with the default database, plus
+# the database legs on most-common (DB_LEGS). Each image is its pin in
+# docker/dev/pins.env; the weekly image rebuild brings WordPress trunk and new
+# PHP, and the bump PR moves the pins.
+#
+# A failing leg opens an issue named for its combination, with an `env:` line
+# so `bin/dev up --issue N` reproduces it; a later failure comments on the
+# open one, and a pass closes it. Runs only if main changed since the last
+# successful run, and every Monday regardless (Performant-Web/ci ci-plan,
+# factory#119). Query Monitor is off.
+
+on:
+  schedule:
+    - cron: "41 6 * * *" # after the Monday image rebuild (dev-image.yml, 05:23)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-nightly
+  cancel-in-progress: false
+
+env:
+  DB_LEGS: mysql:8.0 mysql:5.7 mariadb:11.4
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      legs: ${{ steps.legs.outputs.legs }}
+    steps:
+      - id: plan
+        if: github.event_name == 'schedule'
+        uses: Performant-Web/ci/.github/actions/ci-plan@ce9dc2e127b01ea1f1b6de6b567c75e913a7fae8 # v1.0.0
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: legs
+        run: |
+          db=$(sed -n 's/^DB_IMAGE=//p' .dev.env)
+          legs=$(jq -c --arg db "$db" --arg extra "$DB_LEGS" '
+            [ .setups[] | { setup: .name, db: $db } ]
+            + [ $extra | split(" ")[] | select(. != "") | { setup: "most-common", db: . } ]
+            | { include: . }' docker/dev/setups.json)
+          echo "legs=$legs" >> "$GITHUB_OUTPUT"
+          echo "$legs" | jq .
+
+  leg:
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
+    name: ${{ matrix.setup }} + ${{ matrix.db }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.legs) }}
+    env:
+      SETUP: ${{ matrix.setup }}
+      DB: ${{ matrix.db }}
+      QUERY_MONITOR: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the images
+        run: .github/scripts/dev-image.sh "$SETUP" "$DB"
+
+      - name: bin/dev up, then bin/check --full
+        run: |
+          set -o pipefail
+          bin/dev up "DEV_IMAGE_TAG=$SETUP" "DB_IMAGE=$DB" 2>&1 | tail -n 3 | tee /tmp/check.txt
+          bin/check --full | tee -a /tmp/check.txt
+
+      - name: Stack output on failure
+        if: failure()
+        run: docker compose logs --no-color | tail -150 || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: check-logs-${{ matrix.setup }}-${{ strategy.job-index }}
+          path: .check-logs/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+      # One issue per combination: opened on the first failure, commented on
+      # after that, closed when the leg passes again.
+      - name: Open or update the issue
+        if: failure() || success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PASSED: ${{ job.status == 'success' }}
+        run: |
+          title="Nightly: $SETUP + $DB fails"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+          if [ "$PASSED" = true ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Passes again: $RUN_URL"
+            fi
+            exit 0
+          fi
+          pin=$(awk -F= -v k="$SETUP" '$1 == k { print $2; exit }' docker/dev/pins.env)
+          summary=$(head -n 20 /tmp/check.txt 2>/dev/null || echo "(no output: see the run)")
+          body=$(cat <<EOF
+          The nightly dev-stack check failed on $SETUP (cm-dev:$pin) with $DB. Reproduce it with \`bin/dev up --issue <this issue>\`, then \`bin/check --full\`:
+
+          env: DEV_IMAGE_TAG=$SETUP DB_IMAGE=$DB
+
+          Run: $RUN_URL (logs in its check-logs artifacts)
+
+          \`\`\`
+          $summary
+          \`\`\`
+          EOF
+          )
+          # YAML's block scalar removes the indent, so EOF and the env: line start their lines.
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

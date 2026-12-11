@@ -19,6 +19,7 @@ on:
       - playwright.config.ts
       - tests/e2e/utils/**
       - .github/workflows/dev-env.yml
+      - .github/scripts/dev-image.sh
   workflow_dispatch:
 
 permissions:
@@ -47,6 +48,18 @@ jobs:
           seconds=$(echo "$(date +%s.%N) - $start" | bc)
           printf '### bin/dev up from cold\n\n%.1f s (image already present; target 60 s)\n' "$seconds" >> "$GITHUB_STEP_SUMMARY"
           printf 'bin/dev up took %.1f s\n' "$seconds"
+
+      - name: The dev tools in the image
+        run: |
+          # Query Monitor and the WP-CLI packages, once the pinned image has them.
+          if bin/dev wp plugin is-installed query-monitor; then
+            bin/dev wp plugin is-active query-monitor
+            echo "Query Monitor: active"
+          fi
+          if bin/dev wp help profile >/dev/null 2>&1; then
+            bin/dev wp profile stage --fields=stage,time,query_count --format=table
+            bin/dev wp doctor check autoload-options-size cron-count --format=table
+          fi
 
       - name: bin/check --fast, one-line change to src/AdminScreens.php
         run: |
@@ -119,6 +132,8 @@ jobs:
   db:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      QUERY_MONITOR: "off"
     strategy:
       fail-fast: false
       matrix:
@@ -129,7 +144,7 @@ jobs:
           persist-credentials: false
 
       - name: Get the images
-        run: .github/scripts/dev-image.sh "${{ matrix.db }}"
+        run: .github/scripts/dev-image.sh most-common "${{ matrix.db }}"
 
       - name: bin/dev up with ${{ matrix.db }}
         run: |

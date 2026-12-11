@@ -1,11 +1,13 @@
 name: dev-image
 
 # The dev image (factory#292, step 1; docker/dev/Dockerfile): built for the
-# three SPEC setups and pushed to ghcr.io/performant-web/cm-dev.
+# three SPEC setups in docker/dev/setups.json and pushed to
+# ghcr.io/performant-web/cm-dev.
 #   Tags per setup: <php>-<wp> (8.3-7.2, 8.0-6.8, 8.5-trunk), the setup's name
 #   (most-common, oldest-supported, newest), and <php>-<wp>-<hash>, where
-#   <hash> covers composer.lock, package-lock.json and the Dockerfile, for
-#   pinning. most-common is also "latest", the default.
+#   <hash> covers composer.lock, package-lock.json, the Dockerfile and the
+#   setup. most-common is also "latest". A rebuild moves every tag, so bin/dev
+#   and CI pin by digest (docker/dev/pins.env); each push prints its pin line.
 # Rebuilt when the lock files or the image change, weekly (fresh WordPress
 # trunk and base images), and by hand. Pull requests build and smoke-test
 # without pushing, and report size and build time.
@@ -36,7 +38,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The setups, from docker/dev/setups.json (versions in one place).
+  setups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.read.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          echo "matrix=$(jq -c '{include: .setups}' docker/dev/setups.json)" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: setups
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -44,27 +61,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: most-common
-            php: "8.3"
-            wp: latest
-            action_scheduler: 4.2.0
-            browsers: chromium webkit
-            default: true
-          - name: oldest-supported
-            php: "8.0"
-            wp: "6.8"
-            action_scheduler: 4.1.0
-            # Debian 11 base: Playwright 1.65 has no browsers for it (see the Dockerfile).
-            browsers: ""
-            default: false
-          - name: newest
-            php: "8.5"
-            wp: trunk
-            action_scheduler: 4.2.0
-            browsers: chromium webkit
-            default: false
+      matrix: ${{ fromJSON(needs.setups.outputs.matrix) }}
     env:
       IMAGE: ghcr.io/performant-web/cm-dev
       NAME: ${{ matrix.name }}
@@ -93,7 +90,10 @@ jobs:
             php -r "echo \"PHP \", PHP_VERSION, \"\n\";"
             echo "WordPress $(cat /opt/perfcron/wp-version)"
             grep -m1 "Version:" /usr/src/wordpress/wp-content/plugins/action-scheduler/action-scheduler.php
+            grep -m1 "Version:" /usr/src/wordpress/wp-content/plugins/query-monitor/query-monitor.php
             wp --allow-root --version
+            wp --allow-root package list --fields=name,version
+            wp --allow-root help profile >/dev/null && wp --allow-root help doctor >/dev/null && echo "wp profile and wp doctor: OK"
             composer --version
             node --version
             test -f "$WP_TESTS_DIR/includes/bootstrap.php" && echo "WordPress test suite: $WP_TESTS_DIR"
@@ -109,7 +109,8 @@ jobs:
         run: |
           wp_version=$(docker run --rm cm-dev:local cat /opt/perfcron/wp-version)
           if [ "$WP" = trunk ]; then wp_label=trunk; else wp_label=$wp_version; fi
-          hash=$(cat composer.lock package-lock.json docker/dev/Dockerfile | sha256sum | cut -c1-12)
+          # The build's inputs: the lock files, the Dockerfile and this setup's entry.
+          hash=$( { cat composer.lock package-lock.json docker/dev/Dockerfile; jq -c --arg n "$NAME" '.setups[] | select(.name == $n)' docker/dev/setups.json; } | sha256sum | cut -c1-12)
           tags="$PHP-$wp_label $NAME $PHP-$wp_label-$hash"
           if [ "$DEFAULT" = true ]; then tags="$tags latest"; fi
           echo "TAGS=$tags" >> "$GITHUB_ENV"
@@ -135,6 +136,9 @@ jobs:
             docker push --quiet "$IMAGE:$tag"
           done
           digest=$(docker image inspect "$IMAGE:$NAME" --format '{{index .RepoDigests 0}}')
+          hashtag=$(tr ' ' '\n' <<<"$TAGS" | grep -E -- '-[0-9a-f]{12}$')
           echo "Pushed $TAGS as $digest"
-          echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          # The pins.env line for this build; the bump PR copies it (factory#292).
+          # shellcheck disable=SC2016 # literal backticks in the format
+          printf 'Pin: `%s=%s@%s`\n' "$NAME" "$hashtag" "${digest#*@}" >> "$GITHUB_STEP_SUMMARY"
           docker logout ghcr.io
