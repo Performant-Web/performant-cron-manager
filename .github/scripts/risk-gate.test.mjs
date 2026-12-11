@@ -144,6 +144,10 @@ test( 'a pins.env change that adds, drops or renames a setup, or is not a pin, s
 	assert.equal( tier( undefined ), 'medium', 'no patch' );
 	assert.equal( tier( PINS, [ 'docker/dev/pins.env', 'docker/dev/Dockerfile' ] ), 'medium', 'another file' );
 	assert.equal( tier( PINS, undefined, [ 'risk:medium', 'needs-human' ] ), 'high' );
+	const by = ( author ) => decide( { labels: [ 'risk:medium' ], files: [ 'docker/dev/pins.env' ], patches: { 'docker/dev/pins.env': PINS }, events: [], author, approvers: APPROVERS } ).tier;
+	assert.equal( by( 'Mike-pw' ), 'medium', 'only the agent app' );
+	assert.equal( by( 'someone-else' ), 'medium', 'only the agent app' );
+	assert.equal( by( 'dependabot[bot]' ), 'medium', 'only the agent app' );
 } );
 
 test( 'a release bump with any other file, a missing patch, or needs-human stays high', () => {

@@ -29,6 +29,8 @@
 // factory#292).
 
 const DEPENDABOT = 'dependabot[bot]';
+// The factory's dev-pins job opens pin bumps as the agent app (factory#298).
+const PIN_BUMPER = 'performant-agent[bot]';
 
 // The labels decide() reads, besides `risk:*`. No other label, added or
 // removed by anyone, can change the decision, so risk-gate-labels.yml runs the
@@ -147,8 +149,9 @@ function judge( { labels, files, patches, events, author, approvers } ) {
 		tier = 'low';
 	}
 
-	// A dev-image pin bump: CI runs the new image, so green is the review.
-	if ( ! needsHuman && files.length === 1 && files[ 0 ] === 'docker/dev/pins.env' && isPinBump( patches[ 'docker/dev/pins.env' ] ) ) {
+	// A dev-image pin bump from the factory's job: CI runs the new image, so green
+	// is the review. Anyone else's pins.env change stays as labelled.
+	if ( author === PIN_BUMPER && ! needsHuman && files.length === 1 && files[ 0 ] === 'docker/dev/pins.env' && isPinBump( patches[ 'docker/dev/pins.env' ] ) ) {
 		tier = 'low';
 	}
 
