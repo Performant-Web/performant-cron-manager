@@ -11,6 +11,8 @@
 // `needs-human` forces high, and only an approver can take it off.
 // A WordPress release bump (only readme.txt's "Tested up to" line, upwards)
 // is low: it merges itself once the full matrix is green (WPORG.md, #124).
+// So is a dev-image pin bump (only docker/dev/pins.env's pin lines,
+// factory#292).
 
 const DEPENDABOT = 'dependabot[bot]';
 
@@ -36,6 +38,22 @@ function removedByOther( events, name, approvers ) {
 	const changes = events.filter( ( e ) => ( e.event === 'labeled' || e.event === 'unlabeled' ) && e.label?.name === name );
 	const last = changes[ changes.length - 1 ];
 	return last?.event === 'unlabeled' && ! approvers.includes( last.actor?.login );
+}
+
+// True when a docker/dev/pins.env patch only moves existing pins: every
+// changed line is `<setup>=<tag>@sha256:<digest>`, and the same setups are
+// removed and added. The factory's pin-bump job opens these (factory#292).
+const PIN = /^[+-]([a-z][a-z0-9-]*)=[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/;
+export function isPinBump( patch ) {
+	if ( typeof patch !== 'string' ) {
+		return false;
+	}
+	const changed = patch.split( '\n' ).filter( ( l ) => /^[+-]/.test( l ) && ! /^(\+\+\+|---)/.test( l ) );
+	if ( ! changed.length || ! changed.every( ( l ) => PIN.test( l ) ) ) {
+		return false;
+	}
+	const names = ( sign ) => changed.filter( ( l ) => l[ 0 ] === sign ).map( ( l ) => PIN.exec( l )[ 1 ] ).sort().join( ',' );
+	return names( '-' ) === names( '+' );
 }
 
 // True when a readme.txt patch changes only its "Tested up to" line, to a
@@ -82,6 +100,11 @@ export function decide( { labels, files, patches = {}, events, author, approvers
 	}
 
 	if ( ! needsHuman && files.length === 1 && files[ 0 ] === 'readme.txt' && isTestedUpToBump( patches[ 'readme.txt' ] ) ) {
+		tier = 'low';
+	}
+
+	// A dev-image pin bump: CI runs the new image, so green is the review.
+	if ( ! needsHuman && files.length === 1 && files[ 0 ] === 'docker/dev/pins.env' && isPinBump( patches[ 'docker/dev/pins.env' ] ) ) {
 		tier = 'low';
 	}
 
