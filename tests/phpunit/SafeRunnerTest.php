@@ -1,0 +1,179 @@
+<?php
+/**
+ * F3 safe Run now (SPEC §8 F3, §12 P1).
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Tests;
+
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\OwnerResolver;
+use Performant\CronManager\SafeRunner;
+use WP_UnitTestCase;
+
+/**
+ * Covers SafeRunner: schedule untouched, loopback path, inline fallback, failures.
+ */
+class SafeRunnerTest extends WP_UnitTestCase {
+
+	private const HOOK = 'perfcron_test_hook';
+
+	/**
+	 * Arguments the test callback received, one entry per run.
+	 *
+	 * @var array<int, array<int, mixed>>
+	 */
+	private array $calls = array();
+
+	/**
+	 * Run log under test.
+	 *
+	 * @var RunLog
+	 */
+	private RunLog $log;
+
+	/**
+	 * Runner under test.
+	 *
+	 * @var SafeRunner
+	 */
+	private SafeRunner $runner;
+
+	public function set_up() {
+		global $wpdb;
+		parent::set_up();
+		$this->calls = array();
+		$this->log   = new RunLog( $wpdb );
+		$this->log->drop_table();
+		$this->log->create_table();
+		$this->runner = new SafeRunner( $this->log, new OwnerResolver() );
+		add_action(
+			self::HOOK,
+			function ( ...$args ) {
+				$this->calls[] = $args;
+			},
+			10,
+			3
+		);
+	}
+
+	public function tear_down() {
+		remove_all_actions( self::HOOK );
+		remove_all_filters( 'pre_http_request' );
+		$this->log->drop_table();
+		parent::tear_down();
+	}
+
+	/**
+	 * Make the loopback "work": the HTTP request is served by the runner's own handler, as the real endpoint would.
+	 */
+	private function serve_loopback(): void {
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) {
+				if ( false === strpos( $url, 'admin-ajax.php' ) ) {
+					return $pre;
+				}
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode( $this->runner->serve( (string) $args['body']['token'] ) ),
+					'headers'  => array(),
+				);
+			},
+			10,
+			3
+		);
+	}
+
+	/**
+	 * Make the loopback fail, as it does behind a firewall or HTTP auth.
+	 */
+	private function block_loopback(): void {
+		add_filter( 'pre_http_request', fn() => new \WP_Error( 'http_request_failed', 'cURL error 28: timed out' ) );
+	}
+
+	public function test_run_now_keeps_schedule(): void {
+		$next = time() + 3600;
+		wp_schedule_event( $next, 'hourly', self::HOOK, array( 'a', 2 ) );
+		$before = _get_cron_array();
+		$this->serve_loopback();
+
+		$result = $this->runner->run( self::HOOK, array( 'a', 2 ) );
+
+		$this->assertSame( 'ok', $result['status'] );
+		$this->assertSame( array( array( 'a', 2 ) ), $this->calls );
+		$this->assertSame( $next, wp_next_scheduled( self::HOOK, array( 'a', 2 ) ) );
+		$this->assertSame( $before, _get_cron_array(), 'The cron array must be untouched, with no duplicate event.' );
+	}
+
+	public function test_loopback_path_is_logged(): void {
+		$this->serve_loopback();
+		$result = $this->runner->run( self::HOOK, array() );
+		$this->assertSame( 'run_now_loopback', $result['context'] );
+		$rows = $this->log->recent( 5 );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( self::HOOK, $rows[0]['hook'] );
+		$this->assertSame( 'run_now_loopback', $rows[0]['context'] );
+		$this->assertSame( 'ok', $rows[0]['status'] );
+	}
+
+	public function test_blocked_loopback_runs_inline(): void {
+		$next = time() + 600;
+		wp_schedule_single_event( $next, self::HOOK, array( 'x' ) );
+		$before = _get_cron_array();
+		$this->block_loopback();
+
+		$result = $this->runner->run( self::HOOK, array( 'x' ) );
+
+		$this->assertSame( 'ok', $result['status'] );
+		$this->assertSame( 'run_now_inline', $result['context'] );
+		$this->assertSame( array( array( 'x' ) ), $this->calls );
+		$this->assertSame( $before, _get_cron_array() );
+		$this->assertSame( 'run_now_inline', $this->log->recent( 1 )[0]['context'] );
+	}
+
+	public function test_exception_is_reported_not_thrown(): void {
+		add_action(
+			self::HOOK,
+			static function () {
+				throw new \RuntimeException( 'boom' );
+			}
+		);
+		$this->block_loopback();
+
+		$result = $this->runner->run( self::HOOK, array() );
+
+		$this->assertSame( 'failed', $result['status'] );
+		$this->assertStringContainsString( 'boom', $result['error'] );
+		$this->assertMatchesRegularExpression( '/SafeRunnerTest\.php:\d+/', $result['error'] );
+		$row = $this->log->recent( 1 )[0];
+		$this->assertSame( 'failed', $row['status'] );
+		$this->assertStringContainsString( 'boom', $row['error'] );
+	}
+
+	public function test_token_is_one_time_and_signed(): void {
+		$this->serve_loopback();
+		$token = $this->runner->issue_token( self::HOOK, array() );
+		$this->assertSame( 'ok', $this->runner->serve( $token )['status'] );
+		$this->assertSame( 'invalid', $this->runner->serve( $token )['status'], 'A token works once.' );
+		$this->assertSame( 'invalid', $this->runner->serve( 'abc.def' )['status'] );
+		$this->assertCount( 1, $this->calls );
+	}
+
+	public function test_consumed_token_with_no_response_does_not_run_twice(): void {
+		// The loopback started the hook (token consumed) but the response never came back.
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args ) {
+				$this->runner->serve( (string) $args['body']['token'] );
+				return new \WP_Error( 'http_request_failed', 'cURL error 28: timed out' );
+			},
+			10,
+			2
+		);
+		$result = $this->runner->run( self::HOOK, array() );
+		$this->assertSame( 'unknown', $result['status'] );
+		$this->assertCount( 1, $this->calls, 'The hook must not run a second time inline.' );
+	}
+}
