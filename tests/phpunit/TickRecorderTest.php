@@ -1,0 +1,299 @@
+<?php
+/**
+ * F6 tick recorder (SPEC §8 F6, §9 #5, §12 P7).
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Tests;
+
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\OwnerResolver;
+use Performant\CronManager\TickRecorder;
+use WP_UnitTestCase;
+
+/**
+ * Covers TickRecorder.
+ */
+class TickRecorderTest extends WP_UnitTestCase {
+
+	/**
+	 * The run log the recorder writes to.
+	 *
+	 * @var RunLog
+	 */
+	private RunLog $log;
+
+	/**
+	 * Recorder under test.
+	 *
+	 * @var TickRecorder
+	 */
+	private TickRecorder $recorder;
+
+	/**
+	 * A fresh table and recorder for each test. Table DDL commits implicitly, so tear_down drops it.
+	 */
+	public function set_up() {
+		parent::set_up();
+		global $wpdb;
+		$this->log = new RunLog( $wpdb );
+		// A real table, not the test suite's temporary one: SHOW TABLES (RunLog::table_exists())
+		// lists temporary tables only on MariaDB 11.2+, so MySQL and older MariaDB missed it.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->log->drop_table();
+		$this->log->create_table();
+		$this->recorder = new TickRecorder( $this->log, new OwnerResolver() );
+	}
+
+	/**
+	 * Remove the table, the option and the cron filter.
+	 */
+	public function tear_down() {
+		remove_filter( 'wp_doing_cron', '__return_true' );
+		remove_all_actions( 'wp_loaded' );
+		parent::tear_down();
+		// After the rollback: DROP TABLE commits, which would keep the test's writes.
+		$this->log->drop_table();
+	}
+
+	/**
+	 * Outside cron, nothing is written or registered (SPEC §6.4, P11).
+	 */
+	public function test_does_nothing_outside_cron(): void {
+		delete_option( TickRecorder::LAST_TICK_OPTION );
+		$this->recorder->hook();
+
+		$this->assertFalse( get_option( TickRecorder::LAST_TICK_OPTION ) );
+		$this->assertFalse( has_action( 'wp_loaded', array( $this->recorder, 'watch_due_hooks' ) ) );
+	}
+
+	/**
+	 * In a cron request the tick time is stored, autoloaded, and the due hooks get watched.
+	 */
+	public function test_records_the_tick_in_a_cron_request(): void {
+		global $wpdb;
+		delete_option( TickRecorder::LAST_TICK_OPTION );
+		add_filter( 'wp_doing_cron', '__return_true' );
+
+		$this->recorder->hook();
+
+		$this->assertEqualsWithDelta( time(), (int) get_option( TickRecorder::LAST_TICK_OPTION ), 2 );
+		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", TickRecorder::LAST_TICK_OPTION ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$this->assertContains( $autoload, array( 'yes', 'on', 'auto-on' ) );
+		$this->assertSame( PHP_INT_MAX, has_action( 'wp_loaded', array( $this->recorder, 'watch_due_hooks' ) ) );
+	}
+
+	/**
+	 * A due hook is bookended; a hook that isn't due yet is left alone.
+	 */
+	public function test_watches_only_due_hooks(): void {
+		wp_schedule_single_event( time() - 60, 'perfcron_test_due' );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'perfcron_test_later' );
+
+		$this->recorder->watch_due_hooks();
+
+		$this->assertSame( PHP_INT_MIN, has_action( 'perfcron_test_due', array( $this->recorder, 'start' ) ) );
+		$this->assertSame( PHP_INT_MAX, has_action( 'perfcron_test_due', array( $this->recorder, 'finish' ) ) );
+		$this->assertFalse( has_action( 'perfcron_test_later', array( $this->recorder, 'start' ) ) );
+	}
+
+	/**
+	 * A run is logged at shutdown with its hook, owner, duration, memory and context.
+	 */
+	public function test_logs_a_finished_hook(): void {
+		add_action( 'perfcron_test_hook', static fn() => usleep( 20000 ) );
+		$this->recorder->watch( array( 'perfcron_test_hook' ) );
+
+		do_action( 'perfcron_test_hook' );
+		$this->assertSame( array(), $this->log->recent(), 'Rows wait for shutdown (one batch per request).' );
+		$this->recorder->write( null );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'perfcron_test_hook', $rows[0]['hook'] );
+		$this->assertSame( 'ok', $rows[0]['status'] );
+		$this->assertSame( 'cron', $rows[0]['context'] );
+		$this->assertNull( $rows[0]['error'] );
+		$this->assertNotSame( '', $rows[0]['owner'] );
+		$this->assertSame( 16, strlen( $rows[0]['run_id'] ) );
+		$this->assertGreaterThanOrEqual( 20, (int) $rows[0]['duration_ms'] );
+		$this->assertGreaterThan( 0, (int) $rows[0]['peak_mem_kb'] );
+	}
+
+	/**
+	 * A hook handled only by core is logged as core, not as this plugin (whose bookends sit on the hook too).
+	 */
+	public function test_a_core_only_hook_is_logged_as_core(): void {
+		add_action( 'perfcron_test_core', '__return_null', 10, 0 );
+
+		$this->assertSame( 'core', $this->owner_logged_for( 'perfcron_test_core' ) );
+	}
+
+	/**
+	 * A hook nothing handles is logged as orphaned, although the recorder's own callbacks are on it.
+	 */
+	public function test_a_hook_nothing_handles_is_logged_orphaned(): void {
+		$this->assertSame( 'orphaned', $this->owner_logged_for( 'perfcron_test_orphan' ) );
+	}
+
+	/**
+	 * A hook handled by another plugin keeps that plugin's slug (Action Scheduler, as the test bootstrap loads it).
+	 */
+	public function test_a_hook_of_another_plugin_keeps_its_slug(): void {
+		$this->assertTrue( class_exists( \ActionScheduler::class ), 'Action Scheduler is loaded by the test bootstrap.' );
+		add_action( 'perfcron_test_other_plugin', array( \ActionScheduler::class, 'store' ), 10, 0 );
+		$file     = (string) ( new \ReflectionMethod( \ActionScheduler::class, 'store' ) )->getFileName();
+		$expected = ( new OwnerResolver() )->owner_for_file( $file );
+
+		$this->assertSame( 'plugin', $expected['type'] );
+		$this->assertNotSame( 'performant-cron-manager', $expected['slug'] );
+		$this->assertSame( $expected['slug'], $this->owner_logged_for( 'perfcron_test_other_plugin' ) );
+	}
+
+	/**
+	 * Run a hook through the real watch(), do_action() and write() path and return the logged owner.
+	 *
+	 * @param string $hook Hook name.
+	 */
+	private function owner_logged_for( string $hook ): string {
+		$this->recorder->watch( array( $hook ) );
+		do_action( $hook ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- every caller passes a perfcron_test_ hook.
+		$this->recorder->write( null );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( $hook, $rows[0]['hook'] );
+		return (string) $rows[0]['owner'];
+	}
+
+	/**
+	 * Nested due hooks are each logged once, with the same run id.
+	 */
+	public function test_logs_nested_hooks_once_each(): void {
+		add_action( 'perfcron_test_outer', static fn() => do_action( 'perfcron_test_inner' ) );
+		$this->recorder->watch( array( 'perfcron_test_outer', 'perfcron_test_inner' ) );
+
+		do_action( 'perfcron_test_outer' );
+		$this->recorder->write( null );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 2, $rows );
+		$this->assertEqualsCanonicalizing( array( 'perfcron_test_outer', 'perfcron_test_inner' ), wp_list_pluck( $rows, 'hook' ) );
+		$this->assertSame( $rows[0]['run_id'], $rows[1]['run_id'] );
+	}
+
+	/**
+	 * A fatal error during a hook is logged against that hook with file:line, and perfcron_event_failed fires.
+	 */
+	public function test_fatal_is_attributed_to_the_running_hook(): void {
+		$failed = array();
+		add_action(
+			'perfcron_event_failed',
+			static function ( $row ) use ( &$failed ) {
+				$failed[] = $row;
+			}
+		);
+		$recorder = $this->recorder;
+		add_action(
+			'perfcron_test_fatal',
+			static function () use ( $recorder ) {
+				// What the shutdown handler sees after a fatal inside this callback.
+				$recorder->write(
+					array(
+						'type'    => E_ERROR,
+						'message' => 'Allowed memory size exhausted',
+						'file'    => '/var/www/wp-content/plugins/demo/demo.php',
+						'line'    => 42,
+					)
+				);
+			}
+		);
+		$this->recorder->watch( array( 'perfcron_test_fatal' ) );
+
+		do_action( 'perfcron_test_fatal' );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows, 'The finish bookend after a fatal must not log a second row.' );
+		$this->assertSame( 'failed', $rows[0]['status'] );
+		$this->assertSame( 'Allowed memory size exhausted (demo.php:42)', $rows[0]['error'] );
+		$this->assertCount( 1, $failed );
+		$this->assertSame( 'perfcron_test_fatal', $failed[0]['hook'] );
+	}
+
+	/**
+	 * A hook that exits without a fatal is still logged, as failed, with a plain reason.
+	 */
+	public function test_unfinished_hook_without_a_fatal_is_logged(): void {
+		$recorder = $this->recorder;
+		$warning  = array(
+			'type'    => E_WARNING,
+			'message' => 'x',
+			'file'    => 'x.php',
+			'line'    => 1,
+		);
+		add_action( 'perfcron_test_exit', static fn() => $recorder->write( $warning ) );
+		$this->recorder->watch( array( 'perfcron_test_exit' ) );
+
+		do_action( 'perfcron_test_exit' );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'failed', $rows[0]['status'] );
+		$this->assertStringContainsString( 'ended before this hook finished', (string) $rows[0]['error'] );
+	}
+
+	/**
+	 * Retention runs in the same cron request (SPEC §6.5, F6).
+	 */
+	public function test_prunes_old_rows_after_writing(): void {
+		$this->log->record(
+			array(
+				'hook'       => 'perfcron_test_old',
+				'started_at' => gmdate( 'Y-m-d H:i:s', time() - 8 * DAY_IN_SECONDS ),
+				'status'     => 'ok',
+				'context'    => 'cron',
+			)
+		);
+		$this->recorder->watch( array( 'perfcron_test_hook' ) );
+
+		do_action( 'perfcron_test_hook' );
+		$this->recorder->write( null );
+
+		$this->assertSame( array( 'perfcron_test_hook' ), wp_list_pluck( $this->log->recent(), 'hook' ) );
+	}
+
+	/**
+	 * With the table missing, hooks still run and nothing throws (F6, SPEC §6.7).
+	 */
+	public function test_missing_table_does_not_affect_cron(): void {
+		$this->log->drop_table();
+		$ran = false;
+		add_action(
+			'perfcron_test_hook',
+			static function () use ( &$ran ) {
+				$ran = true;
+			}
+		);
+		$this->recorder->watch( array( 'perfcron_test_hook' ) );
+
+		do_action( 'perfcron_test_hook' );
+		$this->recorder->write( null );
+
+		$this->assertTrue( $ran );
+		$this->assertFalse( $this->log->table_exists() );
+	}
+
+	/**
+	 * A missing or old table is created again in the next cron request (P7).
+	 */
+	public function test_cron_request_repairs_a_missing_table(): void {
+		$this->log->drop_table();
+
+		$this->recorder->maybe_upgrade_table();
+
+		$this->assertTrue( $this->log->table_exists() );
+		$this->assertSame( PERFCRON_DB_VERSION, get_option( 'perfcron_db_version' ) );
+	}
+}

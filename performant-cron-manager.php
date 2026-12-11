@@ -36,5 +36,6 @@ if ( ! Performant\CronManager\Requirements::are_met( PHP_VERSION, get_bloginfo( 
 require_once __DIR__ . '/src/Autoloader.php';
 Performant\CronManager\Autoloader::register( __DIR__ . '/src' );
 
+register_activation_hook( __FILE__, array( Performant\CronManager\Plugin::class, 'activate' ) );
 register_deactivation_hook( __FILE__, array( Performant\CronManager\Plugin::class, 'deactivate' ) );
 add_action( 'plugins_loaded', array( Performant\CronManager\Plugin::class, 'boot' ) );
