@@ -140,6 +140,9 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Checks: `DISABLE_WP_CRON`, `ALTERNATE_WP_CRON`, `WP_CRON_LOCK_TIMEOUT`; the last tick time; a spawn test (loopback POST to `wp-cron.php` with status, time and error); HTTP authentication detected; a blocked loopback (firewall, Cloudflare, security plugin); the `doing_cron` transient stuck; event count anomalies (thousands of single events from one hook).
 - Each failed check shows a plain cause and the fix. For example, "Your host blocks the site from calling itself. Ask the host to allow loopback requests, or set up a server cron: `*/5 * * * * wget -q -O - https://example.com/wp-cron.php?doing_wp_cron`".
 - Given HTTP basic auth on the site, the diagnosis names it.
+- `WP_CRON_LOCK_TIMEOUT`: its value is shown, never judged. Given events whose recurrence interval is shorter than it, warn that they may not run on time and name them (as WP Crontrol does).
+- `doing_cron`: fail when the lock is more than 10 minutes in the future (core's own reset in `spawn_cron()`); warn when it is older than `WP_CRON_LOCK_TIMEOUT` and the last tick is stale. The fix: delete the `doing_cron` transient.
+- Event count anomaly: warn (never fail) when one hook has 1,000 or more single (non-recurring) events, naming the hook and its owner.
 
 **F5 Action Scheduler.** Shown only if Action Scheduler is present (WooCommerce or any plugin bundling it).
 - Counts by status; a past-due list (pending with a scheduled date more than 10 minutes in the past); a failed list with the last log message per action; group and hook filters.

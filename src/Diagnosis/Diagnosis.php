@@ -7,6 +7,8 @@
 
 namespace Performant\CronManager\Diagnosis;
 
+use Performant\CronManager\CronReader;
+use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\Plugin;
 use Throwable;
 
@@ -39,18 +41,23 @@ final class Diagnosis {
 	}
 
 	/**
-	 * The checks for this site, built from its constants, last tick and settings at call time.
+	 * The checks for this site, built from its constants, cron array, lock, last tick and settings at call time.
 	 */
 	public static function for_site(): self {
-		$now         = time();
-		$last_tick   = (int) get_option( 'perfcron_last_tick', 0 );
-		$stale_after = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
+		$now          = time();
+		$last_tick    = (int) get_option( 'perfcron_last_tick', 0 );
+		$stale_after  = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
+		$lock_timeout = defined( 'WP_CRON_LOCK_TIMEOUT' ) ? (int) WP_CRON_LOCK_TIMEOUT : MINUTE_IN_SECONDS;
+		$events       = ( new CronReader() )->events();
 
 		return new self(
 			new DisableWpCronCheck( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON, $last_tick, $now, $stale_after ),
 			new AlternateWpCronCheck( defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON ),
+			new LockTimeoutCheck( $lock_timeout, $events ),
 			new LastTickCheck( $last_tick, $now, $stale_after ),
-			new SpawnCheck()
+			new DoingCronCheck( (float) get_transient( 'doing_cron' ), $last_tick, $now, $lock_timeout, $stale_after ),
+			new SpawnCheck(),
+			new EventCountCheck( $events, new OwnerResolver() )
 		);
 	}
 
