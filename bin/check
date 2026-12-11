@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+# bin/check: the plugin's checks on the running dev stack (factory#292, step 3).
+# Starts the stack (bin/dev up) if it isn't running.
+#
+#   bin/check [--fast]   files changed against origin/main (committed or not):
+#                        PHPCS and PHPStan on them, PHPUnit for the changed
+#                        classes (the whole suite when the mapping is unclear),
+#                        one Playwright spec if admin UI files changed
+#   bin/check --full     everything: PHPUnit single site and multisite, every
+#                        Playwright spec
+#   bin/check --base REF compare against REF instead of origin/main
+#
+# Both end with the debug.log check: no notice, warning or deprecation from our
+# files, and no fatal error, written during the run. Prints one line per check
+# (at most 20 in all), keeps the full output in .check-logs/, and exits
+# non-zero if anything failed.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+LOGS="$ROOT/.check-logs"
+PLUGIN=/var/www/html/wp-content/plugins/performant-cron-manager
+DEBUG_LOG=/var/www/html/wp-content/debug.log
+# The spec bin/check --fast runs when admin UI files change.
+UI_SPEC=tests/e2e/events.spec.ts
+
+MODE=fast
+BASE=origin/main
+FAILED=0
+SUMMARY=()
+
+die() {
+	echo "bin/check: $*" >&2
+	exit 2
+}
+
+usage() {
+	sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--fast) MODE=fast ;;
+	--full) MODE=full ;;
+	--base)
+		[ $# -ge 2 ] || die "--base needs a git ref"
+		BASE=$2
+		shift
+		;;
+	--base=*) BASE=${1#*=} ;;
+	-h | --help | help)
+		usage
+		exit 0
+		;;
+	*) die "unexpected '$1' (bin/check --help)" ;;
+	esac
+	shift
+done
+
+dev() {
+	"$ROOT/bin/dev" "$@"
+}
+
+# in_stack COMMAND: bash -c in the plugin folder, inside the stack, as root.
+in_stack() {
+	dev shell "$1" </dev/null
+}
+
+# Container paths to repo paths, so file:line is clickable.
+relpaths() {
+	sed -e "s#$PLUGIN/##g"
+}
+
+# report STATUS NAME DETAIL SECONDS
+report() {
+	SUMMARY+=("$(printf '%-4s  %-18s %s (%s s)' "$1" "$2" "$3" "$4")")
+	[ "$1" = FAIL ] && FAILED=1
+	return 0
+}
+
+skip() { # skip NAME REASON
+	SUMMARY+=("$(printf '%-4s  %-18s %s' SKIP "$1" "$2")")
+}
+
+# step NAME LOG COMMAND: run COMMAND in the stack, its output in .check-logs/LOG.
+# Sets STATUS (the exit code) and SECS.
+step() {
+	local start=$SECONDS
+	set +e
+	in_stack "$3" 2>&1 | relpaths >"$LOGS/$2"
+	STATUS=${PIPESTATUS[0]}
+	set -e
+	SECS=$((SECONDS - start))
+}
+
+# --- What changed --------------------------------------------------------------
+
+changed_files() {
+	local base
+	base="$(git merge-base "$BASE" HEAD 2>/dev/null)" || die "can't compare with $BASE (git fetch origin, or --base REF)"
+	{
+		git diff --name-only --diff-filter=d "$base"
+		git ls-files --others --exclude-standard
+	} | sort -u | while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done
+}
+
+# The test classes for the changed PHP files, one per line; "ALL" when a file
+# has no clear test (the plugin file, the bootstrap, fixtures, a class without
+# a test of its own name or its folder's name).
+tests_for() {
+	local f name dir t
+	for f in "$@"; do
+		case "$f" in
+		tests/phpunit/*Test.php)
+			basename "$f" .php
+			;;
+		src/*.php)
+			name="$(basename "$f" .php)"
+			dir="$(basename "$(dirname "$f")")"
+			t=""
+			for cand in "$name" "$dir"; do
+				if [ -n "$(find tests/phpunit -name "${cand}Test.php" -print -quit)" ]; then
+					t="${cand}Test"
+					break
+				fi
+			done
+			echo "${t:-ALL}"
+			;;
+		*) echo ALL ;;
+		esac
+	done | sort -u
+}
+
+# --- Checks --------------------------------------------------------------------
+
+check_phpcs() { # check_phpcs [FILE...]: none means phpcs.xml.dist's files
+	local files="$*" what="all files" n first
+	[ $# -gt 0 ] && what="$# file(s)"
+	step phpcs phpcs.log "vendor/bin/phpcs -q --no-colors --report=emacs $files"
+	n=$(grep -cE '^[^ ]+:[0-9]+:[0-9]+: ' "$LOGS/phpcs.log" || true)
+	if [ "$STATUS" = 0 ]; then
+		report PASS PHPCS "$what" "$SECS"
+	else
+		first="$(grep -m1 -E '^[^ ]+:[0-9]+:[0-9]+: ' "$LOGS/phpcs.log" || tail -n1 "$LOGS/phpcs.log")"
+		report FAIL PHPCS "$what, $n problem(s); first: ${first:0:110}" "$SECS"
+	fi
+}
+
+check_phpstan() { # check_phpstan [FILE...]
+	local files="$*" what="phpstan.neon.dist's paths" n first
+	[ $# -gt 0 ] && what="$# file(s)"
+	step phpstan phpstan.log "vendor/bin/phpstan analyse --memory-limit=1G --no-progress --error-format=raw $files"
+	n=$(grep -cE '^[^ ]+:[0-9]+:' "$LOGS/phpstan.log" || true)
+	if [ "$STATUS" = 0 ]; then
+		report PASS PHPStan "$what" "$SECS"
+	else
+		first="$(grep -m1 -E '^[^ ]+:[0-9]+:' "$LOGS/phpstan.log" || tail -n1 "$LOGS/phpstan.log")"
+		report FAIL PHPStan "$what, $n error(s); first: ${first:0:110}" "$SECS"
+	fi
+}
+
+# check_phpunit NAME LOG ENV [FILTER]
+check_phpunit() {
+	local name=$1 log=$2 env=$3 filter=${4:-} cmd counts first where
+	cmd="$env vendor/bin/phpunit --colors=never"
+	[ -n "$filter" ] && cmd="$cmd --filter '$filter'"
+	step phpunit "$log" "$cmd"
+	counts="$(grep -E '^(OK \(|Tests: |No tests executed)' "$LOGS/$log" | tail -n1)"
+	# The WordPress test suite says so when WP_MULTISITE took.
+	if [[ "$env" == *WP_MULTISITE=1* ]] && ! grep -q 'Running as multisite' "$LOGS/$log"; then
+		report FAIL "$name" "didn't run as multisite" "$SECS"
+		return 0
+	fi
+	if [ "$STATUS" = 0 ]; then
+		report PASS "$name" "${counts:-done}" "$SECS"
+	else
+		first="$(grep -m1 -E '^1\) ' "$LOGS/$log" | cut -c4- || true)"
+		where="$(grep -m1 -E '^tests/[^ ]+:[0-9]+$' "$LOGS/$log" || true)"
+		report FAIL "$name" "${counts:-$(tail -n1 "$LOGS/$log")}; first: ${first:-?} ${where}" "$SECS"
+	fi
+}
+
+# check_e2e [SPEC...]: Playwright in the stack, as the web server user (Chrome's
+# sandbox won't run as root), with Playwright's Chromium and its sandbox on
+# (compose.yaml's seccomp profile lets it make its namespaces).
+check_e2e() {
+	local specs="$*" what="all specs" counts first
+	[ $# -gt 0 ] && what="$*"
+	# shellcheck disable=SC2016 # expands inside the stack
+	if ! in_stack 'test -d "$PLAYWRIGHT_BROWSERS_PATH"' >/dev/null 2>&1; then
+		skip Playwright "this image has no browsers (oldest-supported)"
+		return 0
+	fi
+	step playwright playwright.log "rm -rf /tmp/perfcron-e2e && mkdir -p /tmp/perfcron-e2e && chown www-data /tmp/perfcron-e2e &&
+		runuser -u www-data -- env HOME=/tmp/perfcron-e2e WP_ARTIFACTS_PATH=/tmp/perfcron-e2e \
+			WP_BASE_URL=\"\$(runuser -u www-data -- wp option get home)\" PERFCRON_WP_ROOT=/var/www/html PERFCRON_BROWSER_CHANNEL=chromium \
+			node_modules/.bin/playwright test --reporter=list $specs"
+	counts="$(grep -E '^ *[0-9]+ (passed|failed|flaky|skipped)' "$LOGS/playwright.log" | sed 's/^ *//; s/ (.*//' | paste -sd, - | sed 's/,/, /g')"
+	if [ "$STATUS" = 0 ]; then
+		report PASS Playwright "$what: ${counts:-done}" "$SECS"
+	else
+		first="$(grep -m1 -E '^ *1\) ' "$LOGS/playwright.log" | sed 's/^ *1) //' || true)"
+		report FAIL Playwright "$what: ${counts:-no result}; first: ${first:-$(tail -n1 "$LOGS/playwright.log")}" "$SECS"
+		# Traces, screenshots and videos for the failures.
+		dev shell "tar -C /tmp/perfcron-e2e -cf - test-results 2>/dev/null" </dev/null | tar -C "$LOGS" -xf - 2>/dev/null || true
+	fi
+}
+
+debug_log_size() {
+	in_stack "stat -c %s $DEBUG_LOG 2>/dev/null || echo 0" | tr -dc 0-9
+}
+
+# The debug.log lines written since OFFSET (all of it if a test emptied it),
+# through the rule CI uses (.github/scripts/debug-log.mjs).
+check_debug_log() {
+	local offset=$1 n first
+	step debug-log debug-log.log "f=$DEBUG_LOG; touch \$f; size=\$(stat -c %s \$f); from=$offset; [ \$size -ge \$from ] || from=0;
+		tail -c +\$((from + 1)) \$f > /tmp/perfcron-debug-new.log;
+		node --input-type=module -e \"
+			import { readFileSync } from 'node:fs';
+			import { problems } from './.github/scripts/debug-log.mjs';
+			const found = problems( readFileSync( '/tmp/perfcron-debug-new.log', 'utf8' ) );
+			found.forEach( ( l ) => console.log( l ) );
+			console.log( found.length + ' problem(s)' );
+			process.exit( found.length ? 1 : 0 );\""
+	n="$(tail -n1 "$LOGS/debug-log.log")"
+	if [ "$STATUS" = 0 ]; then
+		report PASS debug.log "clean" "$SECS"
+	else
+		first="$(head -n1 "$LOGS/debug-log.log")"
+		report FAIL debug.log "$n; first: ${first:0:120}" "$SECS"
+	fi
+}
+
+# --- Run -------------------------------------------------------------------------
+
+main() {
+	local start=$SECONDS offset
+	command -v docker >/dev/null || die "Docker isn't installed"
+	if ! dev shell true </dev/null >/dev/null 2>&1; then
+		echo "The stack isn't running: bin/dev up first."
+		dev up
+	fi
+	rm -rf "$LOGS"
+	mkdir -p "$LOGS"
+	offset="$(debug_log_size)"
+
+	if [ "$MODE" = full ]; then
+		check_phpcs
+		check_phpstan
+		check_phpunit "PHPUnit" phpunit.log ""
+		check_phpunit "PHPUnit multisite" phpunit-multisite.log "WP_MULTISITE=1"
+		check_e2e
+	else
+		local -a changed php lintable analysable classes specs
+		mapfile -t changed < <(changed_files)
+		printf '%s\n' "${changed[@]}" >"$LOGS/changed-files.txt"
+		mapfile -t php < <(printf '%s\n' "${changed[@]}" | grep -E '\.php$' || true)
+		# PHPCS's and PHPStan's own file lists (phpcs.xml.dist, phpstan.neon.dist).
+		mapfile -t lintable < <(printf '%s\n' "${php[@]}" | grep -E '^(performant-cron-manager\.php|uninstall\.php|src/|tests/phpunit/|tests/fixtures/)' || true)
+		mapfile -t analysable < <(printf '%s\n' "${php[@]}" | grep -E '^(performant-cron-manager\.php|uninstall\.php|src/)' || true)
+
+		if [ ${#lintable[@]} -gt 0 ]; then check_phpcs "${lintable[@]}"; else skip PHPCS "no changed PHP files"; fi
+		if [ ${#analysable[@]} -gt 0 ]; then check_phpstan "${analysable[@]}"; else skip PHPStan "no changed files in its paths"; fi
+
+		if [ ${#php[@]} -eq 0 ]; then
+			skip PHPUnit "no changed PHP files"
+		else
+			mapfile -t classes < <(tests_for "${php[@]}")
+			if grep -qx ALL <<<"$(printf '%s\n' "${classes[@]}")"; then
+				check_phpunit "PHPUnit (all)" phpunit.log ""
+			else
+				check_phpunit "PHPUnit (${#classes[@]} class)" phpunit.log "" "(^|\\\\)($(
+					IFS='|'
+					echo "${classes[*]}"
+				))::"
+			fi
+		fi
+
+		mapfile -t specs < <(printf '%s\n' "${changed[@]}" | grep -E '^tests/e2e/.*\.spec\.ts$' || true)
+		if [ ${#specs[@]} -gt 0 ]; then
+			check_e2e "${specs[0]}"
+		elif grep -qE '^(assets/|src/AdminScreens\.php$|tests/e2e/)' <<<"$(printf '%s\n' "${changed[@]}")"; then
+			check_e2e "$UI_SPEC"
+		else
+			skip Playwright "no admin UI files changed"
+		fi
+	fi
+
+	check_debug_log "$offset"
+
+	echo "bin/check --$MODE: $([ "$FAILED" = 0 ] && echo PASS || echo FAIL) in $((SECONDS - start)) s (logs: .check-logs/)"
+	printf '%s\n' "${SUMMARY[@]}"
+	exit "$FAILED"
+}
+
+main

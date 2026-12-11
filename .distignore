@@ -33,3 +33,4 @@ README.md
 compose.yaml
 bin
 docker
+.check-logs

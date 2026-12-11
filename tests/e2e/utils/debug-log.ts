@@ -1,13 +1,17 @@
 import { execFileSync } from 'node:child_process';
 
-// wp-content/debug.log of wp-env's tests site, read and cleared through the tests-cli container.
+// wp-content/debug.log of the site under test, read and cleared through wp-env's tests-cli
+// container, or directly when the tests run inside the site's own container (bin/check sets
+// PERFCRON_WP_ROOT to the WordPress folder).
 const PLUGIN_PATH = 'plugins/performant-cron-manager/';
 
 function testsCli( script: string ): string {
-	return execFileSync( 'npx', [ 'wp-env', 'run', 'tests-cli', 'sh', '-c', script ], {
-		encoding: 'utf8',
-		stdio: [ 'ignore', 'pipe', 'ignore' ],
-	} );
+	const options = { encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'ignore' ] } as const;
+	const root = process.env.PERFCRON_WP_ROOT;
+	if ( root ) {
+		return execFileSync( 'sh', [ '-c', script ], { ...options, cwd: root } );
+	}
+	return execFileSync( 'npx', [ 'wp-env', 'run', 'tests-cli', 'sh', '-c', script ], options );
 }
 
 export function clearDebugLog(): void {

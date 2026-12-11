@@ -27,6 +27,7 @@ cd "$ROOT"
 
 KEYS="DEV_IMAGE_TAG DB_IMAGE WP_PORT WOOCOMMERCE MULTISITE"
 STATE="$ROOT/.dev.state"
+REPO=Performant-Web/performant-cron-manager
 PLUGIN=/var/www/html/wp-content/plugins/performant-cron-manager
 
 die() {
@@ -85,9 +86,12 @@ from_pairs() {
 # from_issue N: the first line of the issue body that starts with "env:".
 from_issue() {
 	[[ "$1" =~ ^[0-9]+$ ]] || die "--issue needs an issue number"
-	command -v gh >/dev/null || die "--issue needs the GitHub CLI (gh)"
 	local body line
-	body="$(gh issue view "$1" --json body --jq .body)" || die "couldn't read issue #$1"
+	# REST, not gh issue view: GraphQL is blocked in Claude cloud sessions.
+	if ! command -v gh >/dev/null || ! body="$(gh api "repos/$REPO/issues/$1" --jq .body 2>/dev/null)"; then
+		echo "Couldn't read issue #$1 (gh api), so the defaults apply."
+		return 0
+	fi
 	body="${body//\`/}"
 	body="${body//$'\r'/}"
 	line="$(grep -m1 -iE '^[[:space:]]*env:' <<<"$body" || true)"
@@ -189,11 +193,24 @@ fi
 if ! cmp -s composer.lock /opt/perfcron/composer.lock; then
 	echo "Note: composer.lock differs from the image's, so vendor/ is the image's versions. The image rebuilds when composer.lock changes on main." >&2
 fi
+# node_modules/: links to the image's packages (Playwright and the e2e
+# utilities); Node follows them to /opt/perfcron/node_modules.
+if [ "\$(readlink node_modules/@playwright 2>/dev/null)" != /opt/perfcron/node_modules/@playwright ]; then
+	find node_modules -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+	for p in /opt/perfcron/node_modules/* /opt/perfcron/node_modules/.bin; do ln -s "\$p" node_modules/; done
+fi
+# Apache answers on WP_PORT inside the stack too, so the site's own address
+# (http://localhost:$WP_PORT) works from in here, for Playwright.
+if [ "$WP_PORT" != 80 ] && [ ! -f /etc/apache2/conf-enabled/perfcron-port.conf ]; then
+	printf 'Listen %s\n<VirtualHost *:%s>\n\tDocumentRoot /var/www/html\n</VirtualHost>\n' "$WP_PORT" "$WP_PORT" > /etc/apache2/conf-enabled/perfcron-port.conf
+	apache2ctl -k graceful
+fi
 SH
 	# The WordPress test suite: its own database, on the stack's WordPress, so
 	# the plugin is inside WP_PLUGIN_DIR as on a real site (owner detection
 	# depends on it).
-	dc exec -T db mariadb -uroot -proot -e "CREATE DATABASE IF NOT EXISTS wordpress_test; GRANT ALL ON wordpress_test.* TO 'wordpress'@'%';"
+	# mariadb images have the mariadb client (11.x dropped the mysql name), mysql images the mysql one.
+	dc exec -T db sh -c 'client=$(command -v mariadb || command -v mysql) && "$client" -uroot -proot -e "CREATE DATABASE IF NOT EXISTS wordpress_test; GRANT ALL ON wordpress_test.* TO '"'wordpress'@'%'"';"'
 	in_wp <<'SH'
 set -eu
 cd "$WP_TESTS_DIR"
