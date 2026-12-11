@@ -119,6 +119,29 @@ test( 'a readme change beyond the "Tested up to" line stays high', () => {
 	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: { 'readme.txt': down }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high', 'only upwards' );
 } );
 
+// factory#292: a PR that only moves dev-image pins is low; CI runs the image.
+const D1 = 'a'.repeat( 64 );
+const D2 = 'b'.repeat( 64 );
+const PINS = `@@ -1,3 +1,3 @@\n-most-common=8.3-7.2-45878bda0fd7@sha256:${ D1 }\n+most-common=8.3-7.2-34a955b322f6@sha256:${ D2 }\n oldest-supported=8.0-6.8-45878bda0fd7@sha256:${ D1 }`;
+
+test( 'a dev-image pin bump (only pins.env pin lines) is low', () => {
+	const r = decide( { labels: [ 'risk:medium' ], files: [ 'docker/dev/pins.env' ], patches: { 'docker/dev/pins.env': PINS }, events: [], author: BOT, approvers: APPROVERS } );
+	assert.equal( r.tier, 'low' );
+	assert.equal( r.ok, true );
+} );
+
+test( 'a pins.env change that adds, drops or renames a setup, or is not a pin, stays as labelled', () => {
+	const tier = ( patch, files = [ 'docker/dev/pins.env' ], labels = [ 'risk:medium' ] ) => decide( { labels, files, patches: { 'docker/dev/pins.env': patch }, events: [], author: BOT, approvers: APPROVERS } ).tier;
+	assert.equal( tier( PINS.replace( '+most-common=', '+newest=' ) ), 'medium', 'renamed' );
+	assert.equal( tier( `${ PINS }\n+extra=x@sha256:${ D1 }` ), 'medium', 'added' );
+	assert.equal( tier( PINS.replace( /\n\+most-common=[^\n]+/, '' ) ), 'medium', 'dropped' );
+	assert.equal( tier( PINS.replace( `@sha256:${ D2 }`, ':latest' ) ), 'medium', 'not a digest' );
+	assert.equal( tier( `${ PINS }\n+# note` ), 'medium', 'a comment' );
+	assert.equal( tier( undefined ), 'medium', 'no patch' );
+	assert.equal( tier( PINS, [ 'docker/dev/pins.env', 'docker/dev/Dockerfile' ] ), 'medium', 'another file' );
+	assert.equal( tier( PINS, undefined, [ 'risk:medium', 'needs-human' ] ), 'high' );
+} );
+
 test( 'a release bump with any other file, a missing patch, or needs-human stays high', () => {
 	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt', 'src/a.php' ], patches: { 'readme.txt': BUMP, 'src/a.php': '@@ -1 +1 @@\n-a\n+b' }, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );
 	assert.equal( decide( { labels: [ 'risk:high' ], files: [ 'readme.txt' ], patches: {}, events: [], author: BOT, approvers: APPROVERS } ).tier, 'high' );

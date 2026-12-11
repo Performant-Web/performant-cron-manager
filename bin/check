@@ -6,8 +6,9 @@
 #                        PHPCS and PHPStan on them, PHPUnit for the changed
 #                        classes (the whole suite when the mapping is unclear),
 #                        one Playwright spec if admin UI files changed
-#   bin/check --full     everything: PHPUnit single site and multisite, every
-#                        Playwright spec
+#   bin/check --full     everything: PHPUnit single site and multisite, the
+#                        front-end query budget (wp profile), every Playwright
+#                        spec
 #   bin/check --base REF compare against REF instead of origin/main
 #
 # Both end with the debug.log check: no notice, warning or deprecation from our
@@ -36,7 +37,7 @@ die() {
 }
 
 usage() {
-	sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+	sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -207,6 +208,39 @@ check_e2e() {
 	fi
 }
 
+# SPEC §10's first budget, the part wp profile can measure: a front-end page
+# load makes no more queries with the plugin active than without it. Measured
+# with `wp profile stage` (all stages' queries), twice each way after a warm-up
+# load, taking the lower count. Our plugin is re-activated however it ends.
+check_budget() {
+	local line
+	# shellcheck disable=SC2016 # expands inside the stack
+	if ! in_stack 'runuser -u www-data -- wp help profile' >/dev/null 2>&1; then
+		skip Budget "wp profile isn't in this image yet"
+		return 0
+	fi
+	# shellcheck disable=SC2016 # expands inside the stack
+	step budget budget.log 'set -e
+		w() { runuser -u www-data -- wp "$@"; }
+		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
+		queries() { w profile stage --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
+		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
+		trap "w plugin activate performant-cron-manager $net --quiet" EXIT
+		queries >/dev/null
+		on=$(lower)
+		w plugin deactivate performant-cron-manager $net --quiet
+		queries >/dev/null
+		off=$(lower)
+		echo "front-end queries: active $on, inactive $off"
+		[ "$on" -le "$off" ]'
+	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
+	if [ "$STATUS" = 0 ]; then
+		report PASS Budget "+0 queries on a front-end load (${line#front-end queries: })" "$SECS"
+	else
+		report FAIL Budget "SPEC §10, front-end +0 queries: ${line}" "$SECS"
+	fi
+}
+
 debug_log_size() {
 	in_stack "stat -c %s $DEBUG_LOG 2>/dev/null || echo 0" | tr -dc 0-9
 }
@@ -251,6 +285,7 @@ main() {
 		check_phpstan
 		check_phpunit "PHPUnit" phpunit.log ""
 		check_phpunit "PHPUnit multisite" phpunit-multisite.log "WP_MULTISITE=1"
+		check_budget
 		check_e2e
 	else
 		local -a changed php lintable analysable classes specs

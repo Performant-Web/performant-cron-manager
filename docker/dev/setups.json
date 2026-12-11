@@ -1,0 +1,8 @@
+{
+	"//": "The three SPEC setups (factory#292 drift policy: versions in one place). dev-image.yml builds one image per entry; the nightly runs each. Debian 11 (PHP 8.0) has no Playwright browsers, so oldest-supported has none.",
+	"setups": [
+		{ "name": "most-common", "php": "8.3", "wp": "latest", "action_scheduler": "4.2.0", "browsers": "chromium webkit", "default": true },
+		{ "name": "oldest-supported", "php": "8.0", "wp": "6.8", "action_scheduler": "4.1.0", "browsers": "", "default": false },
+		{ "name": "newest", "php": "8.5", "wp": "trunk", "action_scheduler": "4.2.0", "browsers": "chromium webkit", "default": false }
+	]
+}

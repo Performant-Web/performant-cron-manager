@@ -29,7 +29,9 @@ services:
       retries: 60
 
   wp:
-    image: ghcr.io/performant-web/cm-dev:${DEV_IMAGE_TAG:-most-common}
+    # bin/dev sets DEV_IMAGE_REF: the setup's pin from docker/dev/pins.env
+    # (tag@sha256:digest), or the tag given by hand.
+    image: ghcr.io/performant-web/cm-dev:${DEV_IMAGE_REF:-most-common}
     depends_on:
       db:
         condition: service_healthy
@@ -49,6 +51,9 @@ services:
         define( 'WP_DEBUG_LOG', true );
         define( 'WP_DEBUG_DISPLAY', false );
         define( 'SCRIPT_DEBUG', true );
+        // Query Monitor without its db.php drop-in, so the test suite's
+        // database layer is WordPress's own.
+        define( 'QM_DB_SYMLINK', false );
     volumes:
       - .:/var/www/html/wp-content/plugins/performant-cron-manager
       # The image's Composer tools, filled by bin/dev from /opt/perfcron/vendor,

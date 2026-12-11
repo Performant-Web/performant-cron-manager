@@ -20,6 +20,9 @@
 #   /opt/perfcron/wp-version  the exact WordPress version inside
 #   wp-content/plugins/action-scheduler  Action Scheduler ACTION_SCHEDULER_VERSION
 #                           (inactive; bin/dev activates it), as CI installs it
+#   wp-content/plugins/query-monitor  Query Monitor, latest stable (dev stack
+#                           only; bin/dev activates it, CI's checks don't)
+#   /opt/wp-cli-packages    wp profile and wp doctor (WP_CLI_PACKAGES_DIR)
 ARG PHP_VERSION=8.3
 
 FROM composer:2 AS composer
@@ -63,11 +66,20 @@ RUN set -eux; \
 	apt-get install -y --no-install-recommends git unzip subversion less mariadb-client; \
 	rm -rf /var/lib/apt/lists/*
 
-# WP-CLI and Composer.
+# WP-CLI and Composer, and two WP-CLI packages for looking inside a running
+# site (factory#292): `wp profile` (where a request's time goes) and
+# `wp doctor` (common problems, autoload size, cron health).
+ENV WP_CLI_PACKAGES_DIR=/opt/wp-cli-packages
 RUN set -eux; \
 	curl -fsSLo /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar; \
 	chmod +x /usr/local/bin/wp; \
-	wp --allow-root --version
+	wp --allow-root --version; \
+	for pkg in wp-cli/profile-command:@stable wp-cli/doctor-command:@stable; do \
+		WP_CLI_PHP_ARGS='-d memory_limit=1G' wp --allow-root package install "$pkg"; \
+	done; \
+	rm -rf /root/.wp-cli/cache "$COMPOSER_HOME/cache"; \
+	chmod -R a+rX "$WP_CLI_PACKAGES_DIR"; \
+	wp --allow-root package list --fields=name,version
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
 # WordPress WP_VERSION in place of the version the base image ships. The
@@ -93,6 +105,9 @@ RUN set -eux; \
 	curl -fsSLo /tmp/as.zip "https://downloads.wordpress.org/plugin/action-scheduler.${ACTION_SCHEDULER_VERSION}.zip"; \
 	unzip -q /tmp/as.zip -d /usr/src/wordpress/wp-content/plugins; \
 	rm /tmp/as.zip; \
+	curl -fsSLo /tmp/qm.zip https://downloads.wordpress.org/plugin/query-monitor.latest-stable.zip; \
+	unzip -q /tmp/qm.zip -d /usr/src/wordpress/wp-content/plugins; \
+	rm /tmp/qm.zip; \
 	chown -R www-data:www-data /usr/src/wordpress; \
 	mkdir -p /opt/perfcron; \
 	php -r 'include "/usr/src/wordpress/wp-includes/version.php"; echo $wp_version, "\n";' > /opt/perfcron/wp-version; \
