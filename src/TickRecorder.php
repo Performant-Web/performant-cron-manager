@@ -40,6 +40,13 @@ final class TickRecorder {
 	private array $rows = array();
 
 	/**
+	 * Owner of each watched hook, resolved before our bookends were added to it.
+	 *
+	 * @var array<string, array{type: string, slug: string, label: string}>
+	 */
+	private array $owner_of = array();
+
+	/**
 	 * One id for every row of this cron request.
 	 *
 	 * @var string
@@ -100,12 +107,14 @@ final class TickRecorder {
 	}
 
 	/**
-	 * Put a start and an end callback around each hook.
+	 * Put a start and an end callback around each hook. The owner is resolved first: the resolver
+	 * lists every callback on the hook, and our bookends would otherwise make this plugin its owner.
 	 *
 	 * @param string[] $hooks Hook names.
 	 */
 	public function watch( array $hooks ): void {
 		foreach ( $hooks as $hook ) {
+			$this->owner_of[ $hook ] ??= $this->owners->resolve( $hook );
 			add_action( $hook, array( $this, 'start' ), PHP_INT_MIN, 0 );
 			add_action( $hook, array( $this, 'finish' ), PHP_INT_MAX, 0 );
 		}
@@ -177,7 +186,7 @@ final class TickRecorder {
 	 * @param string|null $error   Error message.
 	 */
 	private function add_row( string $hook, float $started, string $status, ?string $error ): void {
-		$owner = $this->owners->resolve( $hook );
+		$owner = $this->owner_of[ $hook ] ?? $this->owners->resolve( $hook );
 		$row   = array(
 			'run_id'      => $this->run_id,
 			'hook'        => substr( $hook, 0, 191 ),
