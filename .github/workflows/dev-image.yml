@@ -1,0 +1,134 @@
+name: dev-image
+
+# The dev image (factory#292, step 1; docker/dev/Dockerfile): built for the
+# three SPEC setups and pushed to ghcr.io/performant-web/cm-dev.
+#   Tags per setup: <php>-<wp> (8.3-7.2, 8.0-6.8, 8.5-trunk), the setup's name
+#   (most-common, oldest-supported, newest), and <php>-<wp>-<hash>, where
+#   <hash> covers composer.lock, package-lock.json and the Dockerfile, for
+#   pinning. most-common is also "latest", the default.
+# Rebuilt when the lock files or the image change, weekly (fresh WordPress
+# trunk and base images), and by hand. Pull requests build and smoke-test
+# without pushing, and report size and build time.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - composer.lock
+      - package-lock.json
+      - docker/dev/**
+      - .github/workflows/dev-image.yml
+  pull_request:
+    paths:
+      - composer.lock
+      - package-lock.json
+      - docker/dev/**
+      - .github/workflows/dev-image.yml
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-image-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: most-common
+            php: "8.3"
+            wp: latest
+            browsers: chromium webkit
+            default: true
+          - name: oldest-supported
+            php: "8.0"
+            wp: "6.8"
+            # Debian 11 base: Playwright 1.65 has no browsers for it (see the Dockerfile).
+            browsers: ""
+            default: false
+          - name: newest
+            php: "8.5"
+            wp: trunk
+            browsers: chromium webkit
+            default: false
+    env:
+      IMAGE: ghcr.io/performant-web/cm-dev
+      NAME: ${{ matrix.name }}
+      PHP: ${{ matrix.php }}
+      WP: ${{ matrix.wp }}
+      BROWSERS: ${{ matrix.browsers }}
+      DEFAULT: ${{ matrix.default }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          start=$(date +%s)
+          docker build --pull -f docker/dev/Dockerfile \
+            --build-arg "PHP_VERSION=$PHP" --build-arg "WP_VERSION=$WP" --build-arg "BROWSERS=$BROWSERS" \
+            -t cm-dev:local .
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: Smoke test
+        run: |
+          docker run --rm cm-dev:local bash -euc '
+            php -r "echo \"PHP \", PHP_VERSION, \"\n\";"
+            echo "WordPress $(cat /opt/perfcron/wp-version)"
+            wp --allow-root --version
+            composer --version
+            node --version
+            test -f "$WP_TESTS_DIR/includes/bootstrap.php" && echo "WordPress test suite: $WP_TESTS_DIR"
+            phpunit --version
+            phpcs -i
+            phpstan --version
+            cd /opt/perfcron && npx playwright --version
+            if [ -d "$PLAYWRIGHT_BROWSERS_PATH" ]; then ls "$PLAYWRIGHT_BROWSERS_PATH"; else echo "no browsers in this image"; fi
+            test ! -e /opt/perfcron/node_modules/@wordpress/env && echo "no @wordpress/env"
+          '
+
+      - name: Tags
+        run: |
+          wp_version=$(docker run --rm cm-dev:local cat /opt/perfcron/wp-version)
+          if [ "$WP" = trunk ]; then wp_label=trunk; else wp_label=$wp_version; fi
+          hash=$(cat composer.lock package-lock.json docker/dev/Dockerfile | sha256sum | cut -c1-12)
+          tags="$PHP-$wp_label $NAME $PHP-$wp_label-$hash"
+          if [ "$DEFAULT" = true ]; then tags="$tags latest"; fi
+          echo "TAGS=$tags" >> "$GITHUB_ENV"
+          size=$(docker image inspect cm-dev:local --format '{{.Size}}')
+          {
+            echo "### cm-dev: $NAME"
+            echo ""
+            echo "| PHP | WordPress | Size | Build time | Tags |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| $PHP | $wp_version | $(( size / 1000000 )) MB | $(( BUILD_SECONDS / 60 )) min $(( BUILD_SECONDS % 60 )) s | ${tags// /, } |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "size ${size} bytes, built in ${BUILD_SECONDS} s, tags: $tags"
+
+      - name: Push
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          for tag in $TAGS; do
+            docker tag cm-dev:local "$IMAGE:$tag"
+            docker push --quiet "$IMAGE:$tag"
+          done
+          digest=$(docker image inspect "$IMAGE:$NAME" --format '{{index .RepoDigests 0}}')
+          echo "Pushed $TAGS as $digest"
+          echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io
