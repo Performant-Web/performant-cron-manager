@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { decide, GATE_LABELS, isGateLabel } from './risk-gate.mjs';
+import { decide, exitCode, GATE_LABELS, isGateLabel } from './risk-gate.mjs';
 
 const APPROVERS = [ 'Mike-pw' ];
 const BOT = 'performant-agent[bot]';
@@ -13,8 +13,12 @@ function labeled( name, actor, at = '2026-12-07T10:00:00Z' ) {
 function unlabeled( name, actor, at = '2026-12-07T11:00:00Z' ) {
 	return { event: 'unlabeled', label: { name }, actor: { login: actor }, created_at: at };
 }
-function gate( { labels = [], files = [ 'src/a.php' ], events = [], author = BOT } = {} ) {
-	return decide( { labels, files, events, author, approvers: APPROVERS } );
+// When the PR's head was last pushed (the newest risk-gate.yml run for it),
+// before the default label times below: approvals in these tests are fresh.
+const PUSHED = '2026-12-07T08:00:00Z';
+
+function gate( { labels = [], files = [ 'src/a.php' ], events = [], author = BOT, pushedAt = PUSHED, action } = {} ) {
+	return decide( { labels, files, events, author, approvers: APPROVERS, pushedAt, action } );
 }
 
 test( 'low passes with no approval', () => {
@@ -182,4 +186,134 @@ test( 'no other label changes the decision, added or removed by anyone', () => {
 			assert.deepEqual( after, before, `${ JSON.stringify( base.labels ) } + other labels by ${ actor }` );
 		}
 	}
+} );
+
+// #148: an approval is for the commits it saw. On a new push (synchronize)
+// the gate takes the approval labels off and judges the PR without them, like
+// GitHub's "dismiss stale approvals".
+const approvedHigh = { labels: [ 'risk:high', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw' ) ] };
+
+test( 'a new push after mike-approved fails, and the label is reset', () => {
+	const r = decide( { ...approvedHigh, files: [ 'src/a.php' ], events: approvedHigh.events, author: BOT, approvers: APPROVERS, action: 'synchronize' } );
+	assert.equal( r.ok, false );
+	assert.match( r.message, /New commits since approval: re-review and re-label/ );
+	assert.deepEqual( r.reset, [ 'mike-approved' ] );
+} );
+
+test( 'a new push after lead-approved fails too; every approval label goes', () => {
+	const r = decide( { labels: [ 'risk:medium', 'lead-approved', 'mike-approved' ], files: [ 'src/a.php' ], events: [ labeled( 'lead-approved', 'Mike-pw' ), labeled( 'mike-approved', 'Mike-pw' ) ], author: BOT, approvers: APPROVERS, action: 'synchronize' } );
+	assert.equal( r.ok, false );
+	assert.deepEqual( r.reset, [ 'lead-approved', 'mike-approved' ] );
+} );
+
+test( 'a new push on a low-risk PR still passes; a stray approval label is reset anyway', () => {
+	const r = decide( { labels: [ 'risk:low', 'lead-approved' ], files: [ 'README.md' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ], author: BOT, approvers: APPROVERS, action: 'synchronize' } );
+	assert.equal( r.ok, true );
+	assert.deepEqual( r.reset, [ 'lead-approved' ] );
+} );
+
+test( 'no approval label, nothing to reset; an approval after the push stands, whatever the event', () => {
+	assert.deepEqual( decide( { labels: [ 'risk:high' ], files: [ 'src/a.php' ], events: [], author: BOT, approvers: APPROVERS, action: 'synchronize' } ).reset, [] );
+	for ( const action of [ 'synchronize', 'opened', 'reopened', 'ready_for_review', 'labeled', 'unlabeled', undefined ] ) {
+		const r = decide( { ...approvedHigh, files: [ 'src/a.php' ], author: BOT, approvers: APPROVERS, action, pushedAt: PUSHED } );
+		assert.equal( r.ok, true, String( action ) );
+		assert.deepEqual( r.reset ?? [], [], String( action ) );
+	}
+} );
+
+// #148, the lead's review: the reset must not depend on the synchronize run
+// finishing. It can be cancelled by a label run in the same concurrency
+// group, or fail to remove the label (Dependabot's read-only token, an API
+// error). So every run checks the approval against the last push: it counts
+// only if it was added after the newest risk-gate.yml run for the head.
+test( 'approved, then a push, then a label run (the synchronize run cancelled): fails, and the stale label goes', () => {
+	const r = gate( { labels: [ 'risk:high', 'mike-approved', 'needs-human' ], events: [ labeled( 'mike-approved', 'Mike-pw', '2026-12-07T10:00:00Z' ), labeled( 'needs-human', BOT, '2026-12-07T11:00:05Z' ) ], pushedAt: '2026-12-07T11:00:00Z', action: 'labeled' } );
+	assert.equal( r.ok, false );
+	assert.match( r.message, /New commits since approval: re-review and re-label/ );
+	assert.deepEqual( r.reset, [ 'mike-approved' ] );
+} );
+
+test( 'approved after the last push: passes, and nothing is reset', () => {
+	const r = gate( { labels: [ 'risk:high', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw', '2026-12-07T11:05:00Z' ) ], pushedAt: '2026-12-07T11:00:00Z', action: 'labeled' } );
+	assert.equal( r.ok, true );
+	assert.deepEqual( r.reset, [] );
+} );
+
+test( 'no push time found (no risk-gate.yml run for the head, or the API failed): the approval is stale', () => {
+	for ( const pushedAt of [ null, undefined, '' ] ) {
+		// decide() itself: the gate() helper fills in a push time for undefined.
+		const r = decide( { labels: [ 'risk:medium', 'lead-approved' ], files: [ 'src/a.php' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ], author: BOT, approvers: APPROVERS, pushedAt, action: 'labeled' } );
+		assert.equal( r.ok, false, String( pushedAt ) );
+		assert.deepEqual( r.reset, [ 'lead-approved' ], String( pushedAt ) );
+	}
+} );
+
+test( 'the approval\'s latest add counts: re-approved after the push passes', () => {
+	const events = [ labeled( 'mike-approved', 'Mike-pw', '2026-12-07T10:00:00Z' ), unlabeled( 'mike-approved', 'github-actions[bot]', '2026-12-07T11:00:10Z' ), labeled( 'mike-approved', 'Mike-pw', '2026-12-07T11:30:00Z' ) ];
+	assert.equal( gate( { labels: [ 'risk:high', 'mike-approved' ], events, pushedAt: '2026-12-07T11:00:00Z', action: 'labeled' } ).ok, true );
+} );
+
+test( 'a low-risk PR needs no approval, so a missing push time doesn\'t fail it', () => {
+	assert.equal( gate( { labels: [ 'risk:low' ], files: [ 'README.md' ], pushedAt: null } ).ok, true );
+} );
+
+// #160, the lead's comment: a re-run keeps its event's action, so a re-run of
+// a push's own run has action `synchronize`. Only the time decides: for the
+// push's first attempt every approval predates the push (the run's
+// created_at), and a re-run keeps created_at. Seen on #162: approved at
+// 14:30, the 13:53 push run re-run at 15:57, and mike-approved was taken off.
+test( 'a re-run of the push\'s own run keeps an approval added after the push', () => {
+	const r = decide( { labels: [ 'risk:high', 'mike-approved' ], files: [ '.github/x.yml' ], events: [ labeled( 'mike-approved', 'Mike-pw', '2026-12-09T14:30:00Z' ) ], author: BOT, approvers: APPROVERS, action: 'synchronize', pushedAt: '2026-12-09T13:53:00Z' } );
+	assert.equal( r.ok, true );
+	assert.deepEqual( r.reset, [] );
+	assert.equal( r.state, 'success' );
+} );
+
+// #160 part 2: waiting for an approval is pending (yellow), not a failure, so
+// a red risk-gate always means a real problem. Pending still blocks merging.
+test( 'state: success when it passes, pending when only the approval is missing', () => {
+	assert.equal( gate( { labels: [ 'risk:low' ], files: [ 'README.md' ] } ).state, 'success' );
+	assert.equal( gate( { labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ] } ).state, 'success' );
+	for ( const labels of [ [ 'risk:medium' ], [ 'risk:high' ], [ 'risk:low', 'needs-human' ], [] ] ) {
+		const r = gate( { labels } );
+		assert.equal( r.ok, false, JSON.stringify( labels ) );
+		assert.equal( r.state, 'pending', JSON.stringify( labels ) );
+	}
+	assert.match( gate( { labels: [ 'risk:medium' ] } ).title, /^Waiting for the lead$/ );
+	assert.match( gate( { labels: [ 'risk:high' ] } ).title, /^Waiting for Mike$/ );
+} );
+
+test( 'state: a stale approval taken off leaves the PR waiting, so pending', () => {
+	const r = gate( { labels: [ 'risk:high', 'mike-approved' ], events: [ labeled( 'mike-approved', 'Mike-pw', '2026-12-07T10:00:00Z' ) ], pushedAt: '2026-12-07T11:00:00Z' } );
+	assert.deepEqual( r.reset, [ 'mike-approved' ] );
+	assert.equal( r.state, 'pending' );
+	assert.match( r.message, /New commits since approval/ );
+} );
+
+test( 'state: a real problem stays a failure', () => {
+	const bot = gate( { labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', BOT ) ] } );
+	assert.equal( bot.state, 'failure' );
+	assert.match( bot.title, /lead-approved was added by/ );
+	const highByBot = gate( { labels: [ 'risk:high', 'mike-approved' ], events: [ labeled( 'mike-approved', BOT ) ] } );
+	assert.equal( highByBot.state, 'failure' );
+} );
+
+test( 'state: needs-human removed by someone other than an approver is a failure until Mike approves', () => {
+	const events = [ labeled( 'needs-human', BOT, '2026-12-07T09:00:00Z' ), unlabeled( 'needs-human', BOT ) ];
+	const r = gate( { labels: [ 'risk:low' ], files: [ 'README.md' ], events } );
+	assert.equal( r.tier, 'high' );
+	assert.equal( r.state, 'failure' );
+	assert.match( r.message, /needs-human was removed by 'performant-agent\[bot\]'/ );
+	const approved = gate( { labels: [ 'risk:low', 'mike-approved' ], files: [ 'README.md' ], events: [ ...events, labeled( 'mike-approved', 'Mike-pw', '2026-12-07T12:00:00Z' ) ] } );
+	assert.equal( approved.state, 'success' );
+} );
+
+// Waiting passes the Decide step only when the job posts the risk-gate check
+// run itself. A job that is the risk-gate check (Dependabot's runs, a workflow
+// from before #160) must fail while waiting, or the PR merges unapproved.
+test( 'exitCode: only success passes; waiting fails the required check too (#173)', () => {
+	assert.equal( exitCode( 'success' ), 0 );
+	assert.equal( exitCode( 'pending' ), 1 );
+	assert.equal( exitCode( 'failure' ), 1 );
+	assert.equal( exitCode( undefined ), 1 );
 } );

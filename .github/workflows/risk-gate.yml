@@ -1,18 +1,29 @@
 name: risk-gate
 
-# Labels each pull request by risk (RISK.md), then passes or fails the
-# required "risk-gate" check:
+# Copied from Performant-Web/factory at a9e4821 (factory#160, #173), plus factory#210 (dedecee); keep in step with it.
+# Labels each pull request by risk (RISK.md), then is the required
+# "risk-gate" check:
 #   low    -> pass
 #   medium -> pass once the PR has the `lead-approved` label, added by Mike's
 #             account (the lead acts through it)
 #   high   -> pass once the PR has the `mike-approved` label, added by Mike
 # The `needs-human` label forces high, and so does any change under .github/.
+# A new push takes `lead-approved` and `mike-approved` off again (#148): an
+# approval is for the commits it saw.
 # Rules: .github/scripts/risk-gate.mjs, run from the PR's base commit.
 #
-# Label events go to risk-gate-labels.yml, which runs the same steps only for
-# the labels the decision reads (#119 item 2). The two jobs share one
-# concurrency group per PR, so the newest event's result is the one that
-# stands. risk-gate-workflows.test.mjs keeps their steps identical.
+# The job is named risk-gate and its own check run is the required check:
+# it fails while the PR waits for its approval. GitHub's merge box counts a
+# risk-gate result only from this workflow's own run for the head: #173 tried
+# a pending check run posted through the Checks API, which GitHub filed under
+# another workflow's check suite and never matched ("Expected"), so nothing
+# else may report risk-gate.
+#
+# Label events go to risk-gate-labels.yml, which re-runs this workflow's
+# newest run for the head when a label the decision reads changes (#160), so
+# every risk-gate verdict comes from here. A re-run keeps the run's
+# created_at, the push time approvals are judged against (#148).
+# risk-gate-workflows.test.mjs checks both files.
 
 on:
   pull_request:
@@ -22,13 +33,20 @@ permissions:
   contents: read
   pull-requests: write
   issues: read
+  actions: read # when the head was last pushed (#148)
 
 jobs:
-  risk-gate:
+  decide:
+    name: risk-gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One group per PR head: a newer event on the same head (a push's run, its
+    # label re-runs) replaces the older one, but a run for another head never
+    # cancels this one. Reopening a PR after a push made while it was closed
+    # starts runs for both heads at once; with one group per PR, the old
+    # head's run could cancel the new head's and leave it with no verdict.
     concurrency:
-      group: risk-gate-${{ github.event.pull_request.number }}
+      group: risk-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
       cancel-in-progress: true
     steps:
       # Dependabot's runs get a read-only token, so they can't write labels;
@@ -49,14 +67,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      # Only until risk-gate.mjs is on the base branch (the PR that adds it).
-      - if: hashFiles('base/.github/scripts/risk-gate.mjs') == ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: base
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -67,5 +77,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          # Approvals count only if added after the last push (#148).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           APPROVERS: Mike-pw
         run: node base/.github/scripts/risk-gate.mjs
