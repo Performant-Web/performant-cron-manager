@@ -1,0 +1,48 @@
+# The dev stack (factory#292, step 2): run it with bin/dev, which reads the
+# versions from .dev.env. No wp-env.
+#   db  MariaDB from Docker Hub, data on tmpfs (fast; gone on "bin/dev down")
+#   wp  the cm-dev image: WordPress on Apache, WP-CLI, the test suite and the
+#       dev tools. This checkout is the plugin; vendor/ comes from the image.
+name: perfcron
+
+services:
+  db:
+    image: ${DB_IMAGE:-mariadb:11.4}
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: wordpress
+      MARIADB_ROOT_PASSWORD: root # dev only: the stack never leaves this machine
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  wp:
+    image: ghcr.io/performant-web/cm-dev:${DEV_IMAGE_TAG:-most-common}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WP_PORT:-8888}:80"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DEBUG: "1"
+      WORDPRESS_CONFIG_EXTRA: |
+        define( 'WP_DEBUG_LOG', true );
+        define( 'WP_DEBUG_DISPLAY', false );
+        define( 'SCRIPT_DEBUG', true );
+    volumes:
+      - .:/var/www/html/wp-content/plugins/performant-cron-manager
+      # The image's Composer tools, filled by bin/dev from /opt/perfcron/vendor,
+      # so the checkout needs no composer install (and no network).
+      - vendor:/var/www/html/wp-content/plugins/performant-cron-manager/vendor
+
+volumes:
+  vendor:

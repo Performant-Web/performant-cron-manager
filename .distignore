@@ -28,3 +28,8 @@ SPEC.md
 ROADMAP.md
 README.md
 .wporg-readiness.json
+.dev.env
+.dev.state
+compose.yaml
+bin
+docker

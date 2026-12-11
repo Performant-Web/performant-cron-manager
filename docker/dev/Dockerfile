@@ -18,6 +18,8 @@
 #   /ms-playwright          Playwright Chromium and WebKit (BROWSERS; none in
 #                           the PHP 8.0 image, see below)
 #   /opt/perfcron/wp-version  the exact WordPress version inside
+#   wp-content/plugins/action-scheduler  Action Scheduler ACTION_SCHEDULER_VERSION
+#                           (inactive; bin/dev activates it), as CI installs it
 ARG PHP_VERSION=8.3
 
 FROM composer:2 AS composer
@@ -25,6 +27,9 @@ FROM node:22-bookworm-slim AS node
 
 FROM wordpress:php${PHP_VERSION}-apache
 ARG WP_VERSION=latest
+# Action Scheduler, as ci.yml's companions: 4.1.0 with WordPress 6.8, else 4.2.0.
+# Baked in because Claude sessions can't reach downloads.wordpress.org.
+ARG ACTION_SCHEDULER_VERSION=4.2.0
 # Playwright browsers to install, or empty for none. The PHP 8.0 base image
 # is Debian 11, for which Playwright 1.65 ships no browsers; Playwright talks
 # to WordPress over HTTP, so the most-common image's browsers test that stack.
@@ -85,6 +90,9 @@ RUN set -eux; \
 	cp -a /tmp/keep/. /usr/src/wordpress/; \
 	rm -rf /tmp/keep; \
 	mkdir -p /usr/src/wordpress/wp-content/uploads; \
+	curl -fsSLo /tmp/as.zip "https://downloads.wordpress.org/plugin/action-scheduler.${ACTION_SCHEDULER_VERSION}.zip"; \
+	unzip -q /tmp/as.zip -d /usr/src/wordpress/wp-content/plugins; \
+	rm /tmp/as.zip; \
 	chown -R www-data:www-data /usr/src/wordpress; \
 	mkdir -p /opt/perfcron; \
 	php -r 'include "/usr/src/wordpress/wp-includes/version.php"; echo $wp_version, "\n";' > /opt/perfcron/wp-version; \

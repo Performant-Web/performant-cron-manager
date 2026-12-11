@@ -1,0 +1,75 @@
+name: dev-env
+
+# bin/dev (factory#292, step 2): start the dev stack from cold, time it, and
+# check it works: the site answers, the plugin is active, and PHPUnit runs
+# inside the same image. When the pull request changes docker/dev/, the image
+# is built from it first; otherwise the published one is pulled. Neither
+# counts toward the time: "cold" means the image is present and nothing else.
+
+on:
+  pull_request:
+    paths:
+      - compose.yaml
+      - .dev.env
+      - bin/dev
+      - docker/dev/**
+      - .github/workflows/dev-env.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-env-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the image
+        run: |
+          git fetch --quiet --depth=1 origin main
+          if git diff --quiet FETCH_HEAD HEAD -- docker/dev; then
+            start=$(date +%s)
+            docker pull --quiet ghcr.io/performant-web/cm-dev:most-common
+            echo "Pulled the published image in $(( $(date +%s) - start )) s"
+          else
+            docker build --quiet -f docker/dev/Dockerfile -t ghcr.io/performant-web/cm-dev:most-common .
+            echo "Built the image from this pull request"
+          fi
+          docker pull --quiet mariadb:11.4
+
+      - name: bin/dev up, from cold
+        run: |
+          start=$(date +%s.%N)
+          bin/dev up
+          seconds=$(echo "$(date +%s.%N) - $start" | bc)
+          printf '### bin/dev up from cold\n\n%.1f s (image already present; target 60 s)\n' "$seconds" >> "$GITHUB_STEP_SUMMARY"
+          printf 'bin/dev up took %.1f s\n' "$seconds"
+
+      - name: It works
+        run: |
+          curl -fsS -o /dev/null -w 'site: HTTP %{http_code}\n' http://localhost:8888/
+          bin/dev wp plugin list --status=active --fields=name,version
+          bin/dev wp plugin is-active performant-cron-manager
+          bin/dev shell 'vendor/bin/phpunit --version'
+          bin/dev shell 'vendor/bin/phpunit'
+          bin/dev shell 'vendor/bin/phpcs -q --report=summary src || true'
+          bin/dev shell 'test ! -s /var/www/html/wp-content/debug.log || { echo "debug.log:"; cat /var/www/html/wp-content/debug.log; }'
+
+      - name: reset, then down
+        run: |
+          start=$(date +%s)
+          bin/dev reset
+          echo "bin/dev reset took $(( $(date +%s) - start )) s"
+          bin/dev down
+
+      - name: Stack output on failure
+        if: failure()
+        run: docker compose logs --no-color | tail -150
