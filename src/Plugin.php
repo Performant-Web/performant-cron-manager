@@ -78,6 +78,7 @@ final class Plugin {
 		$log    = new RunLog( $wpdb );
 		( new RestController( new CronReader(), $owners, $log, new ActionSchedulerAdapter() ) )->add_to( $rest );
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
+		( new EventActions( $log, $owners ) )->add_to( $rest );
 		$rest->hook();
 
 		// Before TickRecorder: it records the tick (and so ends an outage) as soon as it is hooked.
