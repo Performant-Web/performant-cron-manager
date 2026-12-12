@@ -17,6 +17,8 @@ name: developer
 # report goes on the PR as before.
 
 on:
+  # Re-saved 2026-12-12 so GitHub re-registers the schedule, which never fired
+  # after the workflow was enabled (factory#305). No behaviour change.
   schedule:
     # Every 30 minutes (factory#305, DECISIONS row 83). Back to hourly if more
     # than half the runs find nothing to do (the weekly scorecard says).
