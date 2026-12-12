@@ -23,10 +23,41 @@ namespace {
 		 * @return array<string, int|string> Count of actions by status.
 		 */
 		abstract public function action_counts();
+
+		/**
+		 * @param int|string $action_id Action id.
+		 */
+		abstract public function fetch_action( $action_id ): ActionScheduler_Action;
+	}
+
+	interface ActionScheduler_Schedule {
+		public function get_date(): ?DateTime;
+	}
+
+	class ActionScheduler_Action {
+		public function get_hook(): string {}
+		/** @return array<mixed> */
+		public function get_args(): array {}
+		public function get_schedule(): ActionScheduler_Schedule {}
+		public function get_group(): string {}
+	}
+
+	class ActionScheduler_LogEntry {
+		public function get_date(): DateTime {}
+		public function get_message(): string {}
+	}
+
+	abstract class ActionScheduler_Logger {
+		/**
+		 * @param int|string $action_id Action id.
+		 * @return ActionScheduler_LogEntry[]
+		 */
+		abstract public function get_logs( $action_id );
 	}
 
 	abstract class ActionScheduler {
 		public static function store(): ActionScheduler_Store {}
+		public static function logger(): ActionScheduler_Logger {}
 	}
 
 	/**
