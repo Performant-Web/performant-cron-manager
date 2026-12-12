@@ -3,7 +3,8 @@ import { clearDebugLog, e2eActionScheduler, ourLogLines, readDebugLog } from './
 
 // SPEC §8 F5 and §9 AdminScreens: with Action Scheduler loaded (SPEC §12 P4), an Action Scheduler
 // tab shows the count of actions in each status and the past-due count from GET /as/summary,
-// with loading and error states. The tab's absence without Action Scheduler is in PHPUnit.
+// with loading and error states, then the past-due and failed lists from GET /as/actions with
+// group and hook filters (#125). The tab's absence without Action Scheduler is in PHPUnit.
 const SLUG = 'performant-cron-manager';
 const SCREEN = `tools.php?page=${ SLUG }&tab=as`;
 // The standalone plugin (CI's companion, the dev image). CI's PHPUnit step reinstalls the tests
@@ -63,7 +64,7 @@ test.describe( 'Action Scheduler tab', () => {
 			'Canceled',
 			'Past due',
 		] );
-		await expect( rows.locator( 'td' ) ).toHaveText( [ '5', '0', '3', '1', '2', '2' ] );
+		await expect( rows.locator( 'td' ) ).toHaveText( [ '6', '0', '3', '2', '2', '3' ] );
 		await expect( rows.last() ).toContainText( 'Pending, and due more than 10 minutes ago.' );
 	} );
 
@@ -84,8 +85,9 @@ test.describe( 'Action Scheduler tab', () => {
 		} );
 
 		await admin.visitAdminPage( SCREEN );
-		await expect( page.getByRole( 'status' ) ).toHaveText( 'Loading the counts…' );
-		await expect( page.getByRole( 'status' ) ).toContainText( 'Could not load the counts: Something went wrong.' );
+		const state = page.locator( '#perfcron-as-state' );
+		await expect( state ).toHaveText( 'Loading the counts…' );
+		await expect( state ).toContainText( 'Could not load the counts: Something went wrong.' );
 		await expect( page.locator( '#perfcron-as tbody tr' ) ).toHaveCount( 0 );
 
 		fail = false;
@@ -93,9 +95,79 @@ test.describe( 'Action Scheduler tab', () => {
 		await expect( page.locator( '#perfcron-as tbody tr' ) ).toHaveCount( 6 );
 	} );
 
+	test( 'lists past-due actions oldest first, and the filters narrow them', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const rows = page.locator( '#perfcron-as-past-due tbody tr' );
+		const state = page.locator( '#perfcron-as-past-due-state' );
+		await expect( rows ).toHaveCount( 3 );
+		await expect( state ).toHaveText( '3 actions' );
+		await expect( rows.locator( 'td:nth-child(1) time' ) ).toHaveText( [ '1 day ago', '3 hours ago', '1 hour ago' ] );
+		await expect( rows.locator( 'td:nth-child(2)' ) ).toHaveText( [ 'perfcron_e2e_as', 'perfcron_e2e_as_other', 'perfcron_e2e_as' ] );
+
+		const form = page.locator( '#perfcron-as-past-due-filters' );
+		await form.getByLabel( 'Group' ).fill( 'perfcron-e2e-other' );
+		await form.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows ).toHaveCount( 1 );
+		await expect( state ).toHaveText( '1 action' );
+
+		await form.getByLabel( 'Group' ).fill( '' );
+		await form.getByLabel( 'Hook' ).fill( 'perfcron_e2e_as' );
+		await form.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows ).toHaveCount( 2 );
+
+		await form.getByLabel( 'Hook' ).fill( 'no_such_hook' );
+		await form.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows ).toHaveCount( 0 );
+		await expect( state ).toHaveText( 'No actions match these filters.' );
+	} );
+
+	test( 'lists failed actions with their last log message', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const rows = page.locator( '#perfcron-as-failed tbody tr' );
+		await expect( rows ).toHaveCount( 2 );
+		await expect( rows.locator( 'td:nth-child(5)' ) ).toHaveText( [ 'action failed via WP Cron: e2e failure', 'action created' ] );
+
+		const form = page.locator( '#perfcron-as-failed-filters' );
+		await form.getByLabel( 'Group' ).fill( 'perfcron-e2e' );
+		await form.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows ).toHaveCount( 1 );
+		await expect( rows.first() ).toContainText( 'perfcron-e2e' );
+	} );
+
+	test( 'shows the empty and error states of the lists', async ( { admin, page } ) => {
+		let fail = true;
+		const actionsRoute = ( url: URL ) => decodeURIComponent( url.toString() ).includes( 'performant-cron/v1/as/actions' );
+		await page.route( actionsRoute, ( route ) => {
+			const failed = decodeURIComponent( route.request().url() ).includes( 'status=failed' );
+			if ( failed && fail ) {
+				return route.fulfill( {
+					status: 500,
+					contentType: 'application/json',
+					body: JSON.stringify( { code: 'internal_server_error', message: 'Something went wrong.', data: { status: 500 } } ),
+				} );
+			}
+			return route.fulfill( {
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify( { available: true, total: 0, page: 1, per_page: 50, pages: 0, rows: [] } ),
+			} );
+		} );
+
+		await admin.visitAdminPage( SCREEN );
+		await expect( page.locator( '#perfcron-as-past-due-state' ) ).toHaveText( 'No past-due actions.' );
+		const failedState = page.locator( '#perfcron-as-failed-state' );
+		await expect( failedState ).toContainText( 'Could not load the actions: Something went wrong.' );
+
+		fail = false;
+		await failedState.getByRole( 'button', { name: 'Try again' } ).click();
+		await expect( failedState ).toHaveText( 'No failed actions.' );
+	} );
+
 	test( 'has no axe-core violations', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		await expect( page.locator( '#perfcron-as tbody tr' ).first() ).toBeVisible();
+		await expect( page.locator( '#perfcron-as-past-due tbody tr' ).first() ).toBeVisible();
+		await expect( page.locator( '#perfcron-as-failed tbody tr' ).first() ).toBeVisible();
 
 		// axe-core is already in the lockfile (through @wordpress/scripts); no new dependency.
 		await page.addScriptTag( { path: require.resolve( 'axe-core/axe.min.js' ) } );

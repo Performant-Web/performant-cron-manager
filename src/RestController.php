@@ -14,7 +14,7 @@ use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4), GET /as/summary (F5), GET /log (F6).
+ * GET /events (F2), POST /diagnose (F4), GET /as/summary and /as/actions (F5), GET /log (F6).
  */
 final class RestController {
 
@@ -25,6 +25,8 @@ final class RestController {
 	private const PER_PAGE     = 50;
 	private const MAX_PER_PAGE = 100;
 
+	// GET /as/actions lists (F5).
+	private const AS_LISTS = array( 'past-due', 'failed' );
 
 	/**
 	 * Create the controller.
@@ -48,52 +50,119 @@ final class RestController {
 			'manage_options',
 			array( $this, 'list_events' ),
 			array(
-				'status'   => array(
+				'status' => array(
 					'type' => 'string',
 					'enum' => self::STATUSES,
 				),
-				'owner'    => array(
+				'owner'  => array(
 					'type' => 'string',
 					'enum' => self::OWNERS,
 				),
-				'search'   => array( 'type' => 'string' ),
-				'page'     => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-				),
-				'per_page' => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-					'maximum' => self::MAX_PER_PAGE,
-				),
-			)
+				'search' => array( 'type' => 'string' ),
+			) + self::paging()
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
 		$rest->route( '/as/summary', 'GET', 'manage_options', array( $this->queue, 'summary' ) );
+		$rest->route(
+			'/as/actions',
+			'GET',
+			'manage_options',
+			array( $this, 'list_actions' ),
+			array(
+				'status' => array(
+					'type'     => 'string',
+					'enum'     => self::AS_LISTS,
+					'required' => true,
+				),
+				'group'  => array(
+					'type'      => 'string',
+					'maxLength' => 255,
+				),
+				'hook'   => array(
+					'type'      => 'string',
+					'maxLength' => 191,
+				),
+			) + self::paging()
+		);
 		$rest->route(
 			'/log',
 			'GET',
 			'manage_options',
 			array( $this, 'list_runs' ),
 			array(
-				'hook'     => array(
+				'hook'   => array(
 					'type'      => 'string',
 					'maxLength' => 191,
 				),
-				'status'   => array(
+				'status' => array(
 					'type'    => 'string',
 					'pattern' => '^[a-z_]{1,16}$',
 				),
-				'page'     => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-				),
-				'per_page' => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-					'maximum' => self::MAX_PER_PAGE,
-				),
-			)
+			) + self::paging()
+		);
+	}
+
+	/**
+	 * The `page` and `per_page` schemas every list route shares.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	private static function paging(): array {
+		return array(
+			'page'     => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+			),
+			'per_page' => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'maximum' => self::MAX_PER_PAGE,
+			),
+		);
+	}
+
+	/**
+	 * One page of Action Scheduler's past-due or failed actions (F5), filtered by exact group and
+	 * hook. Without Action Scheduler, `available` is false and the list is empty, as /as/summary does.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, rows: array<int, array<string, mixed>>}
+	 */
+	public function list_actions( WP_REST_Request $request ): array {
+		$args      = ActionSchedulerAdapter::list_args( $request->get_params() );
+		$available = $this->queue->is_available();
+		$result    = array(
+			'total' => 0,
+			'rows'  => array(),
+		);
+		if ( $available ) {
+			$result = 'failed' === $request->get_param( 'status' ) ? $this->queue->failed( $args ) : $this->queue->past_due( $args );
+		}
+		$now = time();
+		return array(
+			'available' => $available,
+			'total'     => $result['total'],
+			'page'      => $args['page'],
+			'per_page'  => $args['per_page'],
+			'pages'     => (int) ceil( $result['total'] / $args['per_page'] ),
+			'rows'      => array_map( fn( array $row ): array => $this->present_action( $row, $now ), $result['rows'] ),
+		);
+	}
+
+	/**
+	 * Add the scheduled time in the site timezone and as a relative phrase (empty when unscheduled).
+	 *
+	 * @param array<string, mixed> $row Adapter row.
+	 * @param int                  $now Current time.
+	 * @return array<string, mixed>
+	 */
+	private function present_action( array $row, int $now ): array {
+		$scheduled = $row['scheduled'];
+		$distance  = null === $scheduled ? '' : human_time_diff( $scheduled, $now );
+		return $row + array(
+			'scheduled_local'    => null === $scheduled ? '' : wp_date( 'Y-m-d H:i:s T', $scheduled ),
+			/* translators: %s: time span such as "5 minutes". */
+			'scheduled_relative' => null === $scheduled ? '' : ( $scheduled <= $now ? sprintf( __( '%s ago', 'performant-cron-manager' ), $distance ) : sprintf( __( 'in %s', 'performant-cron-manager' ), $distance ) ),
 		);
 	}
 
