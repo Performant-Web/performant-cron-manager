@@ -71,7 +71,7 @@ final class Plugin {
 		global $wpdb;
 		$owners = new OwnerResolver();
 		$log    = new RunLog( $wpdb );
-		( new RestController( new CronReader(), $owners, $log ) )->add_to( $rest );
+		( new RestController( new CronReader(), $owners, $log, new MissedSchedule( $log ) ) )->add_to( $rest );
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
 		$rest->hook();
 
