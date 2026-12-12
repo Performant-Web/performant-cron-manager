@@ -128,6 +128,7 @@ final class AdminScreens {
 		}
 		return array(
 			'path'      => '/performant-cron/v1/events',
+			'runPath'   => '/performant-cron/v1/events/run',
 			'perPage'   => 50,
 			'schedules' => $schedules,
 			'statuses'  => $this->statuses(),
@@ -164,6 +165,7 @@ final class AdminScreens {
 			__( 'Next run', 'performant-cron-manager' ),
 			__( 'Arguments', 'performant-cron-manager' ),
 			__( 'Status', 'performant-cron-manager' ),
+			__( 'Actions', 'performant-cron-manager' ),
 		);
 		?>
 			<h2><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
@@ -174,6 +176,7 @@ final class AdminScreens {
 				<input type="search" id="perfcron-search" name="search" />
 				<button type="submit" class="button"><?php esc_html_e( 'Filter', 'performant-cron-manager' ); ?></button>
 			</form>
+			<div id="perfcron-run-result" class="perfcron-run-result" role="status" aria-live="polite"></div>
 			<p id="perfcron-events-state" class="perfcron-state" role="status" aria-live="polite"></p>
 			<table id="perfcron-events" class="widefat striped perfcron-table perfcron-events">
 				<thead><tr>
@@ -245,6 +248,18 @@ final class AdminScreens {
 			'next'     => __( 'Next page', 'performant-cron-manager' ),
 			/* translators: 1: current page, 2: number of pages. */
 			'pageOf'   => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
+			'runNow'   => __( 'Run now', 'performant-cron-manager' ),
+			/* translators: %s: hook name. */
+			'runLabel' => __( 'Run now: %s', 'performant-cron-manager' ),
+			'running'  => __( 'Running…', 'performant-cron-manager' ),
+			/* translators: 1: hook name, 2: what happened, for example "Ran in a background request." */
+			'ran'      => __( '%1$s: %2$s', 'performant-cron-manager' ),
+			/* translators: 1: hook name, 2: the error message with file:line. */
+			'failed'   => __( 'Failed: %1$s: %2$s', 'performant-cron-manager' ),
+			/* translators: %s: hook name. */
+			'notRun'   => __( '%s was not run.', 'performant-cron-manager' ),
+			/* translators: 1: hook name, 2: error message from the server. */
+			'runError' => __( 'Could not run %1$s: %2$s', 'performant-cron-manager' ),
 		);
 	}
 

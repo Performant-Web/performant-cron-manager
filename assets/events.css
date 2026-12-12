@@ -65,3 +65,7 @@
 .perfcron-error {
 	word-break: break-word;
 }
+
+.perfcron-run-result:empty {
+	display: none;
+}
