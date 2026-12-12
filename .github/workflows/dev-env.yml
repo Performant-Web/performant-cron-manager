@@ -109,9 +109,10 @@ jobs:
         if: always()
         run: |
           # The error 4 of 10 runs in factory#301 passed locally and CI's
-          # plugin-check job failed: suppress_filters in a WP_Query.
+          # plugin-check job failed: suppress_filters in a WP_Query. The ABSPATH
+          # guard keeps it the only Plugin Check error, so it's the one named.
           rm -rf /tmp/check-logs-kept && cp -R .check-logs /tmp/check-logs-kept 2>/dev/null || true
-          printf '<?php\nnew WP_Query( array( "suppress_filters" => true ) );\n' > src/perfcron-pc-probe.php
+          printf '<?php\ndefined( "ABSPATH" ) || exit;\nnew WP_Query( array( "suppress_filters" => true ) );\n' > src/perfcron-pc-probe.php
           if bin/check --full > /tmp/pc.txt; then
             cat /tmp/pc.txt
             echo "bin/check --full passed a Plugin Check error"
