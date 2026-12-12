@@ -1,6 +1,6 @@
 name: developer
 
-# The developer agent (factory#305 and #301): hourly, it takes this repo's
+# The developer agent (factory#305 and #301): every 30 minutes, it takes this repo's
 # next issue (the factory#275 queue first, then the oldest `ready`; never
 # `proposed` or `needs-human`) and works on it with Opus, as the
 # performant-agent app. Here because cm is public, so its minutes are free.
@@ -18,7 +18,9 @@ name: developer
 
 on:
   schedule:
-    - cron: "41 * * * *"
+    # Every 30 minutes (factory#305, DECISIONS row 83). Back to hourly if more
+    # than half the runs find nothing to do (the weekly scorecard says).
+    - cron: "11,41 * * * *"
   workflow_dispatch:
     inputs:
       issue:
@@ -27,6 +29,13 @@ on:
         default: ""
 
 permissions: {}
+
+# One run at a time: a run still going is never overlapped or cancelled, and
+# the next one waits. (GitHub keeps one waiting run; a newer one replaces it,
+# which only drops a slot that would have found the same queue.)
+concurrency:
+  group: developer
+  cancel-in-progress: false
 
 jobs:
   pick:
