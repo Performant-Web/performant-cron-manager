@@ -72,6 +72,7 @@ class MissedScheduleTest extends WP_UnitTestCase {
 			)
 		);
 		$date = gmdate( 'Y-m-d H:i:s', self::NOW - $seconds_late );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the only way to leave a past-dated post in `future`.
 		$wpdb->update(
 			$wpdb->posts,
 			array(
@@ -105,7 +106,7 @@ class MissedScheduleTest extends WP_UnitTestCase {
 		$this->assertSame( 'page', $item['post_type'] );
 		$this->assertSame( gmdate( 'c', self::NOW - 3600 ), $item['scheduled_gmt'] );
 		$this->assertSame( 3600, $item['seconds_late'] );
-		$this->assertSame( get_edit_post_link( $id, 'raw' ), $item['edit_link'] );
+		$this->assertSame( (string) get_edit_post_link( $id, 'raw' ), $item['edit_link'] );
 	}
 
 	public function test_only_public_post_types_are_found(): void {
@@ -120,7 +121,7 @@ class MissedScheduleTest extends WP_UnitTestCase {
 	}
 
 	public function test_other_statuses_are_not_found(): void {
-		self::factory()->post->create( array( 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', self::NOW - 3600 ) ) );
+		self::factory()->post->create( array( 'post_date_gmt' => '2020-01-01 00:00:00' ) );
 		self::factory()->post->create( array( 'post_status' => 'draft' ) );
 
 		$this->assertSame( array(), $this->missed->find() );

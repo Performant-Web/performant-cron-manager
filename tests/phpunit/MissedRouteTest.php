@@ -39,6 +39,7 @@ class MissedRouteTest extends WP_UnitTestCase {
 		global $wpdb;
 		$id   = self::factory()->post->create( array( 'post_status' => 'draft' ) );
 		$date = gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the only way to leave a past-dated post in `future`.
 		$wpdb->update(
 			$wpdb->posts,
 			array(
@@ -109,13 +110,14 @@ class MissedRouteTest extends WP_UnitTestCase {
 	 */
 	public function bad_ids(): array {
 		return array(
-			'missing'      => array( array() ),
-			'empty'        => array( array( 'ids' => array() ) ),
-			'not an array' => array( array( 'ids' => 5 ) ),
-			'zero'         => array( array( 'ids' => array( 0 ) ) ),
-			'negative'     => array( array( 'ids' => array( -3 ) ) ),
-			'text'         => array( array( 'ids' => array( 'abc' ) ) ),
-			'101 items'    => array( array( 'ids' => range( 1, 101 ) ) ),
+			'missing'   => array( array() ),
+			'empty'     => array( array( 'ids' => array() ) ),
+			// A scalar is accepted: WordPress reads it as a one-item list (rest_is_array()).
+			'an object' => array( array( 'ids' => array( 'id' => 5 ) ) ),
+			'zero'      => array( array( 'ids' => array( 0 ) ) ),
+			'negative'  => array( array( 'ids' => array( -3 ) ) ),
+			'text'      => array( array( 'ids' => array( 'abc' ) ) ),
+			'101 items' => array( array( 'ids' => range( 1, 101 ) ) ),
 		);
 	}
 
