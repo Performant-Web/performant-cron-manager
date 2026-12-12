@@ -34,6 +34,11 @@ namespace {
 		 * @param int|string $action_id Action id.
 		 */
 		abstract public function fetch_action( $action_id ): ActionScheduler_Action;
+
+		/**
+		 * @param string|int $action_id Action id.
+		 */
+		abstract public function delete_action( $action_id );
 	}
 
 	interface ActionScheduler_Schedule {
@@ -61,9 +66,18 @@ namespace {
 		abstract public function get_logs( $action_id );
 	}
 
+	abstract class ActionScheduler_Lock {
+		/**
+		 * @param string $lock_type Lock type.
+		 */
+		public function is_locked( $lock_type ): bool {}
+	}
+
 	abstract class ActionScheduler {
 		public static function store(): ActionScheduler_Store {}
 		public static function logger(): ActionScheduler_Logger {}
+
+		public static function lock(): ActionScheduler_Lock {}
 	}
 
 	/**

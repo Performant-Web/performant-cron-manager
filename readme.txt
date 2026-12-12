@@ -28,4 +28,5 @@ Performant Cron Manager is in development and not yet released.
 * Log tab: when the run-log table is missing, the error offers Repair, which creates the table again (existing rows are kept when it is there).
 * Settings tab (Tools > Cron Manager > Settings) with a Send test email button: it shows whether WordPress could send the email and, if not, the mail error. The last alert and test send results are shown there too.
 * WP-CLI: `wp performant-cron status` (is cron running, last run, event counts, problems with their fix; exits 1 when cron has stopped) and `wp performant-cron events` (every event with its owner and status; filter by status, owner or hook).
+* Action Scheduler clean-up (REST, for the screen's form): deletes complete, failed or canceled actions older than 7 days by default, 500 at a time through Action Scheduler's own store, never pending or in-progress; each batch is logged, and it waits while a queue runner holds Action Scheduler's lock.
 * Site Health: "Cron is running" and, when Action Scheduler is present, "No past-due actions" tests in Tools → Site Health, with the cause and fix of any problem.
