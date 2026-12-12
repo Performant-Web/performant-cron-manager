@@ -20,9 +20,10 @@
 // found, an API error) means stale.
 // The verdict is success, pending when the only thing missing is the
 // approval, or failure for a real problem, such as an approval label from
-// someone who isn't an approver, or needs-human taken off by one. The job is
-// the required risk-gate check, so pending fails it too (exitCode); the title
-// says which it is (#173).
+// someone who isn't an approver, or needs-human taken off by one. The verdict
+// is posted as the `risk-gate` commit status, which is the required check
+// (factory#305, DECISIONS row 82): pending shows yellow and still blocks the
+// merge, and red means a real problem. The job itself fails only on failure.
 // A WordPress release bump (only readme.txt's "Tested up to" line, upwards)
 // is low: it merges itself once the full matrix is green (WPORG.md, #124).
 // So is a dev-image pin bump (only docker/dev/pins.env's pin lines,
@@ -195,11 +196,38 @@ function judge( { labels, files, patches, events, author, approvers } ) {
 	return { tier, ok: true, state: 'success', title: message.slice( 0, -1 ), message };
 }
 
-// The Decide step's exit code, which is the required check's verdict: only
-// success passes. Waiting for an approval fails the check as well; GitHub
-// counts no other source for risk-gate (#173).
+// The required check is the `risk-gate` commit status this posts (factory#305),
+// not the job, so the job fails only for a real problem: waiting is pending,
+// and pending blocks the merge just as failure does. Anything unknown fails.
 export function exitCode( state ) {
-	return state === 'success' ? 0 : 1;
+	return state === 'success' || state === 'pending' ? 0 : 1;
+}
+
+// The `risk-gate` commit status for a verdict. Only success, pending and
+// failure: never neutral or skipped, which required checks treat as passing.
+export const CONTEXT = 'risk-gate';
+export function statusFor( r, targetUrl ) {
+	const state = [ 'success', 'pending' ].includes( r.state ) ? r.state : 'failure';
+	const text = String( r.title || r.message || state ).replace( /\s+/g, ' ' ).trim();
+	return {
+		state,
+		context: CONTEXT,
+		description: text.length > 140 ? `${ text.slice( 0, 139 ) }…` : text,
+		...( targetUrl ? { target_url: targetUrl } : {} ),
+	};
+}
+
+// Posts the status on the head commit. Throws if GitHub refuses, so the job
+// fails and the "Deciding…" pending status stays: never a stale success.
+async function postStatus( sha, body ) {
+	const res = await fetch( `https://api.github.com/repos/${ process.env.REPO }/statuses/${ sha }`, {
+		method: 'POST',
+		headers: { Authorization: `Bearer ${ process.env.GH_TOKEN }`, Accept: 'application/vnd.github+json' },
+		body: JSON.stringify( body ),
+	} );
+	if ( ! res.ok ) {
+		throw new Error( `POST statuses/${ sha }: ${ res.status } ${ await res.text() }` );
+	}
 }
 
 async function api( path ) {
@@ -272,9 +300,20 @@ async function main() {
 	if ( GITHUB_STEP_SUMMARY ) {
 		appendFileSync( GITHUB_STEP_SUMMARY, `### Risk tier: ${ r.tier }\n\n${ r.message }\n` );
 	}
+	const { GITHUB_SERVER_URL, GITHUB_RUN_ID, RISK_GATE_POSTED } = process.env;
+	const status = statusFor( r, GITHUB_RUN_ID ? `${ GITHUB_SERVER_URL || 'https://github.com' }/${ process.env.REPO }/actions/runs/${ GITHUB_RUN_ID }` : '' );
+	await postStatus( HEAD_SHA, status );
+	if ( RISK_GATE_POSTED ) {
+		// Tells the workflow's fallback step that this run posted the verdict.
+		appendFileSync( RISK_GATE_POSTED, `${ status.state }\n` );
+	}
+	console.log( `Posted ${ CONTEXT }: ${ status.state } (${ status.description })` );
 	process.exitCode = exitCode( r.state );
 	if ( r.state === 'success' ) {
 		console.log( r.message );
+	} else if ( r.state === 'pending' ) {
+		const clean = ( v ) => String( v ).replace( /[\r\n]+/g, ' ' ).replace( /::/g, ': ' );
+		console.log( `::notice title=${ clean( r.title ).replace( /,/g, ';' ) }::${ clean( r.message ) }` );
 	} else {
 		// The annotation is what the PR shows: its title says whether the gate
 		// only waits for an approval or found a problem.

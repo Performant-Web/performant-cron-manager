@@ -1,7 +1,7 @@
 name: risk-gate-labels
 
 # Label events for risk-gate (#119 item 2, #160). risk-gate.yml takes every
-# other pull_request event and posts the required risk-gate check run.
+# other pull_request event and posts the required risk-gate status.
 #
 # When a label the decision reads changes (`risk:*`, `needs-human`,
 # `lead-approved`, `mike-approved`: risk-gate.mjs GATE_LABELS), this re-runs

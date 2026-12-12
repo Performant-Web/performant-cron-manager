@@ -4,7 +4,7 @@
 // A gate label (risk:*, needs-human, lead-approved, mike-approved) can change
 // the verdict, but the label job reports nothing itself: it re-runs
 // risk-gate.yml's run for the head, which reads the labels as they are now and
-// posts the one risk-gate check run. A re-run keeps the run's created_at,
+// posts the one risk-gate commit status. A re-run keeps the run's created_at,
 // which risk-gate.mjs takes as the push time (#148), so an approval added
 // after the push stands.
 //
