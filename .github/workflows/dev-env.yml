@@ -148,7 +148,7 @@ jobs:
           grep -q '^http://localhost' /tmp/home.txt || status=1
           # --fast on one changed PHP file (against HEAD: the checkout is
           # shallow), so PHPCS writes its log.
-          echo '// trusted-copy probe' >> src/Plugin.php
+          echo '// Trusted-copy probe.' >> src/Plugin.php
           DEV_ROOT="$PWD" DEV_LOGS="$RUNNER_TEMP/check-logs" "$tools/bin/check" --fast --base HEAD > /tmp/trusted-check.txt || status=1
           git checkout -- src/Plugin.php
           cat /tmp/trusted-check.txt
