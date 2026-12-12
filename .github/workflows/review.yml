@@ -13,6 +13,11 @@ name: review
 # hand dispatch of another ref takes write access, the same trust as today;
 # the PR's own code is still never checked out.
 #
+# The guard and post scripts are Performant-Web/ci's ops/review-guard.mjs and
+# ops/review-post.mjs, checked out at a pinned commit (factory#328): one copy,
+# tested there against recorded API responses, shared by every plugin repo.
+# This file keeps only the wiring, and review.test.mjs keeps the contract.
+#
 # Three jobs, so the reviewer key and the model never meet:
 #   guard  : no secrets. Exits unless the PR is from this repo, by the team or
 #            our agent (author_association OWNER/MEMBER/COLLABORATOR, or
@@ -59,10 +64,15 @@ jobs:
       sha: ${{ steps.guard.outputs.sha }}
       tier: ${{ steps.guard.outputs.tier }}
     steps:
+      # The guard and post scripts: Performant-Web/ci's ops/, pinned by commit
+      # (factory#328; every plugin repo runs the same copy). Public, no token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: ${{ github.repository_owner }}/ci
+          ref: b6654092f71cd731fb4a418ab262acd967f971d8 # ops/alarms (#3)
+          path: _ci
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: ops
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -75,7 +85,7 @@ jobs:
           PR: ${{ inputs.pr }}
           HEAD_SHA: ${{ inputs.sha }}
           WAIT_MINUTES: "15"
-        run: node .github/scripts/review-guard.mjs
+        run: node _ci/ops/review-guard.mjs
 
   review:
     needs: guard
@@ -192,18 +202,22 @@ jobs:
           name: verdict
           path: verdict
 
+      # The guard and post scripts: Performant-Web/ci's ops/, pinned by commit
+      # (factory#328; every plugin repo runs the same copy). Public, no token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: base
+          repository: ${{ github.repository_owner }}/ci
+          ref: b6654092f71cd731fb4a418ab262acd967f971d8 # ops/alarms (#3)
+          path: _ci
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: ops
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
       # The reviewer key, minted only here: after the model has finished, in a
-      # job that runs nothing but main's review-post.mjs.
+      # job that runs nothing but ci's review-post.mjs (pinned above).
       - id: reviewer
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -222,4 +236,4 @@ jobs:
           SHA: ${{ needs.guard.outputs.sha }}
           TIER: ${{ needs.guard.outputs.tier }}
           VERDICT: verdict/verdict.md
-        run: node base/.github/scripts/review-post.mjs
+        run: node _ci/ops/review-post.mjs
