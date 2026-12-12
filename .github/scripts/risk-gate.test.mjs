@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { addedByReviewer, decide, exitCode, GATE_LABELS, isGateLabel, REVIEWER_APP } from './risk-gate.mjs';
+import { addedByReviewer, CONTEXT, decide, exitCode, GATE_LABELS, isGateLabel, REVIEWER_APP, statusFor } from './risk-gate.mjs';
 
 const APPROVERS = [ 'Mike-pw' ];
 const BOT = 'performant-agent[bot]';
@@ -364,9 +364,21 @@ test( 'state: needs-human removed by someone other than an approver is a failure
 // Waiting passes the Decide step only when the job posts the risk-gate check
 // run itself. A job that is the risk-gate check (Dependabot's runs, a workflow
 // from before #160) must fail while waiting, or the PR merges unapproved.
-test( 'exitCode: only success passes; waiting fails the required check too (#173)', () => {
+test( 'statusFor: success, pending or failure on the risk-gate context, never neutral or skipped (factory#305)', () => {
+	assert.equal( CONTEXT, 'risk-gate' );
+	assert.deepEqual( statusFor( { state: 'pending', title: 'Waiting for Mike' }, 'https://x/run' ), { state: 'pending', context: 'risk-gate', description: 'Waiting for Mike', target_url: 'https://x/run' } );
+	assert.equal( statusFor( { state: 'success', title: 'Low risk: no approval needed' } ).state, 'success' );
+	assert.equal( statusFor( { state: 'failure', title: 'x' } ).state, 'failure' );
+	for ( const odd of [ 'neutral', 'skipped', 'error', undefined ] ) {
+		assert.equal( statusFor( { state: odd, title: 'x' } ).state, 'failure', String( odd ) );
+	}
+	assert.equal( statusFor( { state: 'pending', title: 'y'.repeat( 300 ) } ).description.length, 140, 'GitHub caps descriptions at 140' );
+	assert.equal( 'target_url' in statusFor( { state: 'pending', title: 'x' }, '' ), false );
+} );
+
+test( 'exitCode: the job fails only for a real problem; the status carries pending (factory#305)', () => {
 	assert.equal( exitCode( 'success' ), 0 );
-	assert.equal( exitCode( 'pending' ), 1 );
+	assert.equal( exitCode( 'pending' ), 0 );
 	assert.equal( exitCode( 'failure' ), 1 );
 	assert.equal( exitCode( undefined ), 1 );
 } );

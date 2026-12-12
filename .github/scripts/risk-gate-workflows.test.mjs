@@ -1,8 +1,8 @@
 // Contract tests for the two risk-gate workflows (#119 item 2, #160). Run: node --test .github/scripts
 //
 // risk-gate.yml decides on every pull_request event except label events. Its
-// one job is named `risk-gate`, and that job's own check run is the required
-// check: success, or failure while the PR waits for its approval.
+// one job posts the `risk-gate` commit status, the required check: success,
+// pending while the PR waits for its approval, or failure (factory#305).
 // risk-gate-labels.yml takes the label events. For the labels the decision
 // reads (risk-gate.mjs GATE_LABELS) it re-runs the head's newest
 // risk-gate.yml run instead of reporting a result of its own, so there is one
@@ -72,16 +72,29 @@ test( 'risk-gate-labels.yml runs only on label events', () => {
 	assert.deepEqual( types( labels ), [ 'labeled', 'unlabeled' ] );
 } );
 
-// #173: the job's own check run is the required check, for every actor. No
-// Report step, no checks: write, no check run posted through the API.
-test( 'risk-gate.yml\'s job is risk-gate itself and posts no check run of its own', () => {
-	assert.equal( name( main ), 'risk-gate' );
+// factory#305: the required check is the `risk-gate` commit status. The job is
+// named so its check run never matches it, posts no check run through the API
+// (#173), and the decision runs from the base branch.
+test( 'risk-gate.yml posts the risk-gate status; its job is not called risk-gate', () => {
+	assert.equal( name( main ), 'risk-gate (decide)' );
+	assert.match( perms( main ), /^ {2}statuses: write/m );
 	assert.doesNotMatch( main, /checks: write/ );
 	assert.doesNotMatch( main, /risk-gate-report|check-runs|CHECK_RUN/ );
-	assert.doesNotMatch( main, /^ {6}- name: Report$/m );
+	assert.doesNotMatch( main, /state=(?:neutral|skipped)|conclusion/, 'never neutral or skipped: required checks treat them as passing' );
 	const decideStep = step( main, 'Decide' );
 	assert.match( decideStep, /run: node base\/\.github\/scripts\/risk-gate\.mjs$/m, 'the decision always runs from the base branch' );
-	assert.match( main.slice( main.indexOf( '      - name: Decide\n' ) ), /^ {8}run: node base\/\.github\/scripts\/risk-gate\.mjs\n?$/m, 'the decision is the last step, so its exit code is the verdict' );
+	const first = main.indexOf( '      - name: Mark deciding\n' );
+	assert.ok( first >= 0 && first < main.indexOf( '      - name: Decide\n' ), 'pending "Deciding…" is posted before anything can fail' );
+	assert.match( step( main, 'Mark deciding' ), /state=pending -f context=risk-gate/ );
+} );
+
+test( 'the fallback posts only when the base script posted nothing, and success only on success', () => {
+	const fb = main.slice( main.indexOf( "      - name: Post the base script's verdict\n" ) );
+	assert.ok( fb.length > 0 && ! /\n {6}- /.test( fb.slice( 1 ) ), 'it is the last step' );
+	assert.match( fb, /\[ -s "\$POSTED" \] && exit 0/ );
+	assert.match( fb, /if \[ "\$OUTCOME" = success \]; then state=success;.* else state=failure;/ );
+	assert.match( step( main, 'Decide' ), /RISK_GATE_POSTED: \$\{\{ runner\.temp \}\}\/risk-gate-posted/ );
+	assert.match( fb, /POSTED: \$\{\{ runner\.temp \}\}\/risk-gate-posted/ );
 } );
 
 test( 'no other workflow produces a check named risk-gate', async () => {
@@ -93,6 +106,7 @@ test( 'no other workflow produces a check named risk-gate', async () => {
 		}
 		const yml = readFileSync( new URL( f, dir ), 'utf8' );
 		assert.doesNotMatch( yml, /^ {4}name: (?:risk-gate|.*'risk-gate'.*)$/m, `${ f } has a job named risk-gate` );
+		assert.doesNotMatch( yml, /context[=:] ?['"]?risk-gate\b/, `${ f } posts a risk-gate status` );
 	}
 } );
 
