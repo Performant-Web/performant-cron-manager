@@ -1,4 +1,4 @@
-/* Events and Log tabs (SPEC §8 F2, F6). Colours are WordPress admin's own, so contrast follows core. */
+/* Events, Log and Action Scheduler tabs (SPEC §8 F2, F6, F5). Colours are WordPress admin's own, so contrast follows core. */
 .perfcron-filters {
 	display: flex;
 	flex-wrap: wrap;
@@ -33,7 +33,8 @@
 	color: #1d2327;
 }
 
-.perfcron-status-overdue {
+.perfcron-status-overdue,
+.perfcron-status-past-due {
 	background: #fcf9e8;
 	color: #614200;
 }

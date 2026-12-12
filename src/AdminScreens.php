@@ -9,8 +9,9 @@ namespace Performant\CronManager;
 
 /**
  * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Events (F2), filled by
- * assets/events.js from GET /events, and Log (F6, LogScreen). Only the open tab's script loads,
- * on top of assets/table.js, the list helpers both tabs share.
+ * assets/events.js from GET /events, Log (F6, LogScreen) and, only when Action Scheduler is
+ * loaded, Action Scheduler (F5, ActionSchedulerScreen). Only the open tab's script loads, on
+ * top of assets/table.js, the helpers the tabs share.
  */
 final class AdminScreens {
 
@@ -28,9 +29,10 @@ final class AdminScreens {
 	/**
 	 * Create the screens.
 	 *
-	 * @param LogScreen $log_screen The Log tab.
+	 * @param LogScreen             $log_screen The Log tab.
+	 * @param ActionSchedulerScreen $as_screen  The Action Scheduler tab.
 	 */
-	public function __construct( private LogScreen $log_screen ) {}
+	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -66,13 +68,15 @@ final class AdminScreens {
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
 		wp_register_script( self::TABLE_SCRIPT, $base . 'table.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
-		if ( 'log' === $this->current_tab() ) {
-			wp_enqueue_script( LogScreen::SCRIPT, $base . 'log.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
-			wp_add_inline_script( LogScreen::SCRIPT, 'window.perfcronLog = ' . wp_json_encode( $this->log_screen->screen_data() ) . ';', 'before' );
-			return;
-		}
-		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
-		wp_add_inline_script( self::SCRIPT, 'window.perfcronEvents = ' . wp_json_encode( $this->screen_data() ) . ';', 'before' );
+		$scripts = array(
+			'events' => array( self::SCRIPT, 'events.js', 'perfcronEvents', $this ),
+			'log'    => array( LogScreen::SCRIPT, 'log.js', 'perfcronLog', $this->log_screen ),
+			'as'     => array( ActionSchedulerScreen::SCRIPT, 'as.js', 'perfcronAs', $this->as_screen ),
+		);
+
+		list( $handle, $file, $global, $screen ) = $scripts[ $this->current_tab() ];
+		wp_enqueue_script( $handle, $base . $file, array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
+		wp_add_inline_script( $handle, 'window.' . $global . ' = ' . wp_json_encode( $screen->screen_data() ) . ';', 'before' );
 	}
 
 	/**
@@ -90,10 +94,15 @@ final class AdminScreens {
 	 * @return array<string, string>
 	 */
 	private function tabs(): array {
-		return array(
+		$tabs = array(
 			'events' => __( 'Events', 'performant-cron-manager' ),
 			'log'    => __( 'Log', 'performant-cron-manager' ),
 		);
+		// Only when a plugin has loaded Action Scheduler (SPEC F5); a class check, no query.
+		if ( $this->as_screen->is_available() ) {
+			$tabs['as'] = __( 'Action Scheduler', 'performant-cron-manager' );
+		}
+		return $tabs;
 	}
 
 	/**
@@ -145,8 +154,11 @@ final class AdminScreens {
 		echo '<div class="wrap perfcron">';
 		printf( '<h1>%s</h1>', esc_html__( 'Cron Manager', 'performant-cron-manager' ) );
 		$this->render_tabs();
-		if ( 'log' === $this->current_tab() ) {
+		$tab = $this->current_tab();
+		if ( 'log' === $tab ) {
 			$this->log_screen->render();
+		} elseif ( 'as' === $tab ) {
+			$this->as_screen->render();
 		} else {
 			$this->render_events();
 		}
