@@ -150,6 +150,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- **Log screen** (Tools → Cron Manager, the *Log* tab; decisions in §9 *Admin UI*): newest runs first, filtered by hook and status, 50 rows a page. Given no runs, it says "Nothing has run yet…"; given filters that match nothing, "No runs match these filters."; given a missing table, "Run log unavailable: table missing." (The Repair button is not built yet.)
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -193,6 +194,10 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 - Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
 - Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
+
+**Admin UI (Events and Log screens).** One Tools submenu, switched with WordPress's own tab bar (`nav-tab-wrapper`) and `?tab=` (`events`, the default, or `log`; any other value shows Events). Each tab is its own script (`assets/events.js`, `assets/log.js`) sharing `assets/events.css`; only the current tab's script loads. `LogScreen` holds the Log tab's labels and filter form so `AdminScreens` stays under 300 lines. Tables fill from the REST route with a loading, empty, no-match and error state, announced in one `role="status"` live region. Log columns: Time (site timezone, `Y-m-d H:i:s T`, with the UTC instant in `<time datetime>`), Hook, Owner (as stored: plugin slug or owner type), Duration (`N ms` under 1 s, else `N.N s`), Peak memory (`N KB` under 1 MB, else `N.N MB`), Status (OK, Failed, Skipped), Error (wrapped text, or "None"). Page size is 50 (max 100), as for Events.
+
+**`GET /log`**: parameters `hook` (part of a hook name, case-insensitive, at most 191 characters; `%` and `_` are literal), `status` (`ok`, `failed`, `skipped`), `page` (from 1), `per_page` (1–100, default 50). Returns `{ available, total, page, per_page, pages, rows }`, rows newest first (`started_at` then `id`), each with `id`, `hook`, `owner`, `started_at` (Unix time), `started_at_local`, `duration_ms`, `peak_mem_kb`, `status`, `error` (null for none) and `context`. `available` is false (and `rows` empty) when the table is missing; the route does not fail.
 
 **REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
 
