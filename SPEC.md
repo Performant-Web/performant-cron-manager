@@ -73,14 +73,14 @@ How these were chosen: competitor names and their WordPress.org tags (WP Crontro
 
 ## 6. Must never
 
-In addition to STANDARDS.md §1 (no nags, no telemetry without consent, no AI, licence failure never breaks free features, etc.):
+In addition to STANDARDS.md §1 (no nags, no telemetry at all, no AI, licence failure never breaks free features, etc.):
 
 1. **Never change another event's schedule as a side effect.** Run now, view, export and diagnose are read-only on the cron array. Only explicit edit, delete or reschedule actions write to it, and each one is logged.
 2. **Never run arbitrary PHP code.** No "PHP cron events" (a feature other managers have). Users can only run hooks that already exist.
 3. **Never activate, deactivate or delete other plugins**, and never touch files outside our own folder and uploads directory.
 4. **Never do work on normal front-end or admin page loads** beyond registering hooks and F8's stale-tick check (one comparison of an autoloaded option, no query). Bookkeeping happens only when `DOING_CRON` is true, or on our own admin screen.
 5. **Never let the log grow without bound.** There is a row cap and a time-based retention, both enforced in the same write path.
-6. **Never contact an outside server** unless the user turned on the Pro heartbeat or opt-in error reporting. Each is described in the readme.
+6. **Never contact an outside server.** Nothing leaves the site, opt-in or not (factory#339): no error reporting, no usage analytics. The one exception is the Pro heartbeat, in Pro, which the user turns on and the readme describes. Support gets its context from **Copy diagnostics** (§9, component 12), which the user pastes.
 7. **Never hide a failure.** If our own bookkeeping fails (table missing, write error), the status screen says so in red with the fix.
 
 ## 7. Scope: free and Pro
@@ -167,7 +167,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 
 ## 9. Design
 
-**Components** (product-specific; the shared core supplies settings, licensing, job runner, event log storage, status UI kit, diagnostics export, REST base, consent):
+**Components** (product-specific; the shared core supplies settings, licensing, job runner, event log storage, status UI kit, diagnostics export, REST base):
 
 | # | Component | Responsibility |
 | --- | --- | --- |
@@ -186,6 +186,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
+| 16 | `Diagnostics` | **Copy diagnostics** (factory#339): one button on our screen and in Site Health → Info that copies a plain-text block: WordPress, PHP, database and web server versions, our version and settings, active plugins and theme (names and versions only), cron and Action Scheduler state, the last 20 lines of our own log, and the detected problems with their causes. Nothing personal: no emails, no URLs beyond the home URL's scheme and host, no option values that could hold secrets. Works without JavaScript (a textarea to select all) and with a screen reader. Ships with v0.1 |
 
 Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
 
@@ -245,9 +246,9 @@ Edge cases to test: events with identical hooks and different arguments; events 
 
 ## 13. Privacy, security and outside connections
 
-- **Default: nothing leaves the site.** Email alerts go through the site's own `wp_mail`.
+- **Nothing leaves the site.** Email alerts go through the site's own `wp_mail`.
 - **Pro heartbeat** (opt-in, Pro only): the site registers its URL and a random token with the Heartbeat Worker. The Worker requests `https://site/wp-cron.php?doing_wp_cron` and stores response time and status. **This also runs cron** (it acts as an outside cron trigger), which helps low-traffic sites; the readme says so plainly. No content, user or order data. Readme section "External services" describes it, with links to terms and privacy.
-- Opt-in error reporting and usage analytics through the shared consent switch (CORE.md C9). Off until the user says yes.
+- **No telemetry, not even opt-in** (factory#339): no error reporting, no usage analytics, no consent switch. The Pro heartbeat above is the only outside call, and only in Pro. Support asks for the **Copy diagnostics** block (§9, component 16); the contact form and the readme say "paste your diagnostics".
 - Security: every REST route `manage_options` (network: `manage_network_options`) with nonce; Run now uses a signed one-time token on the loopback; no PHP-code events (§6).
 
 ## 14. Install, upgrade, deactivate, uninstall

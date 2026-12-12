@@ -11,6 +11,7 @@ Each item links to its SPEC flow. An item moves to Now only when the one before 
 5. F6 tick recorder + run log + retention (P7, P11).
 6. F1 overview + F4 diagnosis (P5).
 7. F9 lifecycle and uninstall (P8).
+8. Copy diagnostics button (SPEC §9 component 16, factory#339): the support channel, since nothing leaves the site. Cheap; ships with v0.1.
 
 ## Next (v0.2–v0.5: public free release on wordpress.org)
 

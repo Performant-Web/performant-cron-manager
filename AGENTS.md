@@ -44,7 +44,7 @@ Follow the factory's [`RISK.md`](https://github.com/Performant-Web/factory/blob/
 - Never modify the cron array except through `EventActions` (it logs every write).
 - Never call `do_action()` for a cron hook in an admin page request; use `SafeRunner` (its inline fallback is the only exception, and it logs as `run_now_inline`).
 - Never add an admin notice outside our own screens, a dashboard widget that is on by default, or an admin-bar item.
-- Never send data off the site outside the Pro heartbeat (in the Pro repo) and the consent-gated core reporter.
+- Never send data off the site. No telemetry, opt-in or not (factory#339); the Pro heartbeat, in the Pro repo, is the only outside call. Support context comes from the Copy diagnostics block the user pastes.
 - Never push to `main`, add `lead-approved` or `mike-approved` yourself, or change CI to make a failing test pass.
 
 ## Community contributions (this repo is public)
