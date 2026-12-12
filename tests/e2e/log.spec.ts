@@ -23,7 +23,7 @@ test.describe( 'Log screen', () => {
 	} );
 
 	test( 'is a tab next to Events, and only its own script loads', async ( { admin, page } ) => {
-		await admin.visitAdminPage( `tools.php?page=${ SLUG }` );
+		await admin.visitAdminPage( `tools.php?page=${ SLUG }&tab=events` );
 		const tabs = page.getByRole( 'navigation', { name: 'Cron Manager screens' } );
 		await expect( tabs.getByRole( 'link', { name: 'Events' } ) ).toHaveAttribute( 'aria-current', 'page' );
 		await expect( page.locator( 'script[src*="assets/log.js"]' ) ).toHaveCount( 0 );

@@ -86,7 +86,8 @@ final class Plugin {
 		}
 
 		if ( is_admin() ) {
-			( new AdminScreens( new LogScreen( $log ) ) )->hook();
+			$overview = new OverviewScreen( new CronReader(), $owners, $log, new ActionSchedulerAdapter() );
+			( new AdminScreens( new LogScreen( $log ), $overview ) )->hook();
 		}
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );

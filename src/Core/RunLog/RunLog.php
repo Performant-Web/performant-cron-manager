@@ -172,6 +172,21 @@ final class RunLog {
 	}
 
 	/**
+	 * Number of failed runs that started at or after $since, on the (status, started_at) index.
+	 * Null when the read failed (a missing table), so a failure never looks like "none".
+	 *
+	 * @param int $since Unix time.
+	 */
+	public function failures_since( int $since ): ?int {
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$count  = $this->db->get_var( $this->db->prepare( "SELECT COUNT(*) FROM {$this->table} WHERE status = 'failed' AND started_at >= %s", gmdate( 'Y-m-d H:i:s', $since ) ) ); // @phpstan-ignore argument.type
+		$failed = '' !== $this->db->last_error;
+		$this->db->suppress_errors( $suppress );
+		return null === $count || $failed ? null : (int) $count;
+	}
+
+	/**
 	 * Each hook the log holds, once, sorted: the Log screen's hook filter. Reads the (hook, started_at) index only.
 	 *
 	 * @param int $limit Most hooks to list.

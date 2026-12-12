@@ -8,9 +8,10 @@
 namespace Performant\CronManager;
 
 /**
- * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Events (F2), filled by
- * assets/events.js from GET /events, and Log (F6, LogScreen). Only the open tab's script loads,
- * on top of assets/table.js, the list helpers both tabs share.
+ * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Overview (F1, OverviewScreen,
+ * server-rendered, the default), Events (F2), filled by assets/events.js from GET /events, and
+ * Log (F6, LogScreen). Only the open tab's script loads, on top of assets/table.js, the list
+ * helpers the Events and Log tabs share.
  */
 final class AdminScreens {
 
@@ -28,9 +29,10 @@ final class AdminScreens {
 	/**
 	 * Create the screens.
 	 *
-	 * @param LogScreen $log_screen The Log tab.
+	 * @param LogScreen      $log_screen The Log tab.
+	 * @param OverviewScreen $overview   The Overview tab.
 	 */
-	public function __construct( private LogScreen $log_screen ) {}
+	public function __construct( private LogScreen $log_screen, private OverviewScreen $overview ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -65,6 +67,9 @@ final class AdminScreens {
 		}
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
+		if ( 'overview' === $this->current_tab() ) {
+			return; // Server-rendered: no script.
+		}
 		wp_register_script( self::TABLE_SCRIPT, $base . 'table.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		if ( 'log' === $this->current_tab() ) {
 			wp_enqueue_script( LogScreen::SCRIPT, $base . 'log.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
@@ -76,12 +81,12 @@ final class AdminScreens {
 	}
 
 	/**
-	 * The open tab: `events` unless `&tab=` names another one.
+	 * The open tab: `overview` unless `&tab=` names another one.
 	 */
 	public function current_tab(): string {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which tab to show.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
-		return array_key_exists( $tab, $this->tabs() ) ? $tab : 'events';
+		return array_key_exists( $tab, $this->tabs() ) ? $tab : 'overview';
 	}
 
 	/**
@@ -91,8 +96,9 @@ final class AdminScreens {
 	 */
 	private function tabs(): array {
 		return array(
-			'events' => __( 'Events', 'performant-cron-manager' ),
-			'log'    => __( 'Log', 'performant-cron-manager' ),
+			'overview' => __( 'Overview', 'performant-cron-manager' ),
+			'events'   => __( 'Events', 'performant-cron-manager' ),
+			'log'      => __( 'Log', 'performant-cron-manager' ),
 		);
 	}
 
@@ -104,7 +110,7 @@ final class AdminScreens {
 		printf( '<nav class="nav-tab-wrapper" aria-label="%s">', esc_attr__( 'Cron Manager screens', 'performant-cron-manager' ) );
 		foreach ( $this->tabs() as $tab => $label ) {
 			$url = add_query_arg( 'page', self::SLUG, admin_url( 'tools.php' ) );
-			$url = 'events' === $tab ? $url : add_query_arg( 'tab', $tab, $url );
+			$url = 'overview' === $tab ? $url : add_query_arg( 'tab', $tab, $url );
 			printf(
 				'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
 				esc_url( $url ),
@@ -145,7 +151,10 @@ final class AdminScreens {
 		echo '<div class="wrap perfcron">';
 		printf( '<h1>%s</h1>', esc_html__( 'Cron Manager', 'performant-cron-manager' ) );
 		$this->render_tabs();
-		if ( 'log' === $this->current_tab() ) {
+		$tab = $this->current_tab();
+		if ( 'overview' === $tab ) {
+			$this->overview->render();
+		} elseif ( 'log' === $tab ) {
 			$this->log_screen->render();
 		} else {
 			$this->render_events();

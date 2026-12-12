@@ -81,6 +81,23 @@ final class ActionSchedulerAdapter {
 	}
 
 	/**
+	 * Number of failed actions whose last attempt was at or after $since (the overview's "last 24 h").
+	 *
+	 * @param int $since Unix time.
+	 */
+	public function failed_since( int $since ): int {
+		return (int) ActionScheduler::store()->query_actions(
+			array(
+				'status'               => 'failed',
+				'last_attempt_date'    => as_get_datetime_object( $since ),
+				'last_attempt_compare' => '>=',
+				'per_page'             => -1,
+			),
+			'count'
+		);
+	}
+
+	/**
 	 * Everything GET /as/summary returns. Counts are null when Action Scheduler isn't there,
 	 * which is a normal state (the screen hides its tab), not an error.
 	 *
