@@ -177,6 +177,92 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The screen's query: filters by hook and status, newest first, one page at a time, with a total.
+	 */
+	public function test_query_filters_and_pages(): void {
+		$now = time();
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$this->log->record(
+				$this->row(
+					array(
+						'hook'       => $i <= 3 ? 'alpha' : 'beta',
+						'status'     => 2 === $i ? 'failed' : 'ok',
+						'started_at' => gmdate( 'Y-m-d H:i:s', $now - $i * 60 ),
+					)
+				)
+			);
+		}
+
+		$all = $this->log->query( array(), 1, 2 );
+		$this->assertSame( 5, $all['total'] );
+		$this->assertCount( 2, $all['rows'] );
+		$this->assertSame( gmdate( 'Y-m-d H:i:s', $now - 60 ), $all['rows'][0]['started_at'], 'newest first' );
+
+		$page3 = $this->log->query( array(), 3, 2 );
+		$this->assertCount( 1, $page3['rows'] );
+		$this->assertSame( 'beta', $page3['rows'][0]['hook'] );
+
+		$alpha = $this->log->query( array( 'hook' => 'alpha' ), 1, 50 );
+		$this->assertSame( 3, $alpha['total'] );
+
+		$failed = $this->log->query(
+			array(
+				'hook'   => 'alpha',
+				'status' => 'failed',
+			),
+			1,
+			50
+		);
+		$this->assertSame( 1, $failed['total'] );
+		$this->assertSame( 'failed', $failed['rows'][0]['status'] );
+	}
+
+	/**
+	 * Filter values are data, never SQL.
+	 */
+	public function test_query_treats_filters_as_values(): void {
+		$this->log->record( $this->row() );
+		$result = $this->log->query( array( 'hook' => "x' OR '1'='1" ), 1, 50 );
+		$this->assertSame( 0, $result['total'] );
+		$this->assertSame( array(), $result['rows'] );
+	}
+
+	/**
+	 * A missing table gives an empty page, not an error.
+	 */
+	public function test_query_when_table_missing(): void {
+		$this->log->drop_table();
+		$this->assertSame(
+			array(
+				'total' => 0,
+				'rows'  => array(),
+			),
+			$this->log->query( array(), 1, 50 )
+		);
+	}
+
+	/**
+	 * SPEC §9: our own daily perfcron_prune_log event, scheduled once, and it prunes when it runs.
+	 */
+	public function test_daily_prune_event_is_scheduled_once_and_prunes(): void {
+		wp_clear_scheduled_hook( RunLog::PRUNE_HOOK );
+		$this->log->schedule_prune();
+		$this->log->schedule_prune();
+		$event = wp_get_scheduled_event( RunLog::PRUNE_HOOK );
+		$this->assertNotFalse( $event );
+		$this->assertSame( 'daily', $event->schedule );
+		$this->assertCount( 1, array_filter( _get_cron_array(), static fn( $hooks ) => isset( $hooks[ RunLog::PRUNE_HOOK ] ) ) );
+
+		$this->log->record( $this->row( array( 'started_at' => gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS ) ) ) );
+		$this->log->record( $this->row() );
+		$this->log->hook();
+		do_action( RunLog::PRUNE_HOOK ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- our own hook.
+		remove_all_actions( RunLog::PRUNE_HOOK );
+		$this->assertCount( 1, $this->log->recent( 10 ) );
+		wp_clear_scheduled_hook( RunLog::PRUNE_HOOK );
+	}
+
+	/**
 	 * Defaults are the free tier: 7 days, 5,000 rows.
 	 */
 	public function test_defaults_are_the_free_limits(): void {
