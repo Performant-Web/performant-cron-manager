@@ -65,3 +65,39 @@
 .perfcron-error {
 	word-break: break-word;
 }
+
+/* Overview tab (SPEC §8 F1). The colour is a border only: the heading says the status in words. */
+.perfcron-overview {
+	margin: 16px 0;
+	padding: 4px 16px;
+	border-left: 4px solid #00a32a;
+	background: #fff;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.perfcron-overview-amber {
+	border-left-color: #dba617;
+}
+
+.perfcron-overview-red {
+	border-left-color: #d63638;
+}
+
+.perfcron-counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin: 0;
+}
+
+.perfcron-counts > div {
+	min-width: 200px;
+	padding: 8px 12px;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+}
+
+.perfcron-counts dd {
+	margin: 4px 0 0;
+	font-size: 1.5em;
+}
