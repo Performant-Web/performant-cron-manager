@@ -6,14 +6,31 @@ import { clearDebugLog, e2eActionScheduler, ourLogLines, readDebugLog } from './
 // with loading and error states. The tab's absence without Action Scheduler is in PHPUnit.
 const SLUG = 'performant-cron-manager';
 const SCREEN = `tools.php?page=${ SLUG }&tab=as`;
+// The standalone plugin (CI's companion, the dev image). CI's PHPUnit step reinstalls the tests
+// site, which leaves it inactive, so the spec activates it and puts it back as it found it.
+const ACTION_SCHEDULER = 'action-scheduler';
 
 test.describe( 'Action Scheduler tab', () => {
+	let activated = false;
+
 	test.beforeAll( async ( { requestUtils } ) => {
 		await requestUtils.activatePlugin( SLUG );
+		const plugins = ( await requestUtils.rest( { path: '/wp/v2/plugins' } ) ) as { plugin: string; status: string }[];
+		const plugin = plugins.find( ( item ) => item.plugin.split( '/' )[ 0 ] === ACTION_SCHEDULER );
+		expect( plugin, 'Action Scheduler is installed (CI companion, dev image)' ).toBeDefined();
+		if ( plugin?.status !== 'active' ) {
+			await requestUtils.activatePlugin( ACTION_SCHEDULER );
+			activated = true;
+		}
 		e2eActionScheduler( 'add' );
 	} );
 
-	test.afterAll( () => e2eActionScheduler( 'remove' ) );
+	test.afterAll( async ( { requestUtils } ) => {
+		e2eActionScheduler( 'remove' );
+		if ( activated ) {
+			await requestUtils.deactivatePlugin( ACTION_SCHEDULER );
+		}
+	} );
 
 	test.beforeEach( () => clearDebugLog() );
 
