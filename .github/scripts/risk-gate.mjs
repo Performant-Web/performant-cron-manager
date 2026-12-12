@@ -57,6 +57,18 @@ function lastAdder( events, name ) {
 	return adds.length ? adds[ adds.length - 1 ].actor?.login ?? null : null;
 }
 
+// `lead-approved` counts only when the performant-reviewer GitHub App added it
+// (review.yml, factory#305): never a label from Mike's account on an agent's
+// behalf. GitHub sets performed_via_github_app on the label event; an app's
+// slug is unique on GitHub, and only the app's own token makes its bot the
+// actor. Mike approves anything himself with mike-approved.
+export const REVIEWER_APP = 'performant-reviewer';
+export function addedByReviewer( events, name ) {
+	const adds = events.filter( ( e ) => e.event === 'labeled' && e.label?.name === name );
+	const last = adds[ adds.length - 1 ];
+	return !! last && last.performed_via_github_app?.slug === REVIEWER_APP && last.actor?.login === `${ REVIEWER_APP }[bot]`;
+}
+
 // Who last removed `name`, if that was someone who isn't an approver; else null.
 function removedByOther( events, name, approvers ) {
 	const changes = events.filter( ( e ) => ( e.event === 'labeled' || e.event === 'unlabeled' ) && e.label?.name === name );
@@ -170,11 +182,13 @@ function judge( { labels, files, patches, events, author, approvers } ) {
 		}
 		return { tier, ok: false, state: 'pending', title: tier === 'medium' ? 'Waiting for the lead' : 'Waiting for Mike', message: waiting };
 	}
-	// Any accepted label added by an approver passes; otherwise name the first
-	// one that wasn't.
-	const approved = present.find( ( a ) => approvers.includes( lastAdder( events, a ) ) );
+	// mike-approved counts from an approver, lead-approved only from the
+	// reviewer app; otherwise name the first label that didn't count.
+	const counts = ( a ) => ( a === 'lead-approved' ? addedByReviewer( events, a ) : approvers.includes( lastAdder( events, a ) ) );
+	const approved = present.find( counts );
 	if ( ! approved ) {
-		const message = `${ present[ 0 ] } was added by '${ lastAdder( events, present[ 0 ] ) }', not ${ approvers.join( ' or ' ) }.`;
+		const who = present[ 0 ] === 'lead-approved' ? `the ${ REVIEWER_APP } app` : approvers.join( ' or ' );
+		const message = `${ present[ 0 ] } was added by '${ lastAdder( events, present[ 0 ] ) }', not ${ who }.`;
 		return { tier, ok: false, state: 'failure', title: message, message };
 	}
 	const message = approved === 'mike-approved' ? 'Approved by Mike.' : 'Approved by the lead.';

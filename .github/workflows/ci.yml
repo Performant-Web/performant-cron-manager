@@ -177,3 +177,21 @@ jobs:
         with:
           build-dir: ./dist/performant-cron-manager
           slug: performant-cron-manager
+
+  # factory#305: once every leg is green, ask review.yml (as it is on main) to
+  # review this PR. Only for PRs from this repo: a fork PR's token can't
+  # dispatch, and review.yml's own guard refuses it anyway. Not a required
+  # check, and nothing here holds a secret.
+  request-review:
+    needs: [lint, stack, plugin-check]
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh workflow run review.yml -R "$GITHUB_REPOSITORY" -f pr="$PR" -f sha="$SHA"
