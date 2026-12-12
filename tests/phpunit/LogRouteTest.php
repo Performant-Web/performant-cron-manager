@@ -148,6 +148,104 @@ class LogRouteTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $data['runs'] );
 	}
 
+	public function test_a_failed_query_is_an_error_not_an_empty_log(): void {
+		$this->add( 'a_hook', 'ok', 60 );
+		$break    = static fn( string $sql ): string => str_replace( 'perfcron_log WHERE', 'perfcron_log_gone WHERE', $sql );
+		add_filter( 'query', $break );
+		$response = $this->get();
+		remove_filter( 'query', $break );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'perfcron_log_query_failed', $response->get_data()['code'] );
+	}
+
+	public function test_runs_in_the_same_second_are_newest_first(): void {
+		$second = gmdate( 'Y-m-d H:i:s', time() - 30 );
+		foreach ( array( 'first_hook', 'second_hook', 'third_hook' ) as $hook ) {
+			$this->log->record(
+				array(
+					'hook'       => $hook,
+					'started_at' => $second,
+					'status'     => 'ok',
+				)
+			);
+		}
+
+		$hooks = array_column( $this->get()->get_data()['runs'], 'hook' );
+
+		$this->assertSame( array( 'third_hook', 'second_hook', 'first_hook' ), $hooks );
+	}
+
+	public function test_a_page_past_the_last_is_empty_with_the_real_total(): void {
+		$this->add( 'a_hook', 'ok', 60 );
+		$this->add( 'b_hook', 'ok', 120 );
+
+		$data = $this->get(
+			array(
+				'per_page' => 1,
+				'page'     => 5,
+			)
+		)->get_data();
+
+		$this->assertSame( array(), $data['runs'] );
+		$this->assertSame( 2, $data['total'] );
+		$this->assertSame( 2, $data['pages'] );
+		$this->assertSame( 5, $data['page'] );
+	}
+
+	public function test_local_start_time_uses_the_site_timezone(): void {
+		update_option( 'timezone_string', 'America/Toronto' );
+		$this->log->record(
+			array(
+				'hook'       => 'a_hook',
+				'started_at' => '2026-07-01 16:30:00',
+				'status'     => 'ok',
+			)
+		);
+
+		$run = $this->get()->get_data()['runs'][0];
+		update_option( 'timezone_string', '' );
+
+		$this->assertSame( strtotime( '2026-07-01 16:30:00 UTC' ), $run['started_at'] );
+		$this->assertSame( '2026-07-01 12:30:00 EDT', $run['started_at_local'] );
+	}
+
+	public function test_duration_and_memory_are_localised(): void {
+		global $wp_locale;
+		$this->log->record(
+			array(
+				'hook'        => 'slow_hook',
+				'started_at'  => gmdate( 'Y-m-d H:i:s', time() - 60 ),
+				'duration_ms' => 1234567,
+				'peak_mem_kb' => 20480,
+				'status'      => 'ok',
+			)
+		);
+		$this->log->record(
+			array(
+				'hook'        => 'fast_hook',
+				'started_at'  => gmdate( 'Y-m-d H:i:s', time() - 30 ),
+				'duration_ms' => 250,
+				'peak_mem_kb' => 512,
+				'status'      => 'ok',
+			)
+		);
+		$point                                     = $wp_locale->number_format['decimal_point'];
+		$thousands                                 = $wp_locale->number_format['thousands_sep'];
+		$wp_locale->number_format['decimal_point'] = ',';
+		$wp_locale->number_format['thousands_sep'] = '.';
+
+		$runs                                      = $this->get()->get_data()['runs'];
+		$wp_locale->number_format['decimal_point'] = $point;
+		$wp_locale->number_format['thousands_sep'] = $thousands;
+
+		// Under a second in milliseconds, then seconds with one decimal; sizes through size_format().
+		$this->assertSame( '250 ms', $runs[0]['duration'] );
+		$this->assertSame( '512 KB', $runs[0]['peak_mem'] );
+		$this->assertSame( '1.234,6 s', $runs[1]['duration'] );
+		$this->assertSame( '20 MB', $runs[1]['peak_mem'] );
+	}
+
 	public function test_rejects_a_per_page_over_the_maximum(): void {
 		$response = $this->get( array( 'per_page' => 500 ) );
 		$this->assertSame( 400, $response->get_status() );

@@ -10,6 +10,7 @@ namespace Performant\CronManager;
 use Performant\CronManager\Core\Rest\Rest;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
+use WP_Error;
 use WP_REST_Request;
 
 /**
@@ -98,15 +99,16 @@ final class RestController {
 
 	/**
 	 * One page of the run log (F6), newest first. `available` is false when the table is missing,
-	 * so the screen can say so and offer Repair (SPEC §8 F6).
+	 * so the screen can say so and offer Repair (SPEC §8 F6). A failed query on an existing table
+	 * is an error: an empty page would wrongly say nothing has run.
 	 *
 	 * @param WP_REST_Request $request Request.
-	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, runs: array<int, array<string, mixed>>}
+	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, runs: array<int, array<string, mixed>>}|WP_Error
 	 */
-	public function list_runs( WP_REST_Request $request ): array {
-		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
-		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
-		$result   = $this->log->query(
+	public function list_runs( WP_REST_Request $request ): array|WP_Error {
+		$page      = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page  = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$result    = $this->log->query(
 			array(
 				'hook'   => (string) $request->get_param( 'hook' ),
 				'status' => (string) $request->get_param( 'status' ),
@@ -114,9 +116,17 @@ final class RestController {
 			$page,
 			$per_page
 		);
+		$available = null !== $result;
+		if ( ! $available && $this->log->table_exists() ) {
+			return new WP_Error( 'perfcron_log_query_failed', __( 'The run log could not be read.', 'performant-cron-manager' ), array( 'status' => 500 ) );
+		}
+		$result ??= array(
+			'total' => 0,
+			'rows'  => array(),
+		);
 		$now      = time();
 		return array(
-			'available' => $this->log->table_exists(),
+			'available' => $available,
 			'total'     => $result['total'],
 			'page'      => $page,
 			'per_page'  => $per_page,
@@ -223,11 +233,37 @@ final class RestController {
 			/* translators: %s: time span such as "5 minutes". */
 			'started_at_relative' => sprintf( __( '%s ago', 'performant-cron-manager' ), human_time_diff( $started, $now ) ),
 			'duration_ms'         => (int) $row['duration_ms'],
+			'duration'            => $this->duration( (int) $row['duration_ms'] ),
 			'peak_mem_kb'         => (int) $row['peak_mem_kb'],
+			'peak_mem'            => $this->size( (int) $row['peak_mem_kb'] * KB_IN_BYTES ),
 			'status'              => $row['status'],
 			'error'               => $row['error'],
 			'context'             => $row['context'],
 		);
+	}
+
+	/**
+	 * A duration in the site's number format: milliseconds under a second, then seconds to one decimal.
+	 *
+	 * @param int $ms Milliseconds.
+	 */
+	private function duration( int $ms ): string {
+		if ( $ms < 1000 ) {
+			/* translators: %s: a number of milliseconds. */
+			return sprintf( __( '%s ms', 'performant-cron-manager' ), number_format_i18n( $ms ) );
+		}
+		/* translators: %s: a number of seconds, such as 1.5. */
+		return sprintf( __( '%s s', 'performant-cron-manager' ), number_format_i18n( $ms / 1000, 1 ) );
+	}
+
+	/**
+	 * A size through size_format(), with one decimal only for megabytes and up that aren't whole.
+	 *
+	 * @param int $bytes Bytes.
+	 */
+	private function size( int $bytes ): string {
+		$decimals = ( $bytes >= MB_IN_BYTES && 0 !== $bytes % MB_IN_BYTES ) ? 1 : 0;
+		return (string) size_format( $bytes, $decimals );
 	}
 
 	/**
