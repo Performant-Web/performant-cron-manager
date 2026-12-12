@@ -17,3 +17,4 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Run log: Tools → Cron Manager → Log lists recent cron runs with time, hook, owner, duration, peak memory and errors, filtered by hook and status.

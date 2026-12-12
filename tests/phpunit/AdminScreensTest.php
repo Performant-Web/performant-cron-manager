@@ -10,6 +10,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\AdminScreens;
+use Performant\CronManager\LogScreen;
 use WP_UnitTestCase;
 
 /**
@@ -101,6 +102,39 @@ class AdminScreensTest extends WP_UnitTestCase {
 		foreach ( array( 'Hook', 'Owner', 'Recurrence', 'Next run', 'Arguments', 'Status' ) as $column ) {
 			$this->assertStringContainsString( '>' . $column . '</th>', $html );
 		}
+	}
+
+	public function test_the_log_view_loads_its_own_script_only(): void {
+		$_GET['view'] = 'log';
+		$this->assertSame( 'log', $this->screens->view() );
+		$this->screens->add_menu();
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+		unset( $_GET['view'] );
+
+		$this->assertTrue( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		wp_dequeue_script( LogScreen::SCRIPT );
+		wp_deregister_script( LogScreen::SCRIPT );
+	}
+
+	public function test_views_default_to_events_and_ignore_unknown_values(): void {
+		$this->assertSame( 'events', $this->screens->view() );
+		$_GET['view'] = 'nonsense';
+		$this->assertSame( 'events', $this->screens->view() );
+		unset( $_GET['view'] );
+	}
+
+	public function test_render_has_a_tab_for_each_view_and_marks_the_current_one(): void {
+		$_GET['view'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		unset( $_GET['view'] );
+
+		$this->assertMatchesRegularExpression( '/<a[^>]+class="nav-tab nav-tab-active"[^>]+aria-current="page"[^>]*>Log<\/a>/', $html );
+		$this->assertMatchesRegularExpression( '/<a[^>]+class="nav-tab"[^>]*>Events<\/a>/', $html );
+		$this->assertStringContainsString( 'id="perfcron-log"', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
 	}
 
 	public function test_render_refuses_without_capability(): void {

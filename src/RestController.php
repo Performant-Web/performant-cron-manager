@@ -8,16 +8,19 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
+use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), GET /log (F6), POST /diagnose (F4).
  */
 final class RestController {
 
-	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
-	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+	private const STATUSES     = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
+	private const OWNERS       = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+	private const RUN_STATUSES = array( 'ok', 'failed' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -28,8 +31,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log (F6).
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -63,7 +67,85 @@ final class RestController {
 				),
 			)
 		);
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_log' ),
+			array(
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191,
+				),
+				'status'   => array(
+					'type' => 'string',
+					'enum' => self::RUN_STATUSES,
+				),
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => self::MAX_PER_PAGE,
+				),
+			)
+		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+	}
+
+	/**
+	 * Recent cron runs, newest first (F6). 503 when the table is missing, so the screen says so instead of "no runs".
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{total: int, page: int, per_page: int, pages: int, rows: array<int, array<string, mixed>>}|WP_Error
+	 */
+	public function list_log( WP_REST_Request $request ): array|WP_Error {
+		if ( ! $this->log->table_exists() ) {
+			return new WP_Error( 'perfcron_log_unavailable', __( 'Run log unavailable: table missing.', 'performant-cron-manager' ), array( 'status' => 503 ) );
+		}
+		$filters  = array_filter(
+			array(
+				'hook'   => $request->get_param( 'hook' ),
+				'status' => $request->get_param( 'status' ),
+			),
+			static fn( $value ): bool => null !== $value && '' !== $value
+		);
+		$page     = (int) ( $request->get_param( 'page' ) ?? 1 );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$found    = $this->log->page( $filters, $page, $per_page );
+
+		return array(
+			'total'    => $found['total'],
+			'page'     => $page,
+			'per_page' => $per_page,
+			'pages'    => (int) ceil( $found['total'] / $per_page ),
+			'rows'     => array_map( array( $this, 'present_run' ), $found['rows'] ),
+		);
+	}
+
+	/**
+	 * Shape one run for the screen. The owner is the one stored when the hook ran, not the current one.
+	 *
+	 * @param array<string, mixed> $row Row from the run log.
+	 * @return array<string, mixed>
+	 */
+	private function present_run( array $row ): array {
+		$started = (int) strtotime( $row['started_at'] . ' UTC' );
+		return array(
+			'id'            => (int) $row['id'],
+			'run_id'        => $row['run_id'],
+			'hook'          => $row['hook'],
+			'owner'         => $row['owner'],
+			'started'       => $started,
+			'started_local' => wp_date( 'Y-m-d H:i:s T', $started ),
+			'duration_ms'   => (int) $row['duration_ms'],
+			'peak_mem_kb'   => (int) $row['peak_mem_kb'],
+			'status'        => $row['status'],
+			'error'         => $row['error'],
+			'context'       => $row['context'],
+		);
 	}
 
 	/**

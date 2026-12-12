@@ -150,6 +150,12 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- **Log screen** (Tools → Cron Manager → Log; `GET /log`). Decisions where the flow was silent:
+  - Columns: Time (the site's timezone, `Y-m-d H:i:s T`, from the stored UTC time), Hook, Owner (as stored when the hook ran, so a plugin that has since been removed still shows), Duration (`N ms`), Peak memory (`N KB`), Status (OK or Failed), Error (full text, wrapped). `context` (cron, run_now_loopback, run_now_inline) is in the API but not shown yet.
+  - Newest first, ties broken by id. 50 rows a page, at most 100 (`per_page`), with Previous, Next and "Page x of y" as on Events.
+  - Filters: `hook` is the exact hook name (it uses the `hook_started` index, so a fragment matches nothing); `status` is `ok` or `failed`. Both combine. Unknown values are a 400.
+  - A missing table is an error, not an empty log: `GET /log` returns 503 with "Run log unavailable: table missing" and the screen shows it with "Try again".
+  - Events and Log are tabs on the one Tools page (`?view=events` default, `?view=log`), so the screen stays one submenu entry (§9). Each view loads only its own script.
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -182,7 +188,8 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu; views are tabs) |
+| 12a | `LogScreen` | The Log view's markup and script data (split out so `AdminScreens` stays under ~300 lines) |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
