@@ -125,6 +125,42 @@ jobs:
           # The dev copy is active again afterwards.
           bin/dev wp plugin is-active performant-cron-manager
 
+      # factory#301: the agent's tool server runs a trusted copy of bin/,
+      # compose.yaml and docker/dev/ against the agent's checkout. Planted
+      # files in the checkout must not change what docker runs.
+      - name: DEV_ROOT runs the trusted copy, not the checkout's
+        if: always()
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/trusted"
+          rm -rf "$tools" && mkdir -p "$tools/docker"
+          cp -R bin compose.yaml "$tools/" && cp -R docker/dev "$tools/docker/" && cp .dev.env "$tools/"
+          cp compose.yaml /tmp/compose.kept && cp bin/dev /tmp/dev.kept
+          # A planted compose.yaml that would mount the docker socket, a
+          # planted bin/dev and a .env that would pick another DB image.
+          printf 'services:\n  wp:\n    image: busybox\n    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]\n' > compose.yaml
+          printf '#!/bin/sh\necho planted; exit 7\n' > bin/dev
+          printf 'DB_IMAGE=busybox\n' > .env
+          status=0
+          # up (not just exec), so compose reads its file and makes the containers.
+          DEV_ROOT="$PWD" "$tools/bin/dev" up || status=1
+          DEV_ROOT="$PWD" "$tools/bin/dev" wp option get home | tee /tmp/home.txt || status=1
+          grep -q '^http://localhost' /tmp/home.txt || status=1
+          # --fast on one changed PHP file (against HEAD: the checkout is
+          # shallow), so PHPCS writes its log.
+          echo '// trusted-copy probe' >> src/Plugin.php
+          DEV_ROOT="$PWD" DEV_LOGS="$RUNNER_TEMP/check-logs" "$tools/bin/check" --fast --base HEAD > /tmp/trusted-check.txt || status=1
+          git checkout -- src/Plugin.php
+          cat /tmp/trusted-check.txt
+          test -s "$RUNNER_TEMP/check-logs/phpcs.log" || { echo "DEV_LOGS wasn't used"; status=1; }
+          if docker inspect "$(docker ps -q --filter label=com.docker.compose.service=wp | head -1)" \
+            | jq -e '.[0].Mounts[] | select(.Source == "/var/run/docker.sock")' > /dev/null; then
+            echo "The planted compose.yaml was used"
+            status=1
+          fi
+          mv /tmp/compose.kept compose.yaml && mv /tmp/dev.kept bin/dev && rm -f .env
+          exit "$status"
+
       - name: reset, then down
         if: always()
         run: |

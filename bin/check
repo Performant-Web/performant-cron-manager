@@ -17,10 +17,14 @@
 # non-zero if anything failed.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# TOOLS and ROOT as in bin/dev: DEV_ROOT checks another checkout with this
+# copy's scripts; DEV_LOGS moves .check-logs.
+TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="${DEV_ROOT:-$TOOLS}"
+ROOT="$(cd "$ROOT" && pwd)"
 cd "$ROOT"
 
-LOGS="$ROOT/.check-logs"
+LOGS="${DEV_LOGS:-$ROOT/.check-logs}"
 PLUGIN=/var/www/html/wp-content/plugins/performant-cron-manager
 DEBUG_LOG=/var/www/html/wp-content/debug.log
 # The spec bin/check --fast runs when admin UI files change.
@@ -60,7 +64,7 @@ while [ $# -gt 0 ]; do
 done
 
 dev() {
-	"$ROOT/bin/dev" "$@"
+	"$TOOLS/bin/dev" "$@"
 }
 
 # in_stack COMMAND: bash -c in the plugin folder, inside the stack, as root.
@@ -359,7 +363,7 @@ main() {
 
 	check_debug_log "$offset"
 
-	echo "bin/check --$MODE: $([ "$FAILED" = 0 ] && echo PASS || echo FAIL) in $((SECONDS - start)) s (logs: .check-logs/)"
+	echo "bin/check --$MODE: $([ "$FAILED" = 0 ] && echo PASS || echo FAIL) in $((SECONDS - start)) s (logs: ${LOGS#"$ROOT"/}/)"
 	printf '%s\n' "${SUMMARY[@]}"
 	exit "$FAILED"
 }
