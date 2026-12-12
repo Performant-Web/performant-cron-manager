@@ -5,6 +5,8 @@
  * @package Performant\CronManager
  */
 
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals -- WordPress test-suite globals.
+
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\Core\Rest\Rest;
@@ -138,13 +140,13 @@ class MissedScheduleRouteTest extends WP_UnitTestCase {
 	 */
 	public static function bad_ids(): array {
 		return array(
-			'missing'    => array( array() ),
-			'empty'      => array( array( 'ids' => array() ) ),
-			'not a list' => array( array( 'ids' => 5 ) ),
-			'zero'       => array( array( 'ids' => array( 0 ) ) ),
-			'negative'   => array( array( 'ids' => array( -3 ) ) ),
-			'a string'   => array( array( 'ids' => array( 'abc' ) ) ),
-			'101 items'  => array( array( 'ids' => range( 1, 101 ) ) ),
+			'missing'   => array( array() ),
+			'empty'     => array( array( 'ids' => array() ) ),
+			'an object' => array( array( 'ids' => array( 'a' => 1 ) ) ),
+			'zero'      => array( array( 'ids' => array( 0 ) ) ),
+			'negative'  => array( array( 'ids' => array( -3 ) ) ),
+			'a string'  => array( array( 'ids' => array( 'abc' ) ) ),
+			'101 items' => array( array( 'ids' => range( 1, 101 ) ) ),
 		);
 	}
 

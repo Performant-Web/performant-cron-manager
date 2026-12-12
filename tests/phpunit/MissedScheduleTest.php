@@ -104,6 +104,8 @@ class MissedScheduleTest extends WP_UnitTestCase {
 
 	public function test_item_shape(): void {
 		$id = $this->future_post( 3600 );
+		// get_edit_post_link() is empty for a user who can't edit the post.
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 
 		$item = $this->missed->find( $this->now )[0];
 
