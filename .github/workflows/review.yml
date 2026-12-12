@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: b6654092f71cd731fb4a418ab262acd967f971d8 # ops/alarms (#3)
+          ref: 4eb3260cad2ee117a9546496dc931689078f6d9c # review-guard: team by login (ci#8)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
@@ -207,7 +207,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: b6654092f71cd731fb4a418ab262acd967f971d8 # ops/alarms (#3)
+          ref: 4eb3260cad2ee117a9546496dc931689078f6d9c # review-guard: team by login (ci#8)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
