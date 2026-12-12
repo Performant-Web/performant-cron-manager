@@ -152,8 +152,11 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
 
 **F7 Missed schedule.**
-- Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
-- "Publish now" publishes each one through `wp_publish_post` (so normal hooks fire), and logs it.
+- Detect posts of any public post type with status `future` and a publish date (`post_date_gmt`) more than 300 seconds in the past. Exactly 300 seconds is not missed. Oldest first, at most 100 per request. Each item: id, title, post type, scheduled time (GMT, ISO 8601), seconds late, edit link. On multisite, only the current site's posts.
+- "Publish now" publishes each one through `wp_publish_post` (so normal hooks fire), and logs it. Before publishing, each id is checked again: if it is no longer a missed `future` post of a public type (published, edited or rescheduled since it was listed), it is skipped and the reason is returned.
+- Each published post is logged: hook `publish_future_post`, owner `core`, status `ok`, context `missed_schedule`.
+- REST (`performant-cron/v1`, `manage_options`, nonce): `GET /missed` returns the list; `POST /missed/publish` takes `ids` (1–100 positive integers, JSON schema) and returns one result per id: `published`, or `skipped` with a reason (`not_found`, `not_future`, `not_public_type`, `not_missed`, `publish_failed`).
+- Back end and REST only in this release; the screen comes later.
 
 **F8 Free alert: cron stopped.**
 - If no cron tick has been recorded for 2 h (configurable 1–24 h), email the admin address once, then again only after recovery and a new failure.
@@ -190,11 +193,11 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
 
 **Data:**
-- Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
+- Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli|missed_schedule). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
 - Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
-**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
+**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`, `GET /missed`, `POST /missed/publish` (F7).
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 

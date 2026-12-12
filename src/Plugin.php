@@ -68,7 +68,7 @@ final class Plugin {
 		( new SettingsRoutes( self::settings() ) )->add_to( $rest );
 		global $wpdb;
 		$owners = new OwnerResolver();
-		( new RestController( new CronReader(), $owners ) )->add_to( $rest );
+		( new RestController( new CronReader(), $owners, new MissedSchedule( new RunLog( $wpdb ) ) ) )->add_to( $rest );
 		( new SafeRunner( new RunLog( $wpdb ), $owners ) )->add_to( $rest );
 		$rest->hook();
 

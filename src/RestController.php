@@ -12,7 +12,7 @@ use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), POST /diagnose (F4), GET /missed and POST /missed/publish (F7).
  */
 final class RestController {
 
@@ -26,10 +26,11 @@ final class RestController {
 	/**
 	 * Create the controller.
 	 *
-	 * @param CronReader    $reader   Cron array reader.
-	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param CronReader     $reader   Cron array reader.
+	 * @param OwnerResolver  $resolver Owner resolver.
+	 * @param MissedSchedule $missed   Missed-schedule finder and publisher (F7).
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private MissedSchedule $missed ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -64,6 +65,25 @@ final class RestController {
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+		$rest->route( '/missed', 'GET', 'manage_options', fn() => $this->missed->find() );
+		$rest->route(
+			'/missed/publish',
+			'POST',
+			'manage_options',
+			array( $this, 'publish_missed' ),
+			array(
+				'ids' => array(
+					'type'     => 'array',
+					'items'    => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
+					'minItems' => 1,
+					'maxItems' => MissedSchedule::LIMIT,
+					'required' => true,
+				),
+			)
+		);
 	}
 
 	/**
@@ -73,6 +93,16 @@ final class RestController {
 	 */
 	public function diagnose(): array {
 		return Diagnosis::for_site()->run();
+	}
+
+	/**
+	 * Publish the missed posts the user picked (F7). Each id is checked again before it is published.
+	 *
+	 * @param WP_REST_Request $request Request with an `ids` array.
+	 * @return array<int, array{id: int, status: string, reason?: string}>
+	 */
+	public function publish_missed( WP_REST_Request $request ): array {
+		return $this->missed->publish( (array) $request->get_param( 'ids' ) );
 	}
 
 	/**
