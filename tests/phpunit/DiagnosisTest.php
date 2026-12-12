@@ -246,4 +246,20 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'last_tick', 'spawn' ), array_keys( $by_id ) );
 		$this->assertSame( 'fail', $by_id['last_tick']['status'] );
 	}
+
+	public function test_for_site_without_the_spawn_test_makes_no_http_request(): void {
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			static function () use ( &$requests ) {
+				++$requests;
+				return new WP_Error( 'blocked', 'No HTTP in this test.' );
+			}
+		);
+
+		$report = Diagnosis::for_site( false )->run();
+
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'last_tick' ), array_column( $report['checks'], 'id' ) );
+		$this->assertSame( 0, $requests );
+	}
 }

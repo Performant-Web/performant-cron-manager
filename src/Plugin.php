@@ -7,6 +7,9 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Cli\Cli;
+use Performant\CronManager\Cli\EventRows;
+use Performant\CronManager\Cli\StatusReport;
 use Performant\CronManager\Core\Lifecycle\Lifecycle;
 use Performant\CronManager\Core\Rest\Rest;
 use Performant\CronManager\Core\Rest\SettingsRoutes;
@@ -77,6 +80,10 @@ final class Plugin {
 
 		( new TickRecorder( $log, $owners ) )->hook();
 		$log->hook();
+
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			Cli::register( new StatusReport( new CronReader(), $owners, new RunLog( $wpdb ) ), new EventRows( new CronReader(), $owners ) );
+		}
 
 		if ( is_admin() ) {
 			( new AdminScreens( new LogScreen( $log ) ) )->hook();

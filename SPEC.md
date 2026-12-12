@@ -7,7 +7,7 @@
 | Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
 | Status | draft (catalog status: idea → specced once approved) |
 | Category | `site-health-performance` |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-12 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
 | Research | [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md) |
 
@@ -195,6 +195,11 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
 **REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
+
+**WP-CLI** (`Cli`, in `src/Cli/`; registered only when WP-CLI runs, so it costs web requests nothing). Both commands are read-only, make no HTTP request, follow WP-CLI's own conventions (`--format=table|csv|json|yaml`, `--fields`, `--field`, enumerated options validated by WP-CLI) and reuse the screen's logic: `CronReader::matching()` gives the Events screen and the CLI the same owner, status, filters and order, and the dates and relative phrases match the screen (site timezone).
+- `wp performant-cron status`: one record: `status` (worst of the checks: pass, warn, fail, error), `last_tick` (site time, or `never`), `last_tick_relative`, `last_tick_age` (seconds, empty if never), `disable_wp_cron`, `alternate_wp_cron`, `events`, `overdue`, `paused`, `orphaned`, `next_event` (the next event still to come), `run_log` (`ok` or `missing`) and `problems` (ids of checks that didn't pass). The status comes from `Diagnosis::for_site( false )`: every F4 check except the loopback spawn test, which takes up to 10 s and belongs to the full diagnosis (`diagnose`). A missing run-log table is a `warn` problem with the fix (§6.7). Each problem is printed to STDERR as a warning with its cause and fix, so `--format=json` stays clean. **Exit code 1 when the status is `fail`** (like `wp core verify-checksums`), so it can drive a monitor; `warn` and `error` exit 0. Table and CSV show booleans as yes/no.
+- `wp performant-cron events [--status=<scheduled|overdue|paused|orphaned>] [--owner=<plugin|theme|mu-plugin|core|unknown|orphaned>] [--search=<text>]`: every matching event, soonest first, no paging (the shell pages). Default fields `hook, owner, status, next_run, next_run_relative, recurrence, args`; also `owner_type, owner_slug, timestamp, schedule, interval, key`. `recurrence` is the schedule name or `Non-repeating` (WP-CLI's `wp cron event list` wording). `--format=count` too. Always exits 0 (an empty list is not an error).
+- `log` and `diagnose` are not built yet; `diagnose` will include the spawn test.
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_overdue_grace` (seconds past due before an event shows as overdue; default 600), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 

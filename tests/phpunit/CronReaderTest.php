@@ -8,6 +8,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\CronReader;
+use Performant\CronManager\OwnerResolver;
 use WP_UnitTestCase;
 
 /**
@@ -152,5 +153,47 @@ class CronReaderTest extends WP_UnitTestCase {
 			CronReader::pause_key( 'perfcron_test_bin', array( "\xff" ) ),
 			CronReader::pause_key( 'perfcron_test_bin', array( "\xfe" ) )
 		);
+	}
+
+	public function test_matching_adds_owner_and_status_soonest_first(): void {
+		add_action( 'perfcron_test_handled', '__return_null' );
+		wp_schedule_single_event( time() + 3600, 'perfcron_test_handled', array( 'later' ) );
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_handled', array( 'late' ) );
+		wp_schedule_single_event( time() + 60, 'perfcron_test_nobody' );
+		wp_schedule_single_event( time() + 120, 'perfcron_test_handled', array( 'held' ) );
+		update_option( 'perfcron_paused_hooks', array( CronReader::pause_key( 'perfcron_test_handled', array( 'held' ) ) ), false );
+
+		$events = ( new CronReader() )->matching( new OwnerResolver(), time() );
+
+		$this->assertSame( array( 'overdue', 'orphaned', 'paused', 'scheduled' ), array_column( $events, 'status' ) );
+		$this->assertSame( 'core', $events[0]['owner']['type'], '__return_null lives in wp-includes.' );
+		$this->assertSame( 'orphaned', $events[1]['owner']['type'] );
+	}
+
+	public function test_matching_filters_by_status_owner_type_and_search(): void {
+		add_action( 'perfcron_test_handled', '__return_null' );
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_handled' );
+		wp_schedule_single_event( time() + 60, 'perfcron_test_nobody' );
+		$reader = new CronReader();
+		$owners = new OwnerResolver();
+
+		$this->assertSame( array( 'perfcron_test_handled' ), array_column( $reader->matching( $owners, time(), 'overdue' ), 'hook' ) );
+		$this->assertSame( array( 'perfcron_test_nobody' ), array_column( $reader->matching( $owners, time(), '', 'orphaned' ), 'hook' ) );
+		$this->assertSame( array( 'perfcron_test_nobody' ), array_column( $reader->matching( $owners, time(), '', '', 'NoBody' ), 'hook' ) );
+		$this->assertSame( array(), $reader->matching( $owners, time(), 'paused' ) );
+	}
+
+	public function test_matching_gives_late_events_the_overdue_grace(): void {
+		add_action( 'perfcron_test_handled', '__return_null' );
+		wp_schedule_single_event( time() - 5 * MINUTE_IN_SECONDS, 'perfcron_test_handled' );
+		$reader = new CronReader();
+
+		$this->assertSame( array( 'scheduled' ), array_column( $reader->matching( new OwnerResolver(), time() ), 'status' ), 'Five minutes late is within the 10-minute grace.' );
+
+		$grace    = static fn(): int => 60;
+		add_filter( 'perfcron_overdue_grace', $grace );
+		$statuses = array_column( $reader->matching( new OwnerResolver(), time() ), 'status' );
+		remove_filter( 'perfcron_overdue_grace', $grace );
+		$this->assertSame( array( 'overdue' ), $statuses, 'The CLI and the screen share perfcron_overdue_grace.' );
 	}
 }
