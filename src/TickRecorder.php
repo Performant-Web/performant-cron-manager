@@ -54,13 +54,22 @@ final class TickRecorder {
 	private string $run_id;
 
 	/**
+	 * Holds paused events' callbacks back during their run (SPEC §9 component 3).
+	 *
+	 * @var PauseGuard
+	 */
+	private PauseGuard $guard;
+
+	/**
 	 * Create a recorder.
 	 *
-	 * @param RunLog        $log    Where rows are written.
-	 * @param OwnerResolver $owners Who owns each hook.
+	 * @param RunLog          $log    Where rows are written.
+	 * @param OwnerResolver   $owners Who owns each hook.
+	 * @param PauseGuard|null $guard  Pause guard (a new one by default).
 	 */
-	public function __construct( private RunLog $log, private OwnerResolver $owners ) {
+	public function __construct( private RunLog $log, private OwnerResolver $owners, ?PauseGuard $guard = null ) {
 		$this->run_id = bin2hex( random_bytes( 8 ) );
+		$this->guard  = $guard ?? new PauseGuard();
 	}
 
 	/**
@@ -115,26 +124,32 @@ final class TickRecorder {
 	public function watch( array $hooks ): void {
 		foreach ( $hooks as $hook ) {
 			$this->owner_of[ $hook ] ??= $this->owners->resolve( $hook );
-			add_action( $hook, array( $this, 'start' ), PHP_INT_MIN, 0 );
+			// Every argument: the pause key is the hook plus the exact args (CronReader::pause_key()).
+			add_action( $hook, array( $this, 'start' ), PHP_INT_MIN, PHP_INT_MAX );
 			add_action( $hook, array( $this, 'finish' ), PHP_INT_MAX, 0 );
 		}
 	}
 
 	/**
-	 * First callback on a watched hook.
+	 * First callback on a watched hook. A paused event's callbacks are held back until finish().
+	 *
+	 * @param mixed ...$args Arguments the hook was fired with.
 	 */
-	public function start(): void {
-		$this->running[] = array( (string) current_filter(), microtime( true ) );
+	public function start( ...$args ): void {
+		$hook = (string) current_filter();
+		$this->guard->hold( $hook, $args );
+		$this->running[] = array( $hook, microtime( true ) );
 	}
 
 	/**
-	 * Last callback on a watched hook: the run succeeded.
+	 * Last callback on a watched hook: the run succeeded, or was skipped because it is paused.
 	 */
 	public function finish(): void {
-		$hook = (string) current_filter();
+		$hook    = (string) current_filter();
+		$skipped = $this->guard->release( $hook );
 		for ( $i = count( $this->running ) - 1; $i >= 0; $i-- ) {
 			if ( $this->running[ $i ][0] === $hook ) {
-				$this->add_row( $hook, $this->running[ $i ][1], 'ok', null );
+				$this->add_row( $hook, $this->running[ $i ][1], $skipped ? 'skipped' : 'ok', $skipped ? __( 'Paused: its callbacks did not run.', 'performant-cron-manager' ) : null );
 				array_splice( $this->running, $i, 1 );
 				return;
 			}
@@ -182,7 +197,7 @@ final class TickRecorder {
 	 *
 	 * @param string      $hook    Hook name.
 	 * @param float       $started Start time.
-	 * @param string      $status  ok or failed.
+	 * @param string      $status  ok, skipped or failed.
 	 * @param string|null $error   Error message.
 	 */
 	private function add_row( string $hook, float $started, string $status, ?string $error ): void {

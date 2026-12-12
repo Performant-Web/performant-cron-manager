@@ -76,6 +76,7 @@ final class Plugin {
 		$log    = new RunLog( $wpdb );
 		( new RestController( new CronReader(), $owners, $log, new ActionSchedulerAdapter() ) )->add_to( $rest );
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
+		( new EventActions( $log, $owners ) )->add_to( $rest );
 		$rest->hook();
 
 		( new TickRecorder( $log, $owners ) )->hook();
