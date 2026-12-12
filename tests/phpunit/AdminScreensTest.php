@@ -9,6 +9,8 @@
 
 namespace Performant\CronManager\Tests;
 
+use Performant\CronManager\ActionSchedulerAdapter;
+use Performant\CronManager\ActionSchedulerScreen;
 use Performant\CronManager\AdminScreens;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\LogScreen;
@@ -34,12 +36,24 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$_registered_pages = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'dashboard' );
+		$this->screens = $this->screens( true );
+	}
+
+	/**
+	 * Screens with Action Scheduler present or not.
+	 *
+	 * @param bool $action_scheduler Whether the adapter reports Action Scheduler as loaded.
+	 */
+	private function screens( bool $action_scheduler ): AdminScreens {
 		global $wpdb;
-		$this->screens = new AdminScreens( new LogScreen( new RunLog( $wpdb ) ) );
+		return new AdminScreens(
+			new LogScreen( new RunLog( $wpdb ) ),
+			new ActionSchedulerScreen( new ActionSchedulerAdapter( static fn(): bool => $action_scheduler ) )
+		);
 	}
 
 	public function tear_down() {
-		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
+		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
 			wp_dequeue_script( $handle );
 			wp_deregister_script( $handle );
 		}
@@ -113,6 +127,59 @@ class AdminScreensTest extends WP_UnitTestCase {
 
 		$_GET['tab'] = 'nope';
 		$this->assertSame( 'events', $this->screens->current_tab() );
+	}
+
+	public function test_action_scheduler_tab_is_listed_when_action_scheduler_is_loaded(): void {
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+
+		$this->assertMatchesRegularExpression( '/<a href="[^"]*tab=as"[^>]*>Action Scheduler<\/a>/', $html );
+
+		$_GET['tab'] = 'as';
+		$this->assertSame( 'as', $this->screens->current_tab() );
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<a href="[^"]*tab=as"[^>]*nav-tab-active[^>]*aria-current="page"[^>]*>Action Scheduler<\/a>/', $html );
+		$this->assertStringContainsString( 'id="perfcron-as"', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
+	}
+
+	public function test_without_action_scheduler_there_is_no_tab_and_tab_as_shows_events(): void {
+		$screens     = $this->screens( false );
+		$_GET['tab'] = 'as';
+
+		$this->assertSame( 'events', $screens->current_tab() );
+		ob_start();
+		$screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertStringNotContainsString( 'tab=as', $html );
+		$this->assertStringNotContainsString( 'Action Scheduler', $html );
+		$this->assertStringContainsString( 'id="perfcron-events"', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-as"', $html );
+	}
+
+	public function test_action_scheduler_tab_enqueues_only_its_own_script(): void {
+		$this->screens->add_menu();
+		$_GET['tab'] = 'as';
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+
+		$this->assertTrue( wp_script_is( ActionSchedulerScreen::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+		$this->assertContains( AdminScreens::TABLE_SCRIPT, wp_scripts()->registered[ ActionSchedulerScreen::SCRIPT ]->deps );
+		$this->assertStringContainsString( 'perfcronAs', implode( '', wp_scripts()->get_data( ActionSchedulerScreen::SCRIPT, 'before' ) ) );
+	}
+
+	public function test_without_action_scheduler_tab_as_enqueues_the_events_script(): void {
+		$screens = $this->screens( false );
+		$screens->add_menu();
+		$_GET['tab'] = 'as';
+		$screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+
+		$this->assertTrue( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( ActionSchedulerScreen::SCRIPT, 'enqueued' ) );
 	}
 
 	public function test_screen_data_has_labels_and_schedules(): void {
