@@ -8,16 +8,20 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), POST /diagnose (F4), GET /log (F6).
  */
 final class RestController {
 
 	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
 	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+
+	// What TickRecorder and SafeRunner write to the run log.
+	public const RUN_STATUSES = array( 'ok', 'failed' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -28,8 +32,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log (F6).
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -64,6 +69,76 @@ final class RestController {
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_log' ),
+			array(
+				'status'   => array(
+					'type' => 'string',
+					'enum' => self::RUN_STATUSES,
+				),
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191, // The column's width.
+				),
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => self::MAX_PER_PAGE,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Recent runs from the run log, newest first, filtered by hook and status, one page at a time.
+	 * `available` is false when the table is missing (SPEC §6.7: report it, don't fail).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, rows: array<int, array<string, mixed>>}
+	 */
+	public function list_log( WP_REST_Request $request ): array {
+		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$result   = $this->log->page( trim( (string) $request->get_param( 'hook' ) ), (string) $request->get_param( 'status' ), $page, $per_page );
+		$total    = $result['total'] ?? 0;
+
+		return array(
+			'available' => null !== $result,
+			'total'     => $total,
+			'page'      => $page,
+			'per_page'  => $per_page,
+			'pages'     => (int) ceil( $total / $per_page ),
+			'rows'      => array_map( array( $this, 'present_run' ), $result['rows'] ?? array() ),
+		);
+	}
+
+	/**
+	 * Shape one run-log row: the UTC start as a timestamp and in the site timezone, an empty string for no error.
+	 *
+	 * @param array<string, mixed> $row Row from the table.
+	 * @return array<string, mixed>
+	 */
+	private function present_run( array $row ): array {
+		$started = (int) strtotime( $row['started_at'] . ' UTC' );
+		return array(
+			'id'            => (int) $row['id'],
+			'hook'          => (string) $row['hook'],
+			'owner'         => (string) $row['owner'],
+			'started_at'    => $started,
+			'started_local' => wp_date( 'Y-m-d H:i:s T', $started ),
+			'duration_ms'   => (int) $row['duration_ms'],
+			'peak_mem_kb'   => (int) $row['peak_mem_kb'],
+			'status'        => (string) $row['status'],
+			'error'         => (string) ( $row['error'] ?? '' ),
+			'context'       => (string) $row['context'],
+		);
 	}
 
 	/**

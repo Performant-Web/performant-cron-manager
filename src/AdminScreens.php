@@ -8,13 +8,15 @@
 namespace Performant\CronManager;
 
 /**
- * Tools → Cron Manager. Today it holds the Events list (F2); the table is filled by
- * assets/events.js from GET /events, so it has loading, empty and error states.
+ * Tools → Cron Manager: the Events list (F2) and the Log (F6). The screens are tabs, switched by
+ * `?tab=` on the same page (a plain link, so no JavaScript and the browser's Back works); each tab loads
+ * its own script, which fills the table from the REST route and has loading, empty and error states.
  */
 final class AdminScreens {
 
 	public const SLUG   = 'performant-cron-manager';
 	public const SCRIPT = 'perfcron-events';
+	public const TABS   = array( 'events', 'log' );
 
 	/**
 	 * The screen's hook suffix, set when the menu is added.
@@ -56,6 +58,11 @@ final class AdminScreens {
 		}
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
+		if ( 'log' === $this->tab() ) {
+			wp_enqueue_script( LogScreen::SCRIPT, $base . 'log.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
+			wp_add_inline_script( LogScreen::SCRIPT, 'window.perfcronLog = ' . wp_json_encode( ( new LogScreen() )->screen_data() ) . ';', 'before' );
+			return;
+		}
 		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		wp_add_inline_script( self::SCRIPT, 'window.perfcronEvents = ' . wp_json_encode( $this->screen_data() ) . ';', 'before' );
 	}
@@ -80,12 +87,55 @@ final class AdminScreens {
 	}
 
 	/**
-	 * Print the Events screen: filters, the table shell and a live region for its states.
+	 * The tab being shown: `?tab=log`, or Events for anything else. Reading it needs no nonce: it only picks a view.
+	 */
+	public function tab(): string {
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return in_array( $tab, self::TABS, true ) ? $tab : 'events';
+	}
+
+	/**
+	 * Print the page: heading, the tabs, and the current tab's screen.
 	 */
 	public function render(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		?>
+		<div class="wrap perfcron">
+			<h1><?php esc_html_e( 'Cron Manager', 'performant-cron-manager' ); ?></h1>
+			<?php $this->tabs(); ?>
+			<?php 'log' === $this->tab() ? ( new LogScreen() )->render() : $this->render_events(); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Print the tab links. The current one is marked for screen readers as well as by colour.
+	 */
+	private function tabs(): void {
+		$labels = array(
+			'events' => __( 'Events', 'performant-cron-manager' ),
+			'log'    => __( 'Log', 'performant-cron-manager' ),
+		);
+		echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'Cron Manager screens', 'performant-cron-manager' ) . '">';
+		foreach ( $labels as $tab => $label ) {
+			$current = $tab === $this->tab();
+			printf(
+				'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
+				esc_url( add_query_arg( 'tab', $tab, admin_url( 'tools.php?page=' . self::SLUG ) ) ),
+				$current ? ' nav-tab-active' : '',
+				$current ? ' aria-current="page"' : '',
+				esc_html( $label )
+			);
+		}
+		echo '</nav>';
+	}
+
+	/**
+	 * Print the Events screen: filters, the table shell and a live region for its states.
+	 */
+	private function render_events(): void {
 		$columns = array(
 			__( 'Hook', 'performant-cron-manager' ),
 			__( 'Owner', 'performant-cron-manager' ),
@@ -95,8 +145,6 @@ final class AdminScreens {
 			__( 'Status', 'performant-cron-manager' ),
 		);
 		?>
-		<div class="wrap perfcron">
-			<h1><?php esc_html_e( 'Cron Manager', 'performant-cron-manager' ); ?></h1>
 			<h2><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
 			<form id="perfcron-filters" class="perfcron-filters" role="search">
 				<?php $this->select( 'perfcron-owner', 'owner', __( 'Owner', 'performant-cron-manager' ), $this->owners() ); ?>
@@ -116,7 +164,6 @@ final class AdminScreens {
 			</table>
 			<nav id="perfcron-pager" class="perfcron-pager" aria-label="<?php esc_attr_e( 'Events pages', 'performant-cron-manager' ); ?>" hidden></nav>
 			<noscript><p><?php esc_html_e( 'This screen needs JavaScript to list events.', 'performant-cron-manager' ); ?></p></noscript>
-		</div>
 		<?php
 	}
 

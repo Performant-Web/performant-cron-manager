@@ -10,6 +10,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\AdminScreens;
+use Performant\CronManager\LogScreen;
 use WP_UnitTestCase;
 
 /**
@@ -108,5 +109,76 @@ class AdminScreensTest extends WP_UnitTestCase {
 		ob_start();
 		$this->screens->render();
 		$this->assertSame( '', (string) ob_get_clean() );
+	}
+
+	public function test_the_log_tab_is_chosen_by_the_tab_parameter(): void {
+		$this->assertSame( 'events', $this->screens->tab() );
+		$_GET['tab'] = 'log';
+		$this->assertSame( 'log', $this->screens->tab() );
+		$_GET['tab'] = 'nonsense';
+		$this->assertSame( 'events', $this->screens->tab() );
+		unset( $_GET['tab'] );
+	}
+
+	public function test_the_log_tab_loads_its_own_script_only_on_our_screen(): void {
+		$this->screens->add_menu();
+		$_GET['tab'] = 'log';
+
+		$this->screens->enqueue( 'plugins.php' );
+		$this->assertFalse( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+		$this->assertTrue( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertContains( 'wp-api-fetch', wp_scripts()->registered[ LogScreen::SCRIPT ]->deps );
+		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ) );
+
+		unset( $_GET['tab'] );
+		wp_dequeue_script( LogScreen::SCRIPT );
+		wp_deregister_script( LogScreen::SCRIPT );
+	}
+
+	public function test_log_screen_data_has_the_route_and_labels(): void {
+		$data = ( new LogScreen() )->screen_data();
+
+		$this->assertSame( '/performant-cron/v1/log', $data['path'] );
+		$this->assertSame( 'Failed', $data['statuses']['failed'] );
+		foreach ( array( 'loading', 'error', 'empty', 'noMatch', 'unavailable', 'retry' ) as $key ) {
+			$this->assertArrayHasKey( $key, $data['text'] );
+		}
+	}
+
+	public function test_render_has_tabs_and_marks_the_current_one(): void {
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/nav-tab nav-tab-active" aria-current="page">Events</', $html );
+		$this->assertMatchesRegularExpression( '/tab=log"[^>]*class="nav-tab">Log</', $html );
+
+		$_GET['tab'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		unset( $_GET['tab'] );
+		$this->assertMatchesRegularExpression( '/nav-tab nav-tab-active" aria-current="page">Log</', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
+	}
+
+	public function test_render_log_has_filters_table_and_live_region(): void {
+		$_GET['tab'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		unset( $_GET['tab'] );
+
+		$this->assertSame( 1, substr_count( $html, '<h1' ) );
+		$this->assertMatchesRegularExpression( '/<label[^>]+for="perfcron-log-hook"/', $html );
+		$this->assertMatchesRegularExpression( '/<label[^>]+for="perfcron-log-status"/', $html );
+		$this->assertStringContainsString( 'value="failed"', $html );
+		$this->assertStringContainsString( 'id="perfcron-log"', $html );
+		$this->assertStringContainsString( 'aria-live="polite"', $html );
+		foreach ( array( 'Time', 'Hook', 'Owner', 'Duration', 'Peak memory', 'Status', 'Error' ) as $column ) {
+			$this->assertStringContainsString( '>' . $column . '</th>', $html );
+		}
 	}
 }
