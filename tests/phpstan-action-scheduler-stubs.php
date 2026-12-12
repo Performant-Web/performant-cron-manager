@@ -23,10 +23,24 @@ namespace {
 		 * @return array<string, int|string> Count of actions by status.
 		 */
 		abstract public function action_counts();
+
+		/**
+		 * @param string|int $action_id Action id.
+		 */
+		abstract public function delete_action( $action_id );
+	}
+
+	abstract class ActionScheduler_Lock {
+		/**
+		 * @param string $lock_type Lock type.
+		 */
+		public function is_locked( $lock_type ): bool {}
 	}
 
 	abstract class ActionScheduler {
 		public static function store(): ActionScheduler_Store {}
+
+		public static function lock(): ActionScheduler_Lock {}
 	}
 
 	/**
