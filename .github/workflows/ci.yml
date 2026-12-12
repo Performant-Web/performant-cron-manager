@@ -1,10 +1,13 @@
 name: ci
 
-# Every pull request: lint (PHPCS + PHPStan), WordPress.org Plugin Check, and Performant-Web/ci's
-# wp-stack.yml: PHPUnit, the small fixture, Playwright and a clean debug.log on every version
-# entry (ci's defaults: oldest supported, most common, newest). Nightly and manual runs add the
-# other stacks and the large fixture (QUALITY.md §4). Reports, traces, videos and every log are
-# always uploaded. The building blocks are public (factory#263): pin them by full commit SHA.
+# Every pull request: lint (PHPCS + PHPStan) and WordPress.org Plugin Check; the tests run in
+# dev-check.yml (bin/check --full in the pinned dev image, factory#292: the required check since
+# 12-12, after 11 agreements with wp-stack and 1 disagreement that dev-check got right). Pushes
+# to main run Performant-Web/ci's wp-stack.yml on the most-common stack; nightly and manual runs
+# run every version entry (oldest supported, most common, newest), the other stacks and the large
+# fixture (QUALITY.md §4). A wp-release/<version> PR (factory#124) still runs the full matrix.
+# Reports, traces, videos and every log are always uploaded. The building blocks are public
+# (factory#263): pin them by full commit SHA.
 #
 # Spend (factory#119, Performant-Web/ci README "ci-plan"): a docs-only PR runs every
 # job, so the required checks are met, but skips their work; a push to main runs lint and the
@@ -12,9 +15,9 @@ name: ci
 # changed since the last successful one, and every Monday regardless. Required jobs are never
 # skipped by `if`: GitHub reports a skipped job as passing.
 #
-# Drafts (factory#212, Mike's terms): a draft PR tests only the most-common stack; the other
-# legs still report their required names and skip their steps. Marking the PR ready, and every
-# push to a ready PR, runs every leg.
+# Drafts (factory#212, Mike's terms) apply to the wp-release matrix: a draft PR tests only the
+# most-common stack; the other legs still report their names and skip their steps. Marking the
+# PR ready, and every push to a ready PR, runs every leg.
 
 on:
   pull_request:
@@ -99,9 +102,12 @@ jobs:
   # (#16): both sites log notices (WP_DEBUG on, display off), an account per role,
   # Chrome stable with its sandbox on, every log uploaded. Nightly and manual runs
   # add MySQL 8.0 and 8.4, a Redis object cache, a 128M host and the large fixture.
+  # Not on ordinary PRs since 12-12 (factory#292): dev-check.yml is their test
+  # run and the required check. Pushes to main, the nightly, manual runs and
+  # wp-release/<version> PRs (the full matrix on a new WordPress) still run here.
   stack:
     needs: plan
-    if: always() && needs.plan.outputs.mode != 'skip'
+    if: always() && needs.plan.outputs.mode != 'skip' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'wp-release/'))
     permissions:
       contents: read
       pull-requests: read # the docs-only check lists the PR's files
@@ -184,7 +190,11 @@ jobs:
   # check, and nothing here holds a secret.
   request-review:
     needs: [lint, stack, plugin-check]
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    # `stack` is skipped on ordinary PRs, so the default "every need succeeded" would skip this too.
+    if: >-
+      !cancelled() && needs.lint.result == 'success' && needs.plugin-check.result == 'success'
+      && (needs.stack.result == 'success' || needs.stack.result == 'skipped')
+      && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

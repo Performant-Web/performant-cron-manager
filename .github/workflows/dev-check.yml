@@ -2,8 +2,9 @@ name: dev-check
 
 # CI in the dev image (factory#292, step 4): bin/check --full on the pinned
 # most-common image, exactly as a developer runs it, so local and CI match.
-# Runs beside ci.yml's wp-stack, which stays the required check for now:
-# making this one required is a ruleset change (Mike's). Query Monitor is
+# The required check since 12-12 (factory#292, after 11 agreements with
+# wp-stack); ci.yml's wp-stack now runs on pushes to main, nightly and on
+# wp-release PRs only. Query Monitor is
 # off, so the checks see the site as users have it. A docs-only PR does no
 # work. Every log is uploaded.
 
