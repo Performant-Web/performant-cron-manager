@@ -16,9 +16,6 @@ use WP_REST_Request;
  */
 final class RestController {
 
-	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
-	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
-
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
 	private const MAX_PER_PAGE = 100;
@@ -26,10 +23,9 @@ final class RestController {
 	/**
 	 * Create the controller.
 	 *
-	 * @param CronReader    $reader   Cron array reader.
-	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param EventListing $events Event list with owner and status (shared with the CLI).
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private EventListing $events ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -45,11 +41,11 @@ final class RestController {
 			array(
 				'status'   => array(
 					'type' => 'string',
-					'enum' => self::STATUSES,
+					'enum' => EventListing::STATUSES,
 				),
 				'owner'    => array(
 					'type' => 'string',
-					'enum' => self::OWNERS,
+					'enum' => EventListing::OWNERS,
 				),
 				'search'   => array( 'type' => 'string' ),
 				'page'     => array(
@@ -82,31 +78,20 @@ final class RestController {
 	 * @return array{total: int, page: int, per_page: int, pages: int, events: array<int, array<string, mixed>>}
 	 */
 	public function list_events( WP_REST_Request $request ): array {
-		$status   = (string) $request->get_param( 'status' );
-		$owner    = (string) $request->get_param( 'owner' );
-		$search   = strtolower( trim( (string) $request->get_param( 'search' ) ) );
 		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
 		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
 		$now      = time();
-		$matches  = array();
-
-		foreach ( $this->reader->events() as $event ) {
-			if ( '' !== $search && ! str_contains( strtolower( $event['hook'] ), $search ) ) {
-				continue;
-			}
-			$event_owner     = $this->resolver->resolve( $event['hook'] );
-			$event['owner']  = $event_owner;
-			$event['status'] = $this->status( $event, $event_owner, $now );
-			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && $owner !== $event_owner['type'] ) ) {
-				continue;
-			}
-			$matches[] = $event;
-		}
+		$matches  = $this->events->matching(
+			(string) $request->get_param( 'status' ),
+			(string) $request->get_param( 'owner' ),
+			(string) $request->get_param( 'search' ),
+			$now
+		);
 
 		// Only the requested page is formatted: dates and relative phrases are the costly part.
 		$rows = array();
 		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page ) as $event ) {
-			$rows[] = $this->present( $event, $now );
+			$rows[] = $this->events->present( $event, $now );
 		}
 
 		return array(
@@ -115,48 +100,6 @@ final class RestController {
 			'per_page' => $per_page,
 			'pages'    => (int) ceil( count( $matches ) / $per_page ),
 			'events'   => $rows,
-		);
-	}
-
-	/**
-	 * Status of one event. Paused wins: it is something the user chose.
-	 *
-	 * @param array<string, mixed>  $event Event.
-	 * @param array<string, string> $owner Owner.
-	 * @param int                   $now   Current time.
-	 */
-	private function status( array $event, array $owner, int $now ): string {
-		if ( $event['paused'] ) {
-			return 'paused';
-		}
-		if ( 'orphaned' === $owner['type'] ) {
-			return 'orphaned';
-		}
-		return $event['timestamp'] < $now ? 'overdue' : 'scheduled';
-	}
-
-	/**
-	 * Shape one event for the screen: times in the site timezone, plus a relative phrase.
-	 *
-	 * @param array<string, mixed> $event Event with owner and status.
-	 * @param int                  $now   Current time.
-	 * @return array<string, mixed>
-	 */
-	private function present( array $event, int $now ): array {
-		$timestamp = (int) $event['timestamp'];
-		$distance  = human_time_diff( $now, $timestamp );
-		return array(
-			'key'               => $event['key'],
-			'hook'              => $event['hook'],
-			'owner'             => $event['owner'],
-			'schedule'          => $event['schedule'],
-			'interval'          => $event['interval'],
-			'next_run'          => $timestamp,
-			'next_run_local'    => wp_date( 'Y-m-d H:i:s T', $timestamp ),
-			/* translators: %s: time span such as "5 minutes". */
-			'next_run_relative' => $timestamp < $now ? sprintf( __( '%s ago', 'performant-cron-manager' ), $distance ) : sprintf( __( 'in %s', 'performant-cron-manager' ), $distance ),
-			'args'              => $event['args'],
-			'status'            => $event['status'],
 		);
 	}
 }

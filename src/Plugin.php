@@ -13,6 +13,7 @@ use Performant\CronManager\Core\Rest\SettingsRoutes;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Core\Settings\Field;
 use Performant\CronManager\Core\Settings\Settings;
+use Performant\CronManager\Diagnosis\Diagnosis;
 
 /**
  * Wires the components together on plugins_loaded. Components are added as they're built (SPEC §9, ROADMAP).
@@ -68,11 +69,13 @@ final class Plugin {
 		( new SettingsRoutes( self::settings() ) )->add_to( $rest );
 		global $wpdb;
 		$owners = new OwnerResolver();
-		( new RestController( new CronReader(), $owners ) )->add_to( $rest );
+		$events = new EventListing( new CronReader(), $owners );
+		( new RestController( $events ) )->add_to( $rest );
 		( new SafeRunner( new RunLog( $wpdb ), $owners ) )->add_to( $rest );
 		$rest->hook();
 
 		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
+		self::register_cli( $events );
 
 		if ( is_admin() ) {
 			( new AdminScreens() )->hook();
@@ -84,6 +87,18 @@ final class Plugin {
 		 * Fires once the plugin has loaded its components.
 		 */
 		do_action( 'perfcron_loaded' );
+	}
+
+	/**
+	 * `wp performant-cron status` and `events` (SPEC §7). Only WP-CLI requests get them.
+	 *
+	 * @param EventListing $events Event list, shared with the REST routes.
+	 */
+	private static function register_cli( EventListing $events ): void {
+		if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
+			return;
+		}
+		\WP_CLI::add_command( 'performant-cron', new Cli( new StatusReport( Diagnosis::for_site( false ), $events ), $events ) );
 	}
 
 	/**

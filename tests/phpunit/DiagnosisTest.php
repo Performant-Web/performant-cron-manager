@@ -246,4 +246,25 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'last_tick', 'spawn' ), array_keys( $by_id ) );
 		$this->assertSame( 'fail', $by_id['last_tick']['status'] );
 	}
+
+	/**
+	 * The CLI status command runs the local checks only: no request to the site's own wp-cron.php.
+	 */
+	public function test_for_site_without_spawn_runs_the_local_checks_and_makes_no_request(): void {
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			static function ( $pre ) use ( &$requests ) {
+				++$requests;
+				return $pre;
+			}
+		);
+
+		$result = Diagnosis::for_site( false )->run();
+
+		$ids = array_column( $result['checks'], 'id' );
+		$this->assertNotContains( 'spawn', $ids );
+		$this->assertContains( 'last_tick', $ids );
+		$this->assertSame( 0, $requests );
+	}
 }

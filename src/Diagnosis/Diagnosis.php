@@ -40,18 +40,23 @@ final class Diagnosis {
 
 	/**
 	 * The checks for this site, built from its constants, last tick and settings at call time.
+	 *
+	 * @param bool $with_spawn Include the spawn test, which makes an HTTP request to the site. The CLI's status leaves it out.
 	 */
-	public static function for_site(): self {
+	public static function for_site( bool $with_spawn = true ): self {
 		$now         = time();
 		$last_tick   = (int) get_option( 'perfcron_last_tick', 0 );
 		$stale_after = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
 
-		return new self(
+		$checks = array(
 			new DisableWpCronCheck( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON, $last_tick, $now, $stale_after ),
 			new AlternateWpCronCheck( defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON ),
 			new LastTickCheck( $last_tick, $now, $stale_after ),
-			new SpawnCheck()
 		);
+		if ( $with_spawn ) {
+			$checks[] = new SpawnCheck();
+		}
+		return new self( ...$checks );
 	}
 
 	/**

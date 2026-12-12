@@ -163,6 +163,14 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 
 **F9 Uninstall.** Deactivate: unschedule our own events; keep data. Uninstall: drop our tables, delete our options, transients and scheduled events. Leave nothing, and touch nothing else.
 
+**F10 WP-CLI (`status`, `events`).** Read-only commands for debugging cron over SSH; `log` and `diagnose` come later. Both are registered only in WP-CLI requests, so they add nothing to web or cron requests (§10). Both follow WP-CLI's own conventions: `--format` (`table` by default, `json`, `yaml`; `events` also `csv` and `count`), `--fields` for `events`, and the options listed in each command's docblock so `wp help` and WP-CLI's validation agree.
+- `wp performant-cron status` prints the overall status (pass, warn, fail or error), the last tick, the `DISABLE_WP_CRON` and `ALTERNATE_WP_CRON` flags, the stopped threshold, the event counts (overdue, paused, orphaned), the next scheduled run, and a `problems` line naming each failed check's cause and fix. It runs the local checks only (§9 #7, no spawn test): it makes no HTTP request, so it is safe to run from cron or a monitor. **Exit code 0 only when every check passes; 1 for warn, fail or error.**
+- Given cron ran 3 hours ago, `status` exits 1 and the `problems` line says so, with the loopback fix.
+- Given no tick has been recorded since activation, `status` exits 1 (warn) and says so; it does not report a time it doesn't have.
+- `wp performant-cron events` lists WP-Cron events soonest first: hook, owner, status, next run (site timezone), recurrence (`single` for one-off events) and arguments (JSON). Filters: `--status` (scheduled, overdue, paused, orphaned), `--owner` (the owner types of F2), `--search` (hook text, case-insensitive). Unknown filter values are a WP-CLI error (exit 1). With no matches, the table format prints a warning to stderr and exits 0, so `--format=count` and `--format=json` (`[]`) are the right choice for scripts.
+- Both commands are read-only: they never write the cron array, the options or the log.
+- Counts: overdue, paused and orphaned are shown but do not change the overall status; a stopped cron does. Status follows F2's precedence: paused, then orphaned, then overdue.
+
 **Pro flows:** P-F1 alert rules (event failed N times, queue past-due > N for > M minutes, cron stopped; channels email/Slack/webhook; quiet hours). P-F2 external heartbeat (connect site → token → the Worker pings every N minutes → the dashboard shows uptime of cron → alert when unreachable or slow). P-F3 network view. P-F4 scheduled Action Scheduler retention. P-F5 log export.
 
 ## 9. Design
@@ -177,7 +185,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 4 | `SafeRunner` | Run a hook in a background loopback request with a signed one-time token, falling back to running it inside the REST request when the loopback fails (F3); never touches the schedule |
 | 5 | `TickRecorder` | When `DOING_CRON`: record tick time and per-hook timings via priority bookends; shutdown handler for fatals |
 | 6 | `RunLog` | Table access, retention and cap, queries for the UI and CLI |
-| 7 | `Diagnosis` | All F4 checks; each check is a small class returning status, cause, fix |
+| 7 | `Diagnosis` | All F4 checks; each check is a small class returning status, cause, fix. `for_site( false )` leaves out the spawn test (the only check that makes an HTTP request), for `Cli status` |
 | 8 | `ActionSchedulerAdapter` | Detect AS; counts, past-due, failed + last log; batched clean-up |
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
@@ -186,6 +194,8 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
+| 16 | `EventListing` | Filters the cron events (status, owner, hook text) and presents them with owner and status. Shared by the REST routes (F2) and `Cli events` (F10) |
+| 17 | `StatusReport` | Builds the `Cli status` summary (F10): overall status from the local diagnosis checks, the last tick, event counts, the next run and the problems |
 
 Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
 
@@ -235,6 +245,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 | Pause (`EventActions`) | PHPUnit `PauseTest`: paused hook with callbacks at priorities 1, 10 and 99; the same hook fired outside cron; unpause mid-request; two events on one hook with different args, one paused | During cron no callback of the paused event runs at any priority and one "skipped (paused)" row is logged; outside cron the hook runs normally; after unpause the next cron run executes it; the unpaused sibling event still runs; the schedule is unchanged in every case |
 | F3 fallback | PHPUnit + Playwright `run-now.spec` with loopback blocked (`pre_http_request` returns an error) | The hook runs inline, the log says `run_now_inline`, next run unchanged |
 | F8 | PHPUnit with a stale `perfcron_last_tick`; perf job on admin pages | Exactly one alert per outage, sent after the response; +0 queries on other admin pages while cron is healthy, at most one option write per hour during an outage |
+| F10 WP-CLI | PHPUnit `StatusReportTest`, `EventListingTest`, `CliTest`, `DiagnosisTest::test_for_site_without_spawn…`; live smoke in the dev stack | Each count and problem matches the fixture; `status` exits 0 only on pass; `events` filters and formats as F10 says; no HTTP request from `status` |
 
 Edge cases to test: events with identical hooks and different arguments; events scheduled in the past by a deactivated plugin; a cron array of 10,000 events; site timezone with DST change; `DISABLE_WP_CRON` with a working server cron (must show green); WP Crontrol active at the same time.
 
