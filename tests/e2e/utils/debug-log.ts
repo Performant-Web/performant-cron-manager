@@ -50,3 +50,8 @@ export function e2eEvents( action: 'add' | 'remove' ): void {
 export function e2eLog( action: 'add' | 'empty' | 'drop' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/log.php ${ action }` );
 }
+
+/** Test-only missed scheduled posts for the Events screen (tests/e2e/fixtures/missed.php). */
+export function e2eMissed( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/missed.php ${ action }` );
+}

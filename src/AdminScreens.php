@@ -9,7 +9,7 @@ namespace Performant\CronManager;
 
 /**
  * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Events (F2), filled by
- * assets/events.js from GET /events, and Log (F6, LogScreen). Only the open tab's script loads,
+ * assets/events.js from GET /events, with missed posts above it (F7, MissedScreen), and Log (F6, LogScreen). Only the open tab's script loads,
  * on top of assets/table.js, the list helpers both tabs share.
  */
 final class AdminScreens {
@@ -28,9 +28,10 @@ final class AdminScreens {
 	/**
 	 * Create the screens.
 	 *
-	 * @param LogScreen $log_screen The Log tab.
+	 * @param LogScreen    $log_screen    The Log tab.
+	 * @param MissedScreen $missed_screen The missed-posts block on the Events tab.
 	 */
-	public function __construct( private LogScreen $log_screen ) {}
+	public function __construct( private LogScreen $log_screen, private MissedScreen $missed_screen ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -73,6 +74,8 @@ final class AdminScreens {
 		}
 		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
 		wp_add_inline_script( self::SCRIPT, 'window.perfcronEvents = ' . wp_json_encode( $this->screen_data() ) . ';', 'before' );
+		wp_enqueue_script( MissedScreen::SCRIPT, $base . 'missed.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
+		wp_add_inline_script( MissedScreen::SCRIPT, 'window.perfcronMissed = ' . wp_json_encode( $this->missed_screen->screen_data() ) . ';', 'before' );
 	}
 
 	/**
@@ -148,6 +151,7 @@ final class AdminScreens {
 		if ( 'log' === $this->current_tab() ) {
 			$this->log_screen->render();
 		} else {
+			$this->missed_screen->render();
 			$this->render_events();
 		}
 		echo '</div>';
