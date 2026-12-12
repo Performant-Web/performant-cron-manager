@@ -31,10 +31,11 @@ final class LogScreen {
 	 */
 	public function screen_data(): array {
 		return array(
-			'path'     => '/performant-cron/v1/log',
-			'perPage'  => 50,
-			'statuses' => $this->statuses(),
-			'text'     => $this->text(),
+			'path'       => '/performant-cron/v1/log',
+			'repairPath' => '/performant-cron/v1/log/repair',
+			'perPage'    => 50,
+			'statuses'   => $this->statuses(),
+			'text'       => $this->text(),
 		);
 	}
 
@@ -97,23 +98,27 @@ final class LogScreen {
 	 */
 	private function text(): array {
 		return array(
-			'loading'     => __( 'Loading the log…', 'performant-cron-manager' ),
+			'loading'      => __( 'Loading the log…', 'performant-cron-manager' ),
 			/* translators: %s: error message from the server. */
-			'error'       => __( 'Could not load the log: %s', 'performant-cron-manager' ),
-			'unavailable' => __( 'Run log unavailable: table missing.', 'performant-cron-manager' ),
-			'retry'       => __( 'Try again', 'performant-cron-manager' ),
-			'empty'       => __( 'No runs logged yet. Each time WP-Cron runs a due event, it appears here.', 'performant-cron-manager' ),
-			'noMatch'     => __( 'No runs match these filters.', 'performant-cron-manager' ),
-			'one'         => __( '1 run', 'performant-cron-manager' ),
+			'error'        => __( 'Could not load the log: %s', 'performant-cron-manager' ),
+			'unavailable'  => __( 'Run log unavailable: table missing.', 'performant-cron-manager' ),
+			'repair'       => __( 'Repair', 'performant-cron-manager' ),
+			'repairing'    => __( 'Repairing the run log table…', 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			'repairFailed' => __( 'Could not repair the run log: %s', 'performant-cron-manager' ),
+			'retry'        => __( 'Try again', 'performant-cron-manager' ),
+			'empty'        => __( 'No runs logged yet. Each time WP-Cron runs a due event, it appears here.', 'performant-cron-manager' ),
+			'noMatch'      => __( 'No runs match these filters.', 'performant-cron-manager' ),
+			'one'          => __( '1 run', 'performant-cron-manager' ),
 			/* translators: %s: number of runs, 2 or more, already formatted. */
-			'count'       => __( '%s runs', 'performant-cron-manager' ),
+			'count'        => __( '%s runs', 'performant-cron-manager' ),
 			// Run now records no owner (SafeRunner); "Unknown" would claim we looked and found none.
-			'notRecorded' => __( 'Not recorded', 'performant-cron-manager' ),
-			'noError'     => __( 'None', 'performant-cron-manager' ),
-			'previous'    => __( 'Previous page', 'performant-cron-manager' ),
-			'next'        => __( 'Next page', 'performant-cron-manager' ),
+			'notRecorded'  => __( 'Not recorded', 'performant-cron-manager' ),
+			'noError'      => __( 'None', 'performant-cron-manager' ),
+			'previous'     => __( 'Previous page', 'performant-cron-manager' ),
+			'next'         => __( 'Next page', 'performant-cron-manager' ),
 			/* translators: 1: current page, 2: number of pages. */
-			'pageOf'      => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
+			'pageOf'       => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
 		);
 	}
 }
