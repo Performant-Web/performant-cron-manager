@@ -8,11 +8,12 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4), GET /missed and POST /missed/publish (F7).
+ * GET /events (F2), POST /diagnose (F4), GET /log (F6), GET /missed and POST /missed/publish (F7).
  */
 final class RestController {
 
@@ -23,14 +24,18 @@ final class RestController {
 	private const PER_PAGE     = 50;
 	private const MAX_PER_PAGE = 100;
 
+	// Default for the perfcron_overdue_grace filter, in seconds.
+	private const OVERDUE_GRACE = 600;
+
 	/**
 	 * Create the controller.
 	 *
 	 * @param CronReader     $reader   Cron array reader.
 	 * @param OwnerResolver  $resolver Owner resolver.
+	 * @param RunLog         $log      Run log.
 	 * @param MissedSchedule $missed   Missed scheduled posts.
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private MissedSchedule $missed ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log, private MissedSchedule $missed ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -84,6 +89,31 @@ final class RestController {
 				),
 			)
 		);
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_runs' ),
+			array(
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191,
+				),
+				'status'   => array(
+					'type'    => 'string',
+					'pattern' => '^[a-z_]{1,16}$',
+				),
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => self::MAX_PER_PAGE,
+				),
+			)
+		);
 	}
 
 	/**
@@ -94,6 +124,35 @@ final class RestController {
 	 */
 	public function publish_missed( WP_REST_Request $request ): array {
 		return $this->missed->publish( (array) $request->get_param( 'ids' ) );
+	}
+
+	/**
+	 * One page of the run log (F6), newest first. `available` is false when the table is missing,
+	 * so the screen can say so and offer Repair (SPEC §8 F6).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, runs: array<int, array<string, mixed>>}
+	 */
+	public function list_runs( WP_REST_Request $request ): array {
+		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$result   = $this->log->query(
+			array(
+				'hook'   => (string) $request->get_param( 'hook' ),
+				'status' => (string) $request->get_param( 'status' ),
+			),
+			$page,
+			$per_page
+		);
+		$now      = time();
+		return array(
+			'available' => $this->log->table_exists(),
+			'total'     => $result['total'],
+			'page'      => $page,
+			'per_page'  => $per_page,
+			'pages'     => (int) ceil( $result['total'] / $per_page ),
+			'runs'      => array_map( fn( array $row ): array => $this->present_run( $row, $now ), $result['rows'] ),
+		);
 	}
 
 	/**
@@ -118,6 +177,7 @@ final class RestController {
 		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
 		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
 		$now      = time();
+		$grace    = $this->overdue_grace();
 		$matches  = array();
 
 		foreach ( $this->reader->events() as $event ) {
@@ -126,7 +186,7 @@ final class RestController {
 			}
 			$event_owner     = $this->resolver->resolve( $event['hook'] );
 			$event['owner']  = $event_owner;
-			$event['status'] = $this->status( $event, $event_owner, $now );
+			$event['status'] = $this->status( $event, $event_owner, $now, $grace );
 			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && $owner !== $event_owner['type'] ) ) {
 				continue;
 			}
@@ -154,15 +214,50 @@ final class RestController {
 	 * @param array<string, mixed>  $event Event.
 	 * @param array<string, string> $owner Owner.
 	 * @param int                   $now   Current time.
+	 * @param int                   $grace Seconds past due before an event is overdue.
 	 */
-	private function status( array $event, array $owner, int $now ): string {
+	private function status( array $event, array $owner, int $now, int $grace ): string {
 		if ( $event['paused'] ) {
 			return 'paused';
 		}
 		if ( 'orphaned' === $owner['type'] ) {
 			return 'orphaned';
 		}
-		return $event['timestamp'] < $now ? 'overdue' : 'scheduled';
+		return $event['timestamp'] < $now - $grace ? 'overdue' : 'scheduled';
+	}
+
+	/**
+	 * Seconds past due before an event counts as overdue. WP-Cron runs on page loads, so a
+	 * healthy site always has events a little late; 10 minutes matches WP Crontrol (#39).
+	 */
+	private function overdue_grace(): int {
+		return max( 0, (int) apply_filters( 'perfcron_overdue_grace', self::OVERDUE_GRACE ) );
+	}
+
+	/**
+	 * Shape one log row for the screen: typed numbers, the start as a timestamp and in the site timezone.
+	 *
+	 * @param array<string, mixed> $row Row from the table (started_at is UTC).
+	 * @param int                  $now Current time.
+	 * @return array<string, mixed>
+	 */
+	private function present_run( array $row, int $now ): array {
+		$started = (int) strtotime( $row['started_at'] . ' UTC' );
+		return array(
+			'id'                  => (int) $row['id'],
+			'run_id'              => $row['run_id'],
+			'hook'                => $row['hook'],
+			'owner'               => $row['owner'],
+			'started_at'          => $started,
+			'started_at_local'    => wp_date( 'Y-m-d H:i:s T', $started ),
+			/* translators: %s: time span such as "5 minutes". */
+			'started_at_relative' => sprintf( __( '%s ago', 'performant-cron-manager' ), human_time_diff( $started, $now ) ),
+			'duration_ms'         => (int) $row['duration_ms'],
+			'peak_mem_kb'         => (int) $row['peak_mem_kb'],
+			'status'              => $row['status'],
+			'error'               => $row['error'],
+			'context'             => $row['context'],
+		);
 	}
 
 	/**

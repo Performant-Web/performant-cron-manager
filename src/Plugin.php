@@ -48,11 +48,13 @@ final class Plugin {
 	}
 
 	/**
-	 * Activation: create and verify the run log table (SPEC §12 P7). Network-wide activation is F9.
+	 * Activation: create and verify the run log table (SPEC §12 P7) and schedule its daily prune. Network-wide activation is F9.
 	 */
 	public static function activate(): void {
 		global $wpdb;
-		( new RunLog( $wpdb ) )->create_table();
+		$log = new RunLog( $wpdb );
+		$log->create_table();
+		$log->schedule_prune();
 	}
 
 	/**
@@ -68,11 +70,13 @@ final class Plugin {
 		( new SettingsRoutes( self::settings() ) )->add_to( $rest );
 		global $wpdb;
 		$owners = new OwnerResolver();
-		( new RestController( new CronReader(), $owners, new MissedSchedule( new RunLog( $wpdb ) ) ) )->add_to( $rest );
-		( new SafeRunner( new RunLog( $wpdb ), $owners ) )->add_to( $rest );
+		$log    = new RunLog( $wpdb );
+		( new RestController( new CronReader(), $owners, $log, new MissedSchedule( $log ) ) )->add_to( $rest );
+		( new SafeRunner( $log, $owners ) )->add_to( $rest );
 		$rest->hook();
 
-		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
+		( new TickRecorder( $log, $owners ) )->hook();
+		$log->hook();
 
 		if ( is_admin() ) {
 			( new AdminScreens() )->hook();

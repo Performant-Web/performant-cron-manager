@@ -125,7 +125,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Given `DISABLE_WP_CRON` is true and no tick for 2 h, then the header is red and names the cause and fix (F4).
 - Given 10,000 events and 200,000 Action Scheduler rows (large fixture), the screen renders in ≤ 1.5 s server time with ≤ 25 queries.
 
-**F2 Events list with owners.** Table of WP-Cron events: hook, owner, recurrence, next run (relative and absolute in site timezone), arguments (collapsed), status (scheduled, overdue, paused, orphaned). Filter by owner and status; search by hook.
+**F2 Events list with owners.** Table of WP-Cron events: hook, owner, recurrence, next run (relative and absolute in site timezone), arguments (collapsed), status (scheduled, overdue, paused, orphaned; overdue = more than 10 minutes past due, as in WP Crontrol). Filter by owner and status; search by hook.
 - Given an event whose hook has callbacks registered by plugin X, its owner shows "Plugin: X" (resolved by reflection on the callback's file path).
 - Given an event whose hook has no callbacks, it shows "Orphaned: nothing handles this event", with a "Remove" button that asks for confirmation and lists exactly what will be removed.
 - Given a closure callback (no name), the owner is still resolved from the closure's file, and nothing fatals (a known crash in Query Monitor integrations).
@@ -197,7 +197,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 
 **REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /missed`, `POST /missed/publish`, `GET /log`, `POST /alerts/test`.
 
-**Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
+**Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_overdue_grace` (seconds past due before an event shows as overdue; default 600), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 
 **Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 

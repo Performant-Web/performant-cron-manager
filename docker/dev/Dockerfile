@@ -22,6 +22,9 @@
 #                           (inactive; bin/dev activates it), as CI installs it
 #   wp-content/plugins/query-monitor  Query Monitor, latest stable (dev stack
 #                           only; bin/dev activates it, CI's checks don't)
+#   wp-content/plugins/plugin-check  Plugin Check, latest stable, as CI's
+#                           plugin-check-action installs it (inactive;
+#                           bin/check --full runs it on the distributable)
 #   /opt/wp-cli-packages    wp profile and wp doctor (WP_CLI_PACKAGES_DIR)
 ARG PHP_VERSION=8.3
 
@@ -108,6 +111,9 @@ RUN set -eux; \
 	curl -fsSLo /tmp/qm.zip https://downloads.wordpress.org/plugin/query-monitor.latest-stable.zip; \
 	unzip -q /tmp/qm.zip -d /usr/src/wordpress/wp-content/plugins; \
 	rm /tmp/qm.zip; \
+	curl -fsSLo /tmp/pc.zip https://downloads.wordpress.org/plugin/plugin-check.latest-stable.zip; \
+	unzip -q /tmp/pc.zip -d /usr/src/wordpress/wp-content/plugins; \
+	rm /tmp/pc.zip; \
 	chown -R www-data:www-data /usr/src/wordpress; \
 	mkdir -p /opt/perfcron; \
 	php -r 'include "/usr/src/wordpress/wp-includes/version.php"; echo $wp_version, "\n";' > /opt/perfcron/wp-version; \
