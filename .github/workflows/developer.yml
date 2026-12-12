@@ -107,7 +107,8 @@ jobs:
       FOLLOW_UP: ${{ needs.pick.outputs.follow-up }}
       PR_NUMBER: ${{ needs.pick.outputs.pr }}
       AGENT_EFFORT: ${{ needs.pick.outputs.effort }}
-      AGENT_MODEL: opus
+      # Opus, pinned (factory#301: experiment 4 made it the default; factory#310).
+      AGENT_MODEL: claude-opus-5-5
     steps:
       - id: deadline
         run: echo "at=$(date -u -d '+60 minutes' '+%H:%M UTC')" >> "$GITHUB_OUTPUT"
