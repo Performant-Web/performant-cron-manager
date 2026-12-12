@@ -190,7 +190,7 @@ class CronReaderTest extends WP_UnitTestCase {
 
 		$this->assertSame( array( 'scheduled' ), array_column( $reader->matching( new OwnerResolver(), time() ), 'status' ), 'Five minutes late is within the 10-minute grace.' );
 
-		$grace = static fn(): int => 60;
+		$grace    = static fn(): int => 60;
 		add_filter( 'perfcron_overdue_grace', $grace );
 		$statuses = array_column( $reader->matching( new OwnerResolver(), time() ), 'status' );
 		remove_filter( 'perfcron_overdue_grace', $grace );
