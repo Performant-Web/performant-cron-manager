@@ -50,3 +50,8 @@ export function e2eEvents( action: 'add' | 'remove' ): void {
 export function e2eLog( action: 'add' | 'empty' | 'drop' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/log.php ${ action }` );
 }
+
+/** Test-only Run now set-up (tests/e2e/fixtures/run-now.php); `state` returns what the spec checks. */
+export function e2eRunNow( action: 'add' | 'remove' | 'block' | 'unblock' | 'state' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/run-now.php ${ action }` );
+}

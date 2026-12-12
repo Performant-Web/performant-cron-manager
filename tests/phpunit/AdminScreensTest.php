@@ -126,6 +126,16 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'empty', $data['text'] );
 	}
 
+	public function test_screen_data_has_the_run_now_route_and_text(): void {
+		$data = $this->screens->screen_data();
+
+		$this->assertSame( '/performant-cron/v1/events/run', $data['runPath'] );
+		$this->assertSame( 'Run now', $data['text']['runNow'] );
+		foreach ( array( 'running', 'ran', 'failed', 'notRun', 'runError' ) as $key ) {
+			$this->assertNotSame( '', $data['text'][ $key ] ?? '', $key );
+		}
+	}
+
 	public function test_render_has_filters_table_and_live_region(): void {
 		ob_start();
 		$this->screens->render();
@@ -138,7 +148,8 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'value="orphaned"', $html );
 		$this->assertStringContainsString( 'id="perfcron-events"', $html );
 		$this->assertStringContainsString( 'aria-live="polite"', $html );
-		foreach ( array( 'Hook', 'Owner', 'Recurrence', 'Next run', 'Arguments', 'Status' ) as $column ) {
+		$this->assertMatchesRegularExpression( '/id="perfcron-run-result"[^>]*role="status"/', $html );
+		foreach ( array( 'Hook', 'Owner', 'Recurrence', 'Next run', 'Arguments', 'Status', 'Actions' ) as $column ) {
 			$this->assertStringContainsString( '>' . $column . '</th>', $html );
 		}
 	}
