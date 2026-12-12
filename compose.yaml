@@ -40,7 +40,9 @@ services:
     # Docker's default seccomp profile, plus the namespace calls Chrome's
     # sandbox needs, so Playwright runs in here with the sandbox on (bin/check).
     security_opt:
-      - seccomp=docker/dev/seccomp-chrome.json
+      # bin/dev sets DEV_TOOLS (its own checkout), so the profile is never the one
+      # in the code under test.
+      - seccomp=${DEV_TOOLS:-.}/docker/dev/seccomp-chrome.json
     environment:
       WORDPRESS_DB_HOST: db
       WORDPRESS_DB_USER: wordpress
