@@ -14,7 +14,8 @@ use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4), GET /as/summary and /as/actions (F5), GET /log and POST /log/repair (F6).
+ * GET /events (F2), POST /diagnose (F4), GET /as/summary and /as/actions (F5), GET /log and POST /log/repair (F6),
+ * POST /alerts/test (F8).
  */
 final class RestController {
 
@@ -35,8 +36,9 @@ final class RestController {
 	 * @param OwnerResolver          $resolver Owner resolver.
 	 * @param RunLog                 $log      Run log.
 	 * @param ActionSchedulerAdapter $queue    Action Scheduler adapter.
+	 * @param StoppedAlert           $alert    The cron-stopped alert.
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log, private ActionSchedulerAdapter $queue ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log, private ActionSchedulerAdapter $queue, private StoppedAlert $alert ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -63,6 +65,7 @@ final class RestController {
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
 		$rest->route( '/as/summary', 'GET', 'manage_options', array( $this->queue, 'summary' ) );
+		$rest->route( '/alerts/test', 'POST', 'manage_options', array( $this->alert, 'send_test' ) );
 		$rest->route(
 			'/as/actions',
 			'GET',

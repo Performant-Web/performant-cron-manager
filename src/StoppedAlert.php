@@ -14,7 +14,11 @@ use WP_Error;
 /**
  * One email per outage, and one when cron runs again. On other admin pages the healthy path reads two
  * autoloaded options and writes nothing (SPEC §6.4, §10). The setting values it needs there are copied
- * into its own autoloaded state, because `perfcron_settings` is not autoloaded.
+ * into its own autoloaded state, because `perfcron_settings` is not autoloaded. The state also keeps
+ * the last delivery result of a real and of a test send (SPEC §3 P7, the delivery log).
+ *
+ * @phpstan-type Delivery array{time: int, sent: bool, error: string}
+ * @phpstan-type State array{status: string, since: int, flagged_at: int, enabled: bool, after: int, last: array<string, Delivery>}
  */
 final class StoppedAlert {
 
@@ -24,7 +28,7 @@ final class StoppedAlert {
 	/**
 	 * The state when nothing is wrong. `status`: '' (none), pending, sent or failed.
 	 *
-	 * @var array{status: string, since: int, flagged_at: int, enabled: bool, after: int}
+	 * @var State
 	 */
 	private const IDLE = array(
 		'status'     => '',
@@ -32,6 +36,7 @@ final class StoppedAlert {
 		'flagged_at' => 0,
 		'enabled'    => true,
 		'after'      => 7200,
+		'last'       => array(),
 	);
 
 	/**
@@ -108,9 +113,29 @@ final class StoppedAlert {
 		if ( 'pending' !== $state['status'] || ! $state['enabled'] ) {
 			return;
 		}
-		$sent            = $this->mail( $this->stopped_subject(), $this->stopped_body( $state['since'] ) );
-		$state['status'] = $sent ? 'sent' : 'failed';
-		$this->save( $state );
+		$sent = $this->mail( $this->stopped_subject(), $this->stopped_body( $state['since'] ) );
+		$this->save( array_merge( $this->state(), array( 'status' => $sent ? 'sent' : 'failed' ) ) );
+	}
+
+	/**
+	 * POST /alerts/test: send a test email to the alert address and say whether wp_mail took it.
+	 * A refused send is a result to show, not a server error.
+	 *
+	 * @return array{sent: bool, to: string, error: string|null}
+	 */
+	public function send_test(): array {
+		$sent = $this->mail(
+			/* translators: %s: site name. */
+			sprintf( __( '[%s] Test email from Cron Manager', 'performant-cron-manager' ), $this->site_name() ),
+			implode( "\n", array_merge( array( __( 'This is a test. If you can read it, the cron-stopped alert can reach this address.', 'performant-cron-manager' ) ), $this->footer() ) ),
+			'test'
+		);
+		$last = $this->state()['last']['test'];
+		return array(
+			'sent'  => $sent,
+			'to'    => $this->recipient(),
+			'error' => $sent ? null : $last['error'],
+		);
 	}
 
 	/**
@@ -126,7 +151,7 @@ final class StoppedAlert {
 		if ( 'sent' === $state['status'] && $state['enabled'] ) {
 			$this->mail( $this->recovered_subject(), $this->recovered_body( $state['since'], (int) $tick ) );
 		}
-		$this->save( array_merge( $state, array_intersect_key( self::IDLE, array_flip( array( 'status', 'since', 'flagged_at' ) ) ) ) );
+		$this->save( array_merge( $this->state(), array_intersect_key( self::IDLE, array_flip( array( 'status', 'since', 'flagged_at' ) ) ) ) );
 	}
 
 	/**
@@ -165,7 +190,7 @@ final class StoppedAlert {
 	/**
 	 * The stored state, created from the settings the first time.
 	 *
-	 * @return array{status: string, since: int, flagged_at: int, enabled: bool, after: int}
+	 * @return State
 	 */
 	public function state(): array {
 		$stored = get_option( self::STATE_OPTION, null );
@@ -180,14 +205,36 @@ final class StoppedAlert {
 			'flagged_at' => (int) ( $stored['flagged_at'] ?? 0 ),
 			'enabled'    => (bool) ( $stored['enabled'] ?? true ),
 			'after'      => (int) ( $stored['after'] ?? self::IDLE['after'] ),
+			'last'       => $this->deliveries( $stored['last'] ?? array() ),
 		);
+	}
+
+	/**
+	 * The stored delivery results, keyed `alert` and `test`, in a known shape.
+	 *
+	 * @param mixed $stored Stored value.
+	 * @return array<string, Delivery>
+	 */
+	private function deliveries( $stored ): array {
+		$last = array();
+		foreach ( array( 'alert', 'test' ) as $kind ) {
+			if ( is_array( $stored ) && isset( $stored[ $kind ] ) && is_array( $stored[ $kind ] ) ) {
+				$last[ $kind ] = array(
+					'time'  => (int) ( $stored[ $kind ]['time'] ?? 0 ),
+					'sent'  => (bool) ( $stored[ $kind ]['sent'] ?? false ),
+					'error' => (string) ( $stored[ $kind ]['error'] ?? '' ),
+				);
+			}
+		}
+		return $last;
 	}
 
 	/**
 	 * The state with the current settings copied in.
 	 *
-	 * @param array{status: string, since: int, flagged_at: int, enabled: bool, after: int} $state State.
-	 * @return array{status: string, since: int, flagged_at: int, enabled: bool, after: int}
+	 * @param array<string, mixed> $state State.
+	 * @phpstan-param State $state
+	 * @return State
 	 */
 	private function with_settings( array $state ): array {
 		$settings         = Plugin::settings();
@@ -206,12 +253,14 @@ final class StoppedAlert {
 	}
 
 	/**
-	 * Send one plain-text email to the alert address; log a failure in the run log (context `alert`).
+	 * Send one plain-text email to the alert address, keep the result as the last `alert` or `test`
+	 * delivery, and log a failed alert in the run log (context `alert`).
 	 *
 	 * @param string $subject Subject.
 	 * @param string $body    Body.
+	 * @param string $kind    `alert` or `test`.
 	 */
-	private function mail( string $subject, string $body ): bool {
+	private function mail( string $subject, string $body, string $kind = 'alert' ): bool {
 		$error   = '';
 		$capture = static function ( WP_Error $e ) use ( &$error ): void {
 			$error = $e->get_error_message();
@@ -219,7 +268,14 @@ final class StoppedAlert {
 		add_action( 'wp_mail_failed', $capture );
 		$sent = wp_mail( $this->recipient(), $subject, $body );
 		remove_action( 'wp_mail_failed', $capture );
-		if ( ! $sent ) {
+		$state                  = $this->state();
+		$state['last'][ $kind ] = array(
+			'time'  => time(),
+			'sent'  => $sent,
+			'error' => $sent ? '' : $error,
+		);
+		$this->save( $state );
+		if ( ! $sent && 'alert' === $kind ) {
 			$this->log->record(
 				array(
 					'run_id'     => bin2hex( random_bytes( 8 ) ),

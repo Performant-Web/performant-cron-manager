@@ -77,13 +77,14 @@ final class Plugin {
 		$owners = new OwnerResolver();
 		$log    = new RunLog( $wpdb );
 		$queue  = new ActionSchedulerAdapter();
-		( new RestController( new CronReader(), $owners, $log, $queue ) )->add_to( $rest );
+		$alert  = new StoppedAlert( $log );
+		( new RestController( new CronReader(), $owners, $log, $queue, $alert ) )->add_to( $rest );
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
 		( new EventActions( $log, $owners ) )->add_to( $rest );
 		$rest->hook();
 
 		// Before TickRecorder: it records the tick (and so ends an outage) as soon as it is hooked.
-		( new StoppedAlert( $log ) )->hook();
+		$alert->hook();
 		( new TickRecorder( $log, $owners ) )->hook();
 		$log->hook();
 
@@ -93,7 +94,8 @@ final class Plugin {
 
 		if ( is_admin() ) {
 			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue );
-			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview ) )->hook();
+			$settings = new SettingsScreen( self::settings(), $alert );
+			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
 		}
 
