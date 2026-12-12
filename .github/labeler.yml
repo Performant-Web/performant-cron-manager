@@ -7,9 +7,9 @@
 risk:high:
   - changed-files:
       - any-glob-to-any-file:
-          # Direction: what the product is and how agents work on it
-          - "SPEC.md"
-          - "ROADMAP.md"
+          # How agents work on it (SPEC.md, ROADMAP.md and readme.txt are
+          # medium: the reviewer app checks them against the issue; factory
+          # DECISIONS row 64)
           - "AGENTS.md"
           - "CLAUDE.md"
           # Automation, security and supply chain
@@ -21,8 +21,6 @@ risk:high:
           # Data deletion and paid features
           - "uninstall.php"
           - "src/Pro/**"
-          # What wordpress.org users are told (description, upgrade notes)
-          - "readme.txt"
 
 # Low only when EVERY changed file is docs or tests.
 risk:low:
