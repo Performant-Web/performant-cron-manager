@@ -2,13 +2,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { decide, exitCode, GATE_LABELS, isGateLabel } from './risk-gate.mjs';
+import { addedByReviewer, decide, exitCode, GATE_LABELS, isGateLabel, REVIEWER_APP } from './risk-gate.mjs';
 
 const APPROVERS = [ 'Mike-pw' ];
 const BOT = 'performant-agent[bot]';
 
 function labeled( name, actor, at = '2026-12-07T10:00:00Z' ) {
 	return { event: 'labeled', label: { name }, actor: { login: actor }, created_at: at };
+}
+// The reviewer app's label event: its bot is the actor, and GitHub names the app.
+const REVIEWER = 'performant-reviewer[bot]';
+function byReviewer( name, at = '2026-12-07T10:00:00Z' ) {
+	return { ...labeled( name, REVIEWER, at ), performed_via_github_app: { slug: 'performant-reviewer', id: 1 } };
 }
 function unlabeled( name, actor, at = '2026-12-07T11:00:00Z' ) {
 	return { event: 'unlabeled', label: { name }, actor: { login: actor }, created_at: at };
@@ -34,8 +39,8 @@ test( 'medium needs lead-approved', () => {
 	assert.match( r.message, /lead-approved/ );
 } );
 
-test( 'medium passes with lead-approved added by an approver', () => {
-	const r = gate( { labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ] } );
+test( 'medium passes with lead-approved added by the reviewer app (factory#305)', () => {
+	const r = gate( { labels: [ 'risk:medium', 'lead-approved' ], events: [ byReviewer( 'lead-approved' ) ] } );
 	assert.equal( r.ok, true );
 } );
 
@@ -63,7 +68,7 @@ test( 'medium passes with mike-approved added by Mike', () => {
 test( 'medium: either approval by an approver passes, even beside one the bot added', () => {
 	const events = [ labeled( 'lead-approved', BOT ), labeled( 'mike-approved', 'Mike-pw' ) ];
 	assert.equal( gate( { labels: [ 'risk:medium', 'lead-approved', 'mike-approved' ], events } ).ok, true );
-	const events2 = [ labeled( 'mike-approved', BOT ), labeled( 'lead-approved', 'Mike-pw' ) ];
+	const events2 = [ labeled( 'mike-approved', BOT ), byReviewer( 'lead-approved' ) ];
 	assert.equal( gate( { labels: [ 'risk:medium', 'lead-approved', 'mike-approved' ], events: events2 } ).ok, true );
 } );
 
@@ -217,6 +222,7 @@ test( 'no other label changes the decision, added or removed by anyone', () => {
 	const scenarios = [
 		{ labels: [ 'risk:low' ], files: [ 'README.md' ] },
 		{ labels: [ 'risk:medium' ] },
+		{ labels: [ 'risk:medium', 'lead-approved' ], events: [ byReviewer( 'lead-approved' ) ] },
 		{ labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ] },
 		{ labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', BOT ) ] },
 		{ labels: [ 'risk:high' ] },
@@ -320,7 +326,7 @@ test( 'a re-run of the push\'s own run keeps an approval added after the push', 
 // a red risk-gate always means a real problem. Pending still blocks merging.
 test( 'state: success when it passes, pending when only the approval is missing', () => {
 	assert.equal( gate( { labels: [ 'risk:low' ], files: [ 'README.md' ] } ).state, 'success' );
-	assert.equal( gate( { labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ] } ).state, 'success' );
+	assert.equal( gate( { labels: [ 'risk:medium', 'lead-approved' ], events: [ byReviewer( 'lead-approved' ) ] } ).state, 'success' );
 	for ( const labels of [ [ 'risk:medium' ], [ 'risk:high' ], [ 'risk:low', 'needs-human' ], [] ] ) {
 		const r = gate( { labels } );
 		assert.equal( r.ok, false, JSON.stringify( labels ) );
@@ -376,4 +382,31 @@ test( 'mike-approved on a medium PR: fresh passes, added before the last push is
 	assert.equal( stale.ok, false );
 	assert.deepEqual( stale.reset, [ 'mike-approved' ] );
 	assert.match( stale.message, /New commits since approval/ );
+} );
+
+// factory#305: lead-approved is the reviewer app's, never Mike's account acting
+// for an agent; a look-alike login or another app doesn't count either.
+test( 'lead-approved from Mike\'s account is a failure that says to use mike-approved', () => {
+	const r = gate( { labels: [ 'risk:medium', 'lead-approved' ], events: [ labeled( 'lead-approved', 'Mike-pw' ) ] } );
+	assert.equal( r.ok, false );
+	assert.equal( r.state, 'failure' );
+	assert.match( r.message, /lead-approved was added by 'Mike-pw', not the performant-reviewer app/ );
+} );
+
+test( 'addedByReviewer: the app slug and its bot actor, on the last add only', () => {
+	assert.equal( REVIEWER_APP, 'performant-reviewer' );
+	assert.equal( addedByReviewer( [ byReviewer( 'lead-approved' ) ], 'lead-approved' ), true );
+	const otherApp = { ...labeled( 'lead-approved', 'performant-reviewer[bot]' ), performed_via_github_app: { slug: 'performant-agent' } };
+	assert.equal( addedByReviewer( [ otherApp ], 'lead-approved' ), false, 'another app' );
+	assert.equal( addedByReviewer( [ labeled( 'lead-approved', 'performant-reviewer[bot]' ) ], 'lead-approved' ), false, 'no app on the event' );
+	const viaAppAsUser = { ...labeled( 'lead-approved', 'Mike-pw' ), performed_via_github_app: { slug: 'performant-reviewer' } };
+	assert.equal( addedByReviewer( [ viaAppAsUser ], 'lead-approved' ), false, 'the app acting for a user' );
+	assert.equal( addedByReviewer( [ byReviewer( 'lead-approved', '2026-12-07T09:00:00Z' ), labeled( 'lead-approved', 'Mike-pw' ) ], 'lead-approved' ), false, 'a later add by someone else' );
+	assert.equal( addedByReviewer( [], 'lead-approved' ), false );
+} );
+
+test( 'high still needs mike-approved: the reviewer app\'s lead-approved is not enough', () => {
+	const r = gate( { labels: [ 'risk:high', 'lead-approved' ], events: [ byReviewer( 'lead-approved' ) ] } );
+	assert.equal( r.ok, false );
+	assert.equal( r.tier, 'high' );
 } );
