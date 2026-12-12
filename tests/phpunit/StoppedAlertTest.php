@@ -1,0 +1,293 @@
+<?php
+/**
+ * F8 free cron-stopped email (SPEC §8 F8, §10, §12 F8; #128).
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Tests;
+
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\Plugin;
+use Performant\CronManager\StoppedAlert;
+use Performant\CronManager\TickRecorder;
+use WP_UnitTestCase;
+
+/**
+ * Covers StoppedAlert: detection, one email per outage, recovery, the setting, the write budget.
+ */
+class StoppedAlertTest extends WP_UnitTestCase {
+
+	/**
+	 * Emails caught by pre_wp_mail.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $mails = array();
+
+	/**
+	 * What pre_wp_mail returns: null lets the capture count as sent, false fails the send.
+	 *
+	 * @var bool|null
+	 */
+	private ?bool $mail_result = true;
+
+	/**
+	 * Alert under test.
+	 *
+	 * @var StoppedAlert
+	 */
+	private StoppedAlert $alert;
+
+	/**
+	 * Capture every email; start with no state and default settings.
+	 */
+	public function set_up() {
+		parent::set_up();
+		global $wpdb;
+		$this->mails       = array();
+		$this->mail_result = true;
+		add_filter( 'pre_wp_mail', array( $this, 'capture' ), 10, 2 );
+		delete_option( StoppedAlert::STATE_OPTION );
+		delete_option( 'perfcron_settings' );
+		$this->alert = new StoppedAlert( new RunLog( $wpdb ) );
+	}
+
+	/**
+	 * Remove the capture.
+	 */
+	public function tear_down() {
+		remove_filter( 'pre_wp_mail', array( $this, 'capture' ), 10 );
+		remove_all_actions( 'shutdown' );
+		parent::tear_down();
+	}
+
+	/**
+	 * The pre_wp_mail filter.
+	 *
+	 * @param null|bool            $short_circuit Earlier value.
+	 * @param array<string, mixed> $atts          The email.
+	 */
+	public function capture( $short_circuit, array $atts ): ?bool {
+		$this->mails[] = $atts;
+		if ( false === $this->mail_result ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook, fired as wp_mail would.
+			do_action( 'wp_mail_failed', new \WP_Error( 'wp_mail_failed', 'SMTP connect() failed.' ) );
+		}
+		return $this->mail_result;
+	}
+
+	/**
+	 * Store the last tick this many hours ago.
+	 *
+	 * @param float $hours Hours ago.
+	 */
+	private function last_tick_hours_ago( float $hours ): void {
+		update_option( TickRecorder::LAST_TICK_OPTION, time() - (int) ( $hours * HOUR_IN_SECONDS ), true );
+	}
+
+	/**
+	 * Count option writes to our state during a callback.
+	 *
+	 * @param callable $callback What to run.
+	 */
+	private function state_writes( callable $callback ): int {
+		$writes = 0;
+		$count  = static function () use ( &$writes ): void {
+			++$writes;
+		};
+		add_action( 'update_option_' . StoppedAlert::STATE_OPTION, $count );
+		add_action( 'add_option_' . StoppedAlert::STATE_OPTION, $count );
+		$callback();
+		remove_action( 'update_option_' . StoppedAlert::STATE_OPTION, $count );
+		remove_action( 'add_option_' . StoppedAlert::STATE_OPTION, $count );
+		return $writes;
+	}
+
+	public function test_healthy_cron_sends_nothing_and_writes_nothing(): void {
+		$this->alert->state(); // The state exists after the first load.
+		$this->last_tick_hours_ago( 0.5 );
+
+		$writes = $this->state_writes( array( $this->alert, 'check_on_admin_load' ) );
+
+		$this->assertSame( 0, $writes );
+		$this->assertSame( array(), $this->mails );
+	}
+
+	public function test_healthy_admin_load_costs_no_query(): void {
+		global $wpdb;
+		$this->alert->state();
+		$this->last_tick_hours_ago( 1.5 ); // Past the 1 h minimum, inside the 2 h default: settings must not be read.
+		wp_cache_delete( 'perfcron_settings', 'options' );
+		$before = $wpdb->num_queries;
+
+		$this->alert->check_on_admin_load();
+
+		$this->assertSame( 0, $wpdb->num_queries - $before );
+	}
+
+	public function test_admin_load_with_stale_tick_only_flags_and_sends_after_the_response(): void {
+		$this->last_tick_hours_ago( 3 );
+
+		$this->alert->check_on_admin_load();
+
+		$this->assertSame( array(), $this->mails, 'Nothing is sent before the page is delivered.' );
+		$this->assertSame( 'pending', $this->alert->state()['status'] );
+
+		$this->alert->send_after_response();
+
+		$this->assertCount( 1, $this->mails );
+		$this->assertSame( get_option( 'admin_email' ), $this->mails[0]['to'] );
+		$this->assertStringContainsString( 'Scheduled tasks have stopped running', $this->mails[0]['subject'] );
+		$this->assertStringContainsString( 'Cron Manager', $this->mails[0]['message'] );
+		$this->assertSame( 'sent', $this->alert->state()['status'] );
+	}
+
+	public function test_one_email_per_outage(): void {
+		$this->last_tick_hours_ago( 3 );
+
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->alert->check_on_admin_load();
+			$this->alert->send_pending();
+		}
+		$this->alert->check_in_cron();
+
+		$this->assertCount( 1, $this->mails );
+	}
+
+	public function test_pending_email_is_sent_on_our_screen(): void {
+		$this->last_tick_hours_ago( 3 );
+		$this->alert->check_on_admin_load();
+
+		$this->assertSame( array(), $this->mails );
+
+		$this->alert->send_pending(); // What load-tools_page_performant-cron-manager runs.
+
+		$this->assertCount( 1, $this->mails );
+	}
+
+	public function test_nothing_when_the_setting_is_off(): void {
+		Plugin::settings()->update( array( 'stopped_alert' => false ) );
+		$this->alert->sync_settings();
+		$this->last_tick_hours_ago( 30 );
+
+		$this->alert->check_on_admin_load();
+		$this->alert->send_pending();
+		$this->alert->check_in_cron();
+
+		$this->assertSame( array(), $this->mails );
+	}
+
+	public function test_threshold_follows_the_setting(): void {
+		Plugin::settings()->update( array( 'stopped_after_hours' => 5 ) );
+		$this->alert->sync_settings();
+		$this->last_tick_hours_ago( 3 );
+
+		$this->assertFalse( $this->alert->flag_if_stale( time() ) );
+
+		$this->last_tick_hours_ago( 6 );
+		$this->assertTrue( $this->alert->flag_if_stale( time() ) );
+	}
+
+	public function test_recovery_sends_running_again_and_a_new_outage_alerts_again(): void {
+		$this->last_tick_hours_ago( 3 );
+		$this->alert->check_in_cron();
+		$this->assertCount( 1, $this->mails );
+
+		$this->alert->recovered( time() );
+		$this->assertCount( 2, $this->mails );
+		$this->assertStringContainsString( 'running again', $this->mails[1]['subject'] );
+		$this->assertSame( '', $this->alert->state()['status'] );
+
+		$this->last_tick_hours_ago( 3 );
+		$this->alert->check_in_cron();
+		$this->assertCount( 3, $this->mails );
+		$this->assertStringContainsString( 'stopped running', $this->mails[2]['subject'] );
+	}
+
+	public function test_a_recorded_tick_ends_the_outage(): void {
+		global $wpdb;
+		$this->alert->hook();
+		$this->last_tick_hours_ago( 3 );
+		$this->alert->check_in_cron();
+
+		( new TickRecorder( new RunLog( $wpdb ), new \Performant\CronManager\OwnerResolver() ) )->record_tick();
+
+		$this->assertSame( '', $this->alert->state()['status'] );
+		$this->assertCount( 2, $this->mails );
+	}
+
+	public function test_no_recovery_email_when_none_was_sent(): void {
+		$this->last_tick_hours_ago( 3 );
+		$this->alert->check_on_admin_load(); // Pending, never sent.
+
+		$this->alert->recovered( time() );
+
+		$this->assertSame( array(), $this->mails );
+		$this->assertSame( '', $this->alert->state()['status'] );
+	}
+
+	public function test_flag_is_written_at_most_once_per_hour(): void {
+		$this->alert->state();
+		$this->last_tick_hours_ago( 3 );
+		$now = time();
+
+		$writes = $this->state_writes(
+			function () use ( $now ): void {
+				for ( $minute = 0; $minute < 60; $minute += 5 ) {
+					$this->alert->flag_if_stale( $now + $minute * MINUTE_IN_SECONDS );
+				}
+			}
+		);
+
+		$this->assertSame( 1, $writes );
+	}
+
+	public function test_never_alerts_without_a_recorded_tick(): void {
+		delete_option( TickRecorder::LAST_TICK_OPTION );
+
+		$this->alert->check_in_cron();
+
+		$this->assertSame( array(), $this->mails );
+	}
+
+	public function test_recipient_setting_overrides_admin_email(): void {
+		Plugin::settings()->update( array( 'alert_email' => 'ops@example.org' ) );
+		$this->last_tick_hours_ago( 3 );
+
+		$this->alert->check_in_cron();
+
+		$this->assertSame( 'ops@example.org', $this->mails[0]['to'] );
+	}
+
+	public function test_a_failed_send_is_logged_and_not_retried(): void {
+		global $wpdb;
+		$log = new RunLog( $wpdb );
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$log->drop_table();
+		$log->create_table();
+		$this->mail_result = false;
+		$this->last_tick_hours_ago( 3 );
+
+		$this->alert->check_in_cron();
+		$this->alert->check_in_cron();
+
+		$rows = $log->recent( 5 );
+		$log->drop_table();
+		$this->assertCount( 1, $this->mails );
+		$this->assertSame( 'failed', $this->alert->state()['status'] );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'alert', $rows[0]['context'] );
+		$this->assertStringContainsString( 'SMTP connect() failed.', (string) $rows[0]['error'] );
+	}
+
+	public function test_activation_schedules_the_hourly_check(): void {
+		wp_clear_scheduled_hook( StoppedAlert::CHECK_HOOK );
+
+		$this->alert->schedule();
+
+		$this->assertNotFalse( wp_next_scheduled( StoppedAlert::CHECK_HOOK ) );
+		$this->assertSame( 'hourly', wp_get_schedule( StoppedAlert::CHECK_HOOK ) );
+	}
+}

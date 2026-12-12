@@ -1,0 +1,351 @@
+<?php
+/**
+ * F8 free cron-stopped email (SPEC §8 F8, §9 #10): detect, debounce, recovery.
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager;
+
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\Diagnosis\Diagnosis;
+use WP_Error;
+
+/**
+ * One email per outage, and one when cron runs again. On other admin pages the healthy path reads two
+ * autoloaded options and writes nothing (SPEC §6.4, §10). The setting values it needs there are copied
+ * into its own autoloaded state, because `perfcron_settings` is not autoloaded.
+ */
+final class StoppedAlert {
+
+	public const STATE_OPTION = 'perfcron_alert_state';
+	public const CHECK_HOOK   = 'perfcron_check_stopped';
+
+	/**
+	 * The state when nothing is wrong. `status`: '' (none), pending, sent or failed.
+	 *
+	 * @var array{status: string, since: int, flagged_at: int, enabled: bool, after: int}
+	 */
+	private const IDLE = array(
+		'status'     => '',
+		'since'      => 0,
+		'flagged_at' => 0,
+		'enabled'    => true,
+		'after'      => 7200,
+	);
+
+	/**
+	 * Create the alert.
+	 *
+	 * @param RunLog $log Where a failed send is logged.
+	 */
+	public function __construct( private RunLog $log ) {}
+
+	/**
+	 * Register the hooks. Must run before TickRecorder::hook(), which records the tick at once.
+	 */
+	public function hook(): void {
+		add_action( 'perfcron_tick_recorded', array( $this, 'recovered' ) );
+		add_action( self::CHECK_HOOK, array( $this, 'check_in_cron' ) );
+		add_action( 'add_option_perfcron_settings', array( $this, 'sync_settings' ) );
+		add_action( 'update_option_perfcron_settings', array( $this, 'sync_settings' ) );
+		if ( is_admin() ) {
+			add_action( 'admin_init', array( $this, 'schedule' ) );
+			add_action( 'admin_init', array( $this, 'check_on_admin_load' ) );
+			add_action( 'load-tools_page_' . AdminScreens::SLUG, array( $this, 'send_pending' ) );
+		}
+	}
+
+	/**
+	 * Schedule the hourly check unless it is already scheduled (reads the autoloaded cron option only).
+	 */
+	public function schedule(): void {
+		if ( false === wp_next_scheduled( self::CHECK_HOOK ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', self::CHECK_HOOK );
+		}
+	}
+
+	/**
+	 * Any admin load: one comparison while cron is healthy. When stale, flag the outage (one write,
+	 * at most once per hour) and send after the response has been delivered.
+	 */
+	public function check_on_admin_load(): void {
+		if ( ! $this->flag_if_stale( time() ) ) {
+			return;
+		}
+		if ( function_exists( 'fastcgi_finish_request' ) || function_exists( 'litespeed_finish_request' ) ) {
+			add_action( 'shutdown', array( $this, 'send_after_response' ), PHP_INT_MAX );
+		}
+		// Otherwise the flag waits for the next visit to our screen (send_pending), never delaying a page.
+	}
+
+	/**
+	 * The hourly event. Cron is running when this fires, so it mostly confirms; it sends at once (no page to deliver).
+	 */
+	public function check_in_cron(): void {
+		if ( $this->flag_if_stale( time() ) ) {
+			$this->send_pending();
+		}
+	}
+
+	/**
+	 * Shutdown, on servers that can end the response first.
+	 */
+	public function send_after_response(): void {
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			fastcgi_finish_request();
+		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
+			litespeed_finish_request();
+		}
+		$this->send_pending();
+	}
+
+	/**
+	 * Send the stopped email if an outage is flagged and not yet emailed.
+	 */
+	public function send_pending(): void {
+		$state = $this->state();
+		if ( 'pending' !== $state['status'] || ! $state['enabled'] ) {
+			return;
+		}
+		$sent            = $this->mail( $this->stopped_subject(), $this->stopped_body( $state['since'] ) );
+		$state['status'] = $sent ? 'sent' : 'failed';
+		$this->save( $state );
+	}
+
+	/**
+	 * A tick was recorded: end the outage. If its email went out, say cron is running again.
+	 *
+	 * @param int $tick Time of the tick.
+	 */
+	public function recovered( $tick = 0 ): void {
+		$state = $this->state();
+		if ( '' === $state['status'] ) {
+			return;
+		}
+		if ( 'sent' === $state['status'] && $state['enabled'] ) {
+			$this->mail( $this->recovered_subject(), $this->recovered_body( $state['since'], (int) $tick ) );
+		}
+		$this->save( array_merge( $state, array_intersect_key( self::IDLE, array_flip( array( 'status', 'since', 'flagged_at' ) ) ) ) );
+	}
+
+	/**
+	 * Copy the two settings this class reads on admin loads into its autoloaded state.
+	 */
+	public function sync_settings(): void {
+		$this->save( $this->with_settings( $this->state() ) );
+	}
+
+	/**
+	 * Flag the outage when the last tick is older than the setting and nothing is flagged yet.
+	 * A failed or sent outage stays as it is until cron runs again; a pending one is re-flagged hourly at most.
+	 *
+	 * @param int $now Current time.
+	 * @return bool Whether an email is now pending.
+	 */
+	public function flag_if_stale( int $now ): bool {
+		$tick = (int) get_option( TickRecorder::LAST_TICK_OPTION, 0 );
+		if ( $tick <= 0 ) {
+			return false; // Never ran since activation: no baseline to measure an outage from.
+		}
+		$state = $this->state();
+		if ( ! $state['enabled'] || $now - $tick < $state['after'] ) {
+			return false;
+		}
+		if ( '' !== $state['status'] && ( 'pending' !== $state['status'] || $now - $state['flagged_at'] < HOUR_IN_SECONDS ) ) {
+			return false;
+		}
+		$state['status']     = 'pending';
+		$state['since']      = $tick;
+		$state['flagged_at'] = $now;
+		$this->save( $state );
+		return true;
+	}
+
+	/**
+	 * The stored state, created from the settings the first time.
+	 *
+	 * @return array{status: string, since: int, flagged_at: int, enabled: bool, after: int}
+	 */
+	public function state(): array {
+		$stored = get_option( self::STATE_OPTION, null );
+		if ( ! is_array( $stored ) ) {
+			$state = $this->with_settings( self::IDLE );
+			$this->save( $state );
+			return $state;
+		}
+		return array(
+			'status'     => (string) ( $stored['status'] ?? '' ),
+			'since'      => (int) ( $stored['since'] ?? 0 ),
+			'flagged_at' => (int) ( $stored['flagged_at'] ?? 0 ),
+			'enabled'    => (bool) ( $stored['enabled'] ?? true ),
+			'after'      => (int) ( $stored['after'] ?? self::IDLE['after'] ),
+		);
+	}
+
+	/**
+	 * The state with the current settings copied in.
+	 *
+	 * @param array{status: string, since: int, flagged_at: int, enabled: bool, after: int} $state State.
+	 * @return array{status: string, since: int, flagged_at: int, enabled: bool, after: int}
+	 */
+	private function with_settings( array $state ): array {
+		$settings         = Plugin::settings();
+		$state['enabled'] = (bool) $settings->get( 'stopped_alert' );
+		$state['after']   = (int) $settings->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
+		return $state;
+	}
+
+	/**
+	 * Store the state (autoloaded: it is read on admin loads).
+	 *
+	 * @param array<string, mixed> $state State.
+	 */
+	private function save( array $state ): void {
+		update_option( self::STATE_OPTION, $state, true );
+	}
+
+	/**
+	 * Send one plain-text email to the alert address; log a failure in the run log (context `alert`).
+	 *
+	 * @param string $subject Subject.
+	 * @param string $body    Body.
+	 */
+	private function mail( string $subject, string $body ): bool {
+		$error   = '';
+		$capture = static function ( WP_Error $e ) use ( &$error ): void {
+			$error = $e->get_error_message();
+		};
+		add_action( 'wp_mail_failed', $capture );
+		$sent = wp_mail( $this->recipient(), $subject, $body );
+		remove_action( 'wp_mail_failed', $capture );
+		if ( ! $sent ) {
+			$this->log->record(
+				array(
+					'run_id'     => bin2hex( random_bytes( 8 ) ),
+					'hook'       => self::CHECK_HOOK,
+					'owner'      => 'performant-cron-manager',
+					'started_at' => gmdate( 'Y-m-d H:i:s' ),
+					'status'     => 'failed',
+					/* translators: %s: the mail error, or empty. */
+					'error'      => trim( sprintf( __( 'The alert email could not be sent. %s', 'performant-cron-manager' ), $error ) ),
+					'context'    => 'alert',
+				)
+			);
+		}
+		return $sent;
+	}
+
+	/**
+	 * The alert address: the setting, or the site's admin email.
+	 */
+	private function recipient(): string {
+		$email = (string) Plugin::settings()->get( 'alert_email' );
+		return '' !== $email ? $email : (string) get_option( 'admin_email' );
+	}
+
+	/**
+	 * Subject of the stopped email, prefixed with the site name as core's notification emails are.
+	 */
+	private function stopped_subject(): string {
+		/* translators: %s: site name. */
+		return sprintf( __( '[%s] Scheduled tasks have stopped running', 'performant-cron-manager' ), $this->site_name() );
+	}
+
+	/**
+	 * Subject of the recovery email.
+	 */
+	private function recovered_subject(): string {
+		/* translators: %s: site name. */
+		return sprintf( __( '[%s] Scheduled tasks are running again', 'performant-cron-manager' ), $this->site_name() );
+	}
+
+	/**
+	 * Body of the stopped email: when cron last ran, what that means, the likely cause and its fix.
+	 *
+	 * @param int $since Last tick before the outage.
+	 */
+	private function stopped_body( int $since ): string {
+		$lines = array(
+			/* translators: 1: site address, 2: date and time, 3: how long ago, e.g. "3 hours". */
+			sprintf( __( 'Scheduled tasks (WP-Cron) on %1$s last ran at %2$s, %3$s ago.', 'performant-cron-manager' ), home_url(), $this->date( $since ), human_time_diff( $since ) ),
+			'',
+			__( 'Until they run again, scheduled posts are not published, and emails and background jobs from WordPress and your plugins are waiting.', 'performant-cron-manager' ),
+		);
+		$cause = $this->top_cause();
+		if ( null !== $cause ) {
+			/* translators: %s: the cause found by the diagnosis. */
+			array_push( $lines, '', sprintf( __( 'Most likely cause: %s', 'performant-cron-manager' ), $cause['cause'] ) );
+			/* translators: %s: how to fix it. */
+			$lines[] = sprintf( __( 'Fix: %s', 'performant-cron-manager' ), $cause['fix'] );
+		}
+		return implode( "\n", array_merge( $lines, $this->footer() ) );
+	}
+
+	/**
+	 * Body of the recovery email.
+	 *
+	 * @param int $since Last tick before the outage.
+	 * @param int $tick  The tick that ended it.
+	 */
+	private function recovered_body( int $since, int $tick ): string {
+		$lines = array(
+			/* translators: 1: site address, 2: date and time of the run, 3: date and time of the run before the outage. */
+			sprintf( __( 'Scheduled tasks (WP-Cron) on %1$s are running again: they ran at %2$s, after stopping at %3$s.', 'performant-cron-manager' ), home_url(), $this->date( $tick > 0 ? $tick : time() ), $this->date( $since ) ),
+			'',
+			__( 'Anything that was waiting runs now.', 'performant-cron-manager' ),
+		);
+		return implode( "\n", array_merge( $lines, $this->footer() ) );
+	}
+
+	/**
+	 * The link to our screen and the one-line opt-out, in every email.
+	 *
+	 * @return string[]
+	 */
+	private function footer(): array {
+		return array(
+			'',
+			__( 'Details: Tools > Cron Manager', 'performant-cron-manager' ),
+			admin_url( 'tools.php?page=' . AdminScreens::SLUG ),
+			'',
+			__( 'To stop these emails, turn off "Email the site admin when cron stops running" in Cron Manager\'s settings.', 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * The first failing check (else the first warning) from the quick diagnosis, without the loopback test.
+	 *
+	 * @return array{cause: string, fix: string}|null
+	 */
+	private function top_cause(): ?array {
+		$checks = Diagnosis::for_site( false )->run()['checks'];
+		foreach ( array( 'fail', 'warn' ) as $status ) {
+			foreach ( $checks as $check ) {
+				if ( $status === $check['status'] && '' !== $check['cause'] ) {
+					return array(
+						'cause' => (string) $check['cause'],
+						'fix'   => (string) $check['fix'],
+					);
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * A time in the site's timezone and formats.
+	 *
+	 * @param int $timestamp Unix time.
+	 */
+	private function date( int $timestamp ): string {
+		return (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $timestamp );
+	}
+
+	/**
+	 * The site name, decoded for a plain-text subject.
+	 */
+	private function site_name(): string {
+		return wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES );
+	}
+}
