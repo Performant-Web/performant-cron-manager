@@ -70,6 +70,7 @@ final class Plugin {
 		$owners = new OwnerResolver();
 		( new RestController( new CronReader(), $owners ) )->add_to( $rest );
 		( new SafeRunner( new RunLog( $wpdb ), $owners ) )->add_to( $rest );
+		( new MissedSchedule( new RunLog( $wpdb ) ) )->add_to( $rest );
 		$rest->hook();
 
 		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
