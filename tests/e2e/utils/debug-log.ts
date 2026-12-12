@@ -45,3 +45,21 @@ export function ourLogLines( log: string ): string[] {
 export function e2eEvents( action: 'add' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/events.php ${ action }` );
 }
+
+/** Run `wp <args>` on the site under test; never throws. `args` are plain words (no user input). */
+export function wpCli( args: string ): { stdout: string; stderr: string; status: number } {
+	const out = `/tmp/perfcron-wp-${ process.pid }`;
+	const text = testsCli( `wp ${ args } >${ out }.out 2>${ out }.err; echo $? >${ out }.code; cat ${ out }.code ${ out }.out; echo '--stderr--'; cat ${ out }.err; rm -f ${ out }.*` );
+	const [ status, ...rest ] = text.split( '\n' );
+	const [ stdout, stderr ] = rest.join( '\n' ).split( '--stderr--\n' );
+	return { stdout, stderr: stderr ?? '', status: Number( status ) };
+}
+
+/** Test-only: set the last cron tick (seconds ago), or remove it with null. */
+export function setLastTick( secondsAgo: number | null ): void {
+	testsCli(
+		secondsAgo === null
+			? 'wp option delete perfcron_last_tick'
+			: `wp option update perfcron_last_tick $(( $(date +%s) - ${ secondsAgo } ))`
+	);
+}

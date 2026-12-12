@@ -17,3 +17,4 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* WP-CLI: `wp performant-cron status` and `wp performant-cron events` (read-only; filters, JSON/CSV/YAML output, exit code 1 when cron has stopped).

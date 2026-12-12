@@ -12,6 +12,9 @@ namespace Performant\CronManager;
  */
 final class CronReader {
 
+	public const STATUSES    = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
+	public const OWNER_TYPES = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+
 	/**
 	 * Key used in perfcron_paused_hooks for one event (hook + args hash, SPEC §9).
 	 *
@@ -67,5 +70,23 @@ final class CronReader {
 
 		usort( $events, static fn( array $a, array $b ) => $a['timestamp'] <=> $b['timestamp'] );
 		return $events;
+	}
+
+	/**
+	 * Status of one event: paused, orphaned, overdue or scheduled. Paused wins: it is something the user chose.
+	 * One definition for the Events screen and the WP-CLI commands.
+	 *
+	 * @param array{paused: bool, timestamp: int} $event Event from events().
+	 * @param array{type: string}                 $owner Owner from OwnerResolver::resolve().
+	 * @param int                                 $now   Current time.
+	 */
+	public static function status_of( array $event, array $owner, int $now ): string {
+		if ( $event['paused'] ) {
+			return 'paused';
+		}
+		if ( 'orphaned' === $owner['type'] ) {
+			return 'orphaned';
+		}
+		return $event['timestamp'] < $now ? 'overdue' : 'scheduled';
 	}
 }
