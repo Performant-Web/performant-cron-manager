@@ -50,3 +50,8 @@ export function e2eEvents( action: 'add' | 'remove' ): void {
 export function e2eLog( action: 'add' | 'empty' | 'drop' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/log.php ${ action }` );
 }
+
+/** Test-only Action Scheduler actions for the Action Scheduler tab (tests/e2e/fixtures/action-scheduler.php). */
+export function e2eActionScheduler( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/action-scheduler.php ${ action }` );
+}
