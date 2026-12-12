@@ -17,3 +17,4 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Missed scheduled posts (back end only so far): finds posts of public post types that are more than 5 minutes late, and publishes the ones you pick through WordPress's normal publish path.
