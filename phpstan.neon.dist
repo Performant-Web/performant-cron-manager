@@ -10,3 +10,8 @@ parameters:
 		- src
 	bootstrapFiles:
 		- tests/phpstan-bootstrap.php
+	# WP-CLI isn't a dependency: the PHPUnit doubles give PHPStan the signatures Cli uses.
+	scanFiles:
+		- tests/phpunit/doubles/ExitException.php
+		- tests/phpunit/doubles/Formatter.php
+		- tests/phpunit/doubles/WP_CLI.php

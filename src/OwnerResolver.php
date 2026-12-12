@@ -17,6 +17,13 @@ use ReflectionMethod;
 final class OwnerResolver {
 
 	/**
+	 * Every owner type resolve() returns.
+	 *
+	 * @var string[]
+	 */
+	public const TYPES = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+
+	/**
 	 * Owners found so far in this request, by hook.
 	 *
 	 * @var array<string, array{type: string, slug: string, label: string}>

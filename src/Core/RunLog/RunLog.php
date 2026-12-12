@@ -132,6 +132,24 @@ final class RunLog {
 	}
 
 	/**
+	 * Rows started at or after a time, optionally with one status. Null when the table is missing.
+	 *
+	 * @param int    $since  Unix time.
+	 * @param string $status Only this status (such as `failed`); '' for every row.
+	 */
+	public function count_since( int $since, string $status = '' ): ?int {
+		if ( ! $this->table_exists() ) {
+			return null;
+		}
+		$where = $this->db->prepare( 'started_at >= %s', gmdate( 'Y-m-d H:i:s', $since ) );
+		if ( '' !== $status ) {
+			$where .= $this->db->prepare( ' AND status = %s', $status );
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where is prepared above.
+		return (int) $this->db->get_var( "SELECT COUNT(*) FROM {$this->table} WHERE {$where}" );
+	}
+
+	/**
 	 * Delete rows older than the age, then trim to the cap keeping the newest. Batched, never one big delete.
 	 *
 	 * @param int $max_age_days Maximum age in days.

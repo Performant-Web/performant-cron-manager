@@ -13,6 +13,13 @@ namespace Performant\CronManager;
 final class CronReader {
 
 	/**
+	 * Every status find() gives an event.
+	 *
+	 * @var string[]
+	 */
+	public const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
+
+	/**
 	 * Key used in perfcron_paused_hooks for one event (hook + args hash, SPEC §9).
 	 *
 	 * The hash is WordPress's own event signature, md5( serialize( $args ) ), so keys count:
@@ -67,5 +74,51 @@ final class CronReader {
 
 		usort( $events, static fn( array $a, array $b ) => $a['timestamp'] <=> $b['timestamp'] );
 		return $events;
+	}
+
+	/**
+	 * Events with their owner and status, filtered, soonest first. Shared by the REST route and WP-CLI.
+	 *
+	 * @param OwnerResolver         $owners  Owner resolver.
+	 * @param array<string, string> $filters Optional `status`, `owner` (type) and `search` (hook substring, any case).
+	 * @param int                   $now     Current Unix time.
+	 * @return array<int, array<string, mixed>> Events as from events(), plus `owner` and `status`.
+	 */
+	public function find( OwnerResolver $owners, array $filters, int $now ): array {
+		$status  = (string) ( $filters['status'] ?? '' );
+		$owner   = (string) ( $filters['owner'] ?? '' );
+		$search  = strtolower( trim( (string) ( $filters['search'] ?? '' ) ) );
+		$matches = array();
+
+		foreach ( $this->events() as $event ) {
+			if ( '' !== $search && ! str_contains( strtolower( $event['hook'] ), $search ) ) {
+				continue;
+			}
+			$event['owner']  = $owners->resolve( $event['hook'] );
+			$event['status'] = self::status( $event['paused'], $event['owner']['type'], $event['timestamp'], $now );
+			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && $owner !== $event['owner']['type'] ) ) {
+				continue;
+			}
+			$matches[] = $event;
+		}
+		return $matches;
+	}
+
+	/**
+	 * Status of one event. Paused wins: it is something the user chose.
+	 *
+	 * @param bool   $paused     Whether the event is paused.
+	 * @param string $owner_type Owner type from OwnerResolver.
+	 * @param int    $timestamp  Next run.
+	 * @param int    $now        Current Unix time.
+	 */
+	private static function status( bool $paused, string $owner_type, int $timestamp, int $now ): string {
+		if ( $paused ) {
+			return 'paused';
+		}
+		if ( 'orphaned' === $owner_type ) {
+			return 'orphaned';
+		}
+		return $timestamp < $now ? 'overdue' : 'scheduled';
 	}
 }

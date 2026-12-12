@@ -74,6 +74,10 @@ final class Plugin {
 
 		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
 
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			Cli::register( new Cli( new CronReader(), $owners, new RunLog( $wpdb ) ) );
+		}
+
 		if ( is_admin() ) {
 			( new AdminScreens() )->hook();
 		}

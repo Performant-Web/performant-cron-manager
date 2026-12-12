@@ -8,6 +8,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\CronReader;
+use Performant\CronManager\OwnerResolver;
 use WP_UnitTestCase;
 
 /**
@@ -152,5 +153,25 @@ class CronReaderTest extends WP_UnitTestCase {
 			CronReader::pause_key( 'perfcron_test_bin', array( "\xff" ) ),
 			CronReader::pause_key( 'perfcron_test_bin', array( "\xfe" ) )
 		);
+	}
+
+	public function test_find_adds_owner_and_status_and_filters(): void {
+		remove_all_actions( 'perfcron_test_handled' );
+		add_action( 'perfcron_test_handled', static function (): void {} );
+		$now = time();
+		wp_schedule_single_event( $now - 60, 'perfcron_test_handled', array( 'late' ) );
+		wp_schedule_single_event( $now + 60, 'perfcron_test_handled', array( 'held' ) );
+		wp_schedule_single_event( $now - 60, 'perfcron_test_nobody' );
+		update_option( 'perfcron_paused_hooks', array( CronReader::pause_key( 'perfcron_test_handled', array( 'held' ) ) ), false );
+		$reader = new CronReader();
+		$owners = new OwnerResolver();
+
+		$all = $reader->find( $owners, array(), $now );
+		$this->assertSame( array( 'overdue', 'orphaned', 'paused' ), array_column( $all, 'status' ), 'Orphaned beats overdue; paused beats both.' );
+		$this->assertSame( 'plugin', $all[0]['owner']['type'] );
+
+		$this->assertCount( 1, $reader->find( $owners, array( 'status' => 'paused' ), $now ) );
+		$this->assertCount( 2, $reader->find( $owners, array( 'owner' => 'plugin' ), $now ) );
+		$this->assertCount( 1, $reader->find( $owners, array( 'search' => 'NoBody' ), $now ) );
 	}
 }

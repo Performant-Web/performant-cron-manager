@@ -34,5 +34,12 @@ tests_add_filter(
 
 require $perfcron_tests_dir . '/includes/bootstrap.php';
 
+// WP-CLI isn't loaded under PHPUnit: CliTest uses these stand-ins for the parts the commands call.
+if ( ! class_exists( 'WP_CLI' ) ) {
+	require_once __DIR__ . '/doubles/ExitException.php';
+	require_once __DIR__ . '/doubles/Formatter.php';
+	require_once __DIR__ . '/doubles/WP_CLI.php';
+}
+
 // get_plugin_data() for the header tests.
 require_once ABSPATH . 'wp-admin/includes/plugin.php';

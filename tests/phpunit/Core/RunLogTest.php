@@ -194,4 +194,36 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->assertFalse( $this->log->table_exists() );
 		$this->assertFalse( get_option( 'perfcron_db_version' ) );
 	}
+
+	public function test_count_since_counts_rows_from_a_time_on_optionally_by_status(): void {
+		$recent = gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS );
+		$this->log->record( $this->row( array( 'started_at' => $recent ) ) );
+		$this->log->record(
+			$this->row(
+				array(
+					'started_at' => $recent,
+					'status'     => 'failed',
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'started_at' => gmdate( 'Y-m-d H:i:s', time() - 2 * DAY_IN_SECONDS ),
+					'status'     => 'failed',
+				)
+			)
+		);
+
+		$since = time() - DAY_IN_SECONDS;
+		$this->assertSame( 2, $this->log->count_since( $since ) );
+		$this->assertSame( 1, $this->log->count_since( $since, 'failed' ) );
+		$this->assertSame( 3, $this->log->count_since( 0 ) );
+	}
+
+	public function test_count_since_is_null_when_the_table_is_missing(): void {
+		$this->log->drop_table();
+
+		$this->assertNull( $this->log->count_since( 0 ) );
+	}
 }
