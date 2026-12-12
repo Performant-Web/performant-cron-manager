@@ -1,0 +1,241 @@
+<?php
+/**
+ * SPEC §8 F1: the overview header (green, amber, red), the last tick, past-due and failure counts,
+ * and the top cause when red. Decisions on #7: red on any `fail`; amber on `warn` or `error`, an
+ * overdue WP-Cron event, a past-due Action Scheduler action or a failure in 24 h; green otherwise.
+ *
+ * @package Performant\CronManager
+ */
+
+namespace Performant\CronManager\Tests;
+
+use ActionScheduler;
+use Performant\CronManager\ActionSchedulerAdapter;
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\CronReader;
+use Performant\CronManager\Diagnosis\Check;
+use Performant\CronManager\Diagnosis\DisableWpCronCheck;
+use Performant\CronManager\Diagnosis\Result;
+use Performant\CronManager\OverviewScreen;
+use Performant\CronManager\OwnerResolver;
+use Performant\CronManager\TickRecorder;
+use WP_UnitTestCase;
+
+/**
+ * Covers OverviewScreen.
+ */
+class OverviewScreenTest extends WP_UnitTestCase {
+
+	/**
+	 * The run log the screen counts failures in.
+	 *
+	 * @var RunLog
+	 */
+	private RunLog $log;
+
+	/**
+	 * A real table (temporary tables don't survive SHOW TABLES), an empty cron array and a recent tick.
+	 */
+	public function set_up() {
+		parent::set_up();
+		global $wpdb;
+		$this->log = new RunLog( $wpdb );
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->log->drop_table();
+		$this->log->create_table();
+		_set_cron_array( array() );
+		update_option( TickRecorder::LAST_TICK_OPTION, time() - 3 * MINUTE_IN_SECONDS, true );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	public function tear_down() {
+		remove_all_filters( 'perfcron_diagnosis_checks' );
+		parent::tear_down();
+		$this->log->drop_table();
+	}
+
+	/**
+	 * The screen, with Action Scheduler hidden unless a test needs it.
+	 *
+	 * @param bool $with_as Whether Action Scheduler counts.
+	 */
+	private function screen( bool $with_as = false ): OverviewScreen {
+		return new OverviewScreen( new CronReader(), new OwnerResolver(), $this->log, new ActionSchedulerAdapter( static fn() => $with_as ) );
+	}
+
+	/**
+	 * Render the screen and return its HTML.
+	 *
+	 * @param OverviewScreen $screen Screen.
+	 */
+	private function html( OverviewScreen $screen ): string {
+		ob_start();
+		$screen->render();
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Add one more check through the public filter.
+	 *
+	 * @param Result $result What the check returns.
+	 */
+	private function add_check( Result $result ): void {
+		add_filter(
+			'perfcron_diagnosis_checks',
+			function ( array $checks ) use ( $result ) {
+				$checks[] = new class( $result ) implements Check {
+					/**
+					 * Create it.
+					 *
+					 * @param Result $result Result.
+					 */
+					public function __construct( private Result $result ) {}
+
+					/**
+					 * Run it.
+					 */
+					public function run(): Result {
+						return $this->result;
+					}
+				};
+				return $checks;
+			}
+		);
+	}
+
+	public function test_green_when_cron_ran_three_minutes_ago_and_nothing_is_past_due(): void {
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'perfcron_test_future' );
+		$status = $this->screen()->status( time() );
+
+		$this->assertSame( 'green', $status['level'] );
+		$this->assertSame( 'Cron ran 3 minutes ago', $status['headline'] );
+		$this->assertNull( $status['top_cause'] );
+		$this->assertStringContainsString( 'Cron ran 3 minutes ago', $this->html( $this->screen() ) );
+	}
+
+	public function test_red_names_the_cause_and_fix_when_wp_cron_is_disabled_and_no_tick_for_two_hours(): void {
+		$last_tick = time() - 2 * HOUR_IN_SECONDS - 60;
+		update_option( TickRecorder::LAST_TICK_OPTION, $last_tick, true );
+		// The check as for_site() builds it with the constant set; defining it here would leak into every later test.
+		add_filter(
+			'perfcron_diagnosis_checks',
+			static function ( array $checks ) use ( $last_tick ) {
+				$checks[0] = new DisableWpCronCheck( true, $last_tick, time(), 2 * HOUR_IN_SECONDS );
+				return $checks;
+			}
+		);
+
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 'red', $status['level'] );
+		$this->assertSame( 'disable_wp_cron', $status['top_cause']['id'], 'The first fail in registered order.' );
+
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'DISABLE_WP_CRON is set in wp-config.php', $html );
+		$this->assertStringContainsString( 'wp-cron.php', $html, 'The fix names the server cron.' );
+	}
+
+	public function test_top_cause_is_the_first_fail_in_registered_order(): void {
+		$this->add_check( Result::warn( 'a_warning', 'Warn', 'w', 'fw' ) );
+		$this->add_check( Result::fail( 'first_fail', 'First', 'cause one', 'fix one' ) );
+		$this->add_check( Result::fail( 'second_fail', 'Second', 'cause two', 'fix two' ) );
+
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 'red', $status['level'] );
+		$this->assertSame( 'first_fail', $status['top_cause']['id'] );
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'cause one', $html );
+		$this->assertStringContainsString( 'fix one', $html );
+		$this->assertStringNotContainsString( 'cause two', $html );
+	}
+
+	public function test_amber_on_a_warning_or_a_check_that_could_not_run(): void {
+		$this->add_check( Result::warn( 'a_warning', 'Warn', 'w', 'fw' ) );
+		$this->assertSame( 'amber', $this->screen()->status( time() )['level'] );
+
+		remove_all_filters( 'perfcron_diagnosis_checks' );
+		$this->add_check( Result::error( 'broken', 'It threw.' ) );
+		$this->assertSame( 'amber', $this->screen()->status( time() )['level'] );
+	}
+
+	public function test_amber_and_counted_when_a_wp_cron_event_is_overdue(): void {
+		add_action( 'perfcron_test_late', '__return_null' );
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_late' );
+		wp_schedule_single_event( time() - 60, 'perfcron_test_late', array( 'within-grace' ) );
+
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 1, $status['cron_overdue'], 'Only past the 10-minute grace, as on the Events screen.' );
+		$this->assertSame( 'amber', $status['level'] );
+		remove_action( 'perfcron_test_late', '__return_null' );
+	}
+
+	public function test_amber_and_counted_on_a_run_log_failure_in_the_last_24_hours(): void {
+		$this->log_row( 'failed', time() - 2 * DAY_IN_SECONDS );
+		$this->log_row( 'ok', time() - HOUR_IN_SECONDS );
+		$this->assertSame( 0, $this->screen()->status( time() )['log_failures'], 'Older failures and successes do not count.' );
+		$this->assertSame( 'green', $this->screen()->status( time() )['level'] );
+
+		$this->log_row( 'failed', time() - HOUR_IN_SECONDS );
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 1, $status['log_failures'] );
+		$this->assertSame( 'amber', $status['level'] );
+	}
+
+	public function test_missing_run_log_is_unavailable_not_zero(): void {
+		$this->log->drop_table();
+		$status = $this->screen()->status( time() );
+		$this->assertNull( $status['log_failures'] );
+		$this->assertStringContainsString( 'Run log unavailable: table missing', $this->html( $this->screen() ) );
+	}
+
+	public function test_action_scheduler_counts_are_hidden_without_it(): void {
+		$status = $this->screen( false )->status( time() );
+		$this->assertNull( $status['as_past_due'] );
+		$this->assertNull( $status['as_failures'] );
+		$this->assertStringNotContainsString( 'Action Scheduler', $this->html( $this->screen( false ) ) );
+	}
+
+	public function test_amber_and_counted_on_action_scheduler_past_due_and_recent_failures(): void {
+		$this->assertTrue( class_exists( ActionScheduler::class ), 'Action Scheduler is installed in the dev image and CI' );
+		$before = $this->screen( true )->status( time() );
+
+		as_schedule_single_action( time() - HOUR_IN_SECONDS, 'perfcron_test_as_late', array( wp_rand() ), 'perfcron-test' );
+		$failed = as_schedule_single_action( time() - HOUR_IN_SECONDS, 'perfcron_test_as_failed', array( wp_rand() ), 'perfcron-test' );
+		// As the runner does: the attempt (which marks it in progress), then the failure.
+		ActionScheduler::store()->log_execution( $failed );
+		ActionScheduler::store()->mark_failure( $failed );
+
+		$after = $this->screen( true )->status( time() );
+		$this->assertSame( 1, $after['as_past_due'] - $before['as_past_due'] );
+		$this->assertSame( 1, $after['as_failures'] - $before['as_failures'] );
+		$this->assertSame( 'amber', $after['level'] );
+		$this->assertStringContainsString( 'Action Scheduler', $this->html( $this->screen( true ) ) );
+	}
+
+	public function test_render_refuses_without_capability(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( '', $this->html( $this->screen() ) );
+	}
+
+	/**
+	 * Store one run-log row.
+	 *
+	 * @param string $status  ok or failed.
+	 * @param int    $started Start (Unix time).
+	 */
+	private function log_row( string $status, int $started ): void {
+		$this->log->record(
+			array(
+				'run_id'      => substr( md5( (string) wp_rand() ), 0, 16 ),
+				'hook'        => 'perfcron_test_hook',
+				'owner'       => 'unknown',
+				'started_at'  => gmdate( 'Y-m-d H:i:s', $started ),
+				'duration_ms' => 1,
+				'peak_mem_kb' => 1,
+				'status'      => $status,
+				'error'       => 'failed' === $status ? 'Boom' : null,
+				'context'     => 'cron',
+			)
+		);
+	}
+}

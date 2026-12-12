@@ -13,7 +13,10 @@ use Performant\CronManager\ActionSchedulerAdapter;
 use Performant\CronManager\ActionSchedulerScreen;
 use Performant\CronManager\AdminScreens;
 use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\CronReader;
 use Performant\CronManager\LogScreen;
+use Performant\CronManager\OverviewScreen;
+use Performant\CronManager\OwnerResolver;
 use WP_UnitTestCase;
 
 /**
@@ -46,9 +49,11 @@ class AdminScreensTest extends WP_UnitTestCase {
 	 */
 	private function screens( bool $action_scheduler ): AdminScreens {
 		global $wpdb;
+		$log = new RunLog( $wpdb );
 		return new AdminScreens(
-			new LogScreen( new RunLog( $wpdb ) ),
-			new ActionSchedulerScreen( new ActionSchedulerAdapter( static fn(): bool => $action_scheduler ) )
+			new LogScreen( $log ),
+			new ActionSchedulerScreen( new ActionSchedulerAdapter( static fn(): bool => $action_scheduler ) ),
+			new OverviewScreen( new CronReader(), new OwnerResolver(), $log, new ActionSchedulerAdapter( static fn(): bool => false ) )
 		);
 	}
 
@@ -89,6 +94,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 
 		// The suffix WordPress gave our page ("tools_page_…" in a real admin request).
+		$_GET['tab'] = 'events';
 		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
 		$this->assertTrue( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ) );
@@ -99,6 +105,15 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->screens->add_menu();
 		$suffix = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );
 
+		$this->screens->enqueue( $suffix );
+		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ), 'The overview has its style.' );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ), 'The overview is server-rendered: no script.' );
+		$this->assertFalse( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+
+		$this->tear_down();
+		$this->set_up();
+		$this->screens->add_menu();
+		$_GET['tab'] = 'events';
 		$this->screens->enqueue( $suffix );
 		$this->assertTrue( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertFalse( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
@@ -115,7 +130,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'perfcronLog', implode( '', wp_scripts()->get_data( LogScreen::SCRIPT, 'before' ) ) );
 	}
 
-	public function test_tabs_mark_the_open_one_and_unknown_tabs_fall_back_to_events(): void {
+	public function test_tabs_mark_the_open_one_and_unknown_tabs_fall_back_to_the_overview(): void {
 		$_GET['tab'] = 'log';
 		$this->assertSame( 'log', $this->screens->current_tab() );
 		ob_start();
@@ -126,7 +141,17 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
 
 		$_GET['tab'] = 'nope';
-		$this->assertSame( 'events', $this->screens->current_tab() );
+		$this->assertSame( 'overview', $this->screens->current_tab() );
+	}
+
+	public function test_the_overview_is_the_default_tab(): void {
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<a href="[^"]*page=performant-cron-manager"[^>]*nav-tab-active[^>]*aria-current="page"[^>]*>Overview<\/a>/', $html );
+		$this->assertStringContainsString( 'perfcron-overview', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
+		$this->assertMatchesRegularExpression( '/<a href="[^"]*tab=events"[^>]*>Events<\/a>/', $html );
 	}
 
 	public function test_action_scheduler_tab_is_listed_when_action_scheduler_is_loaded(): void {
@@ -146,17 +171,17 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
 	}
 
-	public function test_without_action_scheduler_there_is_no_tab_and_tab_as_shows_events(): void {
+	public function test_without_action_scheduler_there_is_no_tab_and_tab_as_shows_the_overview(): void {
 		$screens     = $this->screens( false );
 		$_GET['tab'] = 'as';
 
-		$this->assertSame( 'events', $screens->current_tab() );
+		$this->assertSame( 'overview', $screens->current_tab() );
 		ob_start();
 		$screens->render();
 		$html = (string) ob_get_clean();
 		$this->assertStringNotContainsString( 'tab=as', $html );
-		$this->assertStringNotContainsString( 'Action Scheduler', $html );
-		$this->assertStringContainsString( 'id="perfcron-events"', $html );
+		$this->assertStringNotContainsString( '>Action Scheduler</a>', $html );
+		$this->assertStringContainsString( 'perfcron-overview', $html );
 		$this->assertStringNotContainsString( 'id="perfcron-as"', $html );
 	}
 
@@ -172,13 +197,15 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'perfcronAs', implode( '', wp_scripts()->get_data( ActionSchedulerScreen::SCRIPT, 'before' ) ) );
 	}
 
-	public function test_without_action_scheduler_tab_as_enqueues_the_events_script(): void {
+	public function test_without_action_scheduler_tab_as_enqueues_no_script(): void {
 		$screens = $this->screens( false );
 		$screens->add_menu();
 		$_GET['tab'] = 'as';
 		$screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
 
-		$this->assertTrue( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		// The overview, which is server-rendered, is what shows.
+		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertFalse( wp_script_is( ActionSchedulerScreen::SCRIPT, 'enqueued' ) );
 	}
 
@@ -194,6 +221,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 	}
 
 	public function test_render_has_filters_table_and_live_region(): void {
+		$_GET['tab'] = 'events';
 		ob_start();
 		$this->screens->render();
 		$html = (string) ob_get_clean();
@@ -254,6 +282,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 	}
 
 	public function test_events_table_has_an_actions_column_and_the_script_can_speak(): void {
+		$_GET['tab'] = 'events';
 		ob_start();
 		$this->screens->render();
 		$this->assertStringContainsString( '>Actions</th>', (string) ob_get_clean() );

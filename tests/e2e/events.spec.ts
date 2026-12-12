@@ -4,7 +4,7 @@ import { clearDebugLog, e2eEvents, ourLogLines, readDebugLog } from './utils/deb
 // SPEC §8 F2 and §9 Admin UI: the Events screen lists events with owner and status,
 // filters by owner and status, searches hooks, and has empty, loading and error states.
 const SLUG = 'performant-cron-manager';
-const SCREEN = `tools.php?page=${ SLUG }`;
+const SCREEN = `tools.php?page=${ SLUG }&tab=events`;
 
 test.describe( 'Events screen', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
