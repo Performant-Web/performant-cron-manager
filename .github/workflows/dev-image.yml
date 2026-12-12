@@ -93,6 +93,7 @@ jobs:
             echo "WordPress $(cat /opt/perfcron/wp-version)"
             grep -m1 "Version:" /usr/src/wordpress/wp-content/plugins/action-scheduler/action-scheduler.php
             grep -m1 "Version:" /usr/src/wordpress/wp-content/plugins/query-monitor/query-monitor.php
+            grep -m1 "Version:" /usr/src/wordpress/wp-content/plugins/plugin-check/plugin.php
             wp --allow-root --version
             wp --allow-root package list --fields=name,version
             wp --allow-root help profile >/dev/null && wp --allow-root help doctor >/dev/null && echo "wp profile and wp doctor: OK"
