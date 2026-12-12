@@ -135,14 +135,15 @@ final class RunLog {
 	}
 
 	/**
-	 * One page of rows for the Log screen, newest first, with the total that match. Empty when the table is missing.
+	 * One page of rows for the Log screen, newest first, with the total that match. Null when the
+	 * read failed (a missing table or a query error), so a failure never looks like an empty log.
 	 *
 	 * @param array{hook?: string, status?: string} $filters  Exact hook and status; empty values are ignored.
 	 * @param int                                   $page     Page, from 1.
 	 * @param int                                   $per_page Rows per page.
-	 * @return array{total: int, rows: array<int, array<string, mixed>>}
+	 * @return array{total: int, rows: array<int, array<string, mixed>>}|null
 	 */
-	public function query( array $filters, int $page, int $per_page ): array {
+	public function query( array $filters, int $page, int $per_page ): ?array {
 		$where = array( '1=1' );
 		foreach ( array( 'hook', 'status' ) as $column ) {
 			if ( isset( $filters[ $column ] ) && '' !== $filters[ $column ] ) {
@@ -157,13 +158,31 @@ final class RunLog {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 		$total = $this->db->get_var( "SELECT COUNT(*) FROM {$this->table} WHERE {$where}" );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-		$rows = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} WHERE {$where} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d", $per_page, $offset ), ARRAY_A ); // @phpstan-ignore argument.type
+		$rows   = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} WHERE {$where} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d", $per_page, $offset ), ARRAY_A ); // @phpstan-ignore argument.type
+		$failed = '' !== $this->db->last_error;
 		$this->db->suppress_errors( $suppress );
 
+		if ( null === $total || ! is_array( $rows ) || $failed ) {
+			return null;
+		}
 		return array(
 			'total' => (int) $total,
-			'rows'  => is_array( $rows ) ? $rows : array(),
+			'rows'  => $rows,
 		);
+	}
+
+	/**
+	 * Each hook the log holds, once, sorted: the Log screen's hook filter. Reads the (hook, started_at) index only.
+	 *
+	 * @param int $limit Most hooks to list.
+	 * @return array<int, string>
+	 */
+	public function hooks( int $limit = 500 ): array {
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$hooks = $this->db->get_col( $this->db->prepare( "SELECT DISTINCT hook FROM {$this->table} ORDER BY hook LIMIT %d", max( 1, $limit ) ) ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+		return array_map( 'strval', $hooks );
 	}
 
 	/**

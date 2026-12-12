@@ -79,7 +79,7 @@ final class Plugin {
 		$log->hook();
 
 		if ( is_admin() ) {
-			( new AdminScreens() )->hook();
+			( new AdminScreens( new LogScreen( $log ) ) )->hook();
 		}
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );

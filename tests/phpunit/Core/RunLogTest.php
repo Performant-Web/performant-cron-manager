@@ -228,17 +228,37 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A missing table gives an empty page, not an error.
+	 * A failed read is null, never an empty page: the Log screen must not say "nothing has run".
 	 */
 	public function test_query_when_table_missing(): void {
 		$this->log->drop_table();
-		$this->assertSame(
-			array(
-				'total' => 0,
-				'rows'  => array(),
-			),
-			$this->log->query( array(), 1, 50 )
-		);
+		$this->assertNull( $this->log->query( array(), 1, 50 ) );
+	}
+
+	/**
+	 * A query error on an existing table is null too, not an empty page.
+	 */
+	public function test_query_when_the_query_fails(): void {
+		$this->log->record( $this->row() );
+		$break  = static fn( string $sql ): string => str_contains( $sql, 'perfcron_log WHERE' ) ? str_replace( 'perfcron_log WHERE', 'perfcron_log_gone WHERE', $sql ) : $sql;
+		add_filter( 'query', $break );
+		$result = $this->log->query( array(), 1, 50 );
+		remove_filter( 'query', $break );
+		$this->assertNull( $result );
+	}
+
+	/**
+	 * The hook filter's choices: each logged hook once, sorted. Empty when the table is missing.
+	 */
+	public function test_hooks_lists_each_logged_hook_once(): void {
+		$this->log->record( $this->row( array( 'hook' => 'b_hook' ) ) );
+		$this->log->record( $this->row( array( 'hook' => 'a_hook' ) ) );
+		$this->log->record( $this->row( array( 'hook' => 'b_hook' ) ) );
+
+		$this->assertSame( array( 'a_hook', 'b_hook' ), $this->log->hooks() );
+
+		$this->log->drop_table();
+		$this->assertSame( array(), $this->log->hooks() );
 	}
 
 	/**
