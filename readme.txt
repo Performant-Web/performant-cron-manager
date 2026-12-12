@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Action Scheduler tab: lists of past-due actions and failed actions (with each one's last log message), filtered by group and hook, from the new `GET /as/actions` route.
 * Delete, edit (recurrence and next run) and pause/resume events through the plugin's REST API; each change is written to the log. Pause is for repeating events: the event stays scheduled and its callbacks are skipped during cron, logged as "Skipped (paused)". Deactivating the plugin resumes every paused event.
 * Server cron through WP-CLI: hooks run by `wp cron event run` are logged (context `cli`), and a `--due-now` or `--all` run counts as cron running, so a site with `DISABLE_WP_CRON` and a WP-CLI server cron no longer looks stopped. Running one hook by hand is logged but doesn't count as cron running.
 * Run now: a button on each event in Tools → Cron Manager runs it in a background request and shows how long it took or why it failed, without changing its next run. Events that belong to WordPress core ask first; orphaned events have no button.

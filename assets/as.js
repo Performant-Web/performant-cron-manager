@@ -71,3 +71,63 @@
 
 	load();
 } )();
+
+/**
+ * The past-due and failed lists (SPEC §8 F5) from GET /as/actions: group and hook filters,
+ * paging, and the loading, empty and error states come from table.js's list().
+ */
+( function () {
+	'use strict';
+
+	const data = window.perfcronAs;
+	const helpers = window.perfcronTable;
+	if ( ! data || ! helpers || ! data.lists ) {
+		return;
+	}
+	const { el, timeCell } = helpers;
+
+	function wire( list ) {
+		const id = 'perfcron-as-' + list;
+		const form = document.getElementById( id + '-filters' );
+		const table = document.getElementById( id );
+		const state = document.getElementById( id + '-state' );
+		const pager = document.getElementById( id + '-pager' );
+		if ( ! form || ! table || ! state || ! pager ) {
+			return;
+		}
+		const listData = data.lists[ list ];
+		const text = listData.text;
+
+		function row( action ) {
+			const tr = el( 'tr' );
+			tr.dataset.id = action.id;
+			const args = action.args && Object.keys( action.args ).length ? JSON.stringify( action.args ) : '';
+			tr.append(
+				action.scheduled === null
+					? el( 'td', text.notScheduled, 'perfcron-muted' )
+					: timeCell( action.scheduled, action.scheduled_relative, action.scheduled_local ),
+				el( 'td', el( 'code', action.hook ) ),
+				action.group ? el( 'td', action.group ) : el( 'td', text.none, 'perfcron-muted' ),
+				args ? el( 'td', el( 'code', args ) ) : el( 'td', text.none, 'perfcron-muted' )
+			);
+			if ( list === 'failed' ) {
+				tr.append( action.last_log ? el( 'td', action.last_log, 'perfcron-error' ) : el( 'td', text.none, 'perfcron-muted' ) );
+			}
+			return tr;
+		}
+
+		helpers.list( {
+			data: listData,
+			form,
+			table,
+			state,
+			pager,
+			row,
+			items: 'rows',
+			filterKeys: [ 'group', 'hook' ],
+			failure: ( result ) => ( result.available === false ? text.unavailable : '' ),
+		} );
+	}
+
+	Object.keys( data.lists ).forEach( wire );
+} )();
