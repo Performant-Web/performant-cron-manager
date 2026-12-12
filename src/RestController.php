@@ -8,16 +8,21 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
+use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), POST /diagnose (F4), GET /log (F6).
  */
 final class RestController {
 
 	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
 	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+
+	// What TickRecorder and SafeRunner write to the run log's status column.
+	public const LOG_STATUSES = array( 'ok', 'failed' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -28,8 +33,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log.
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -52,18 +58,104 @@ final class RestController {
 					'enum' => self::OWNERS,
 				),
 				'search'   => array( 'type' => 'string' ),
-				'page'     => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-				),
-				'per_page' => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-					'maximum' => self::MAX_PER_PAGE,
-				),
+				'page'     => self::paging()['page'],
+				'per_page' => self::paging()['per_page'],
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_log' ),
+			array(
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191, // The hook column's width.
+				),
+				'status'   => array(
+					'type' => 'string',
+					'enum' => self::LOG_STATUSES,
+				),
+				'page'     => self::paging()['page'],
+				'per_page' => self::paging()['per_page'],
+			)
+		);
+	}
+
+	/**
+	 * The paging arguments every list route shares.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	private static function paging(): array {
+		return array(
+			'page'     => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+			),
+			'per_page' => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'maximum' => self::MAX_PER_PAGE,
+			),
+		);
+	}
+
+	/**
+	 * Run-log rows, newest first, filtered by hook and status, one page at a time (F6).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{total: int, page: int, per_page: int, pages: int, rows: array<int, array<string, mixed>>}|WP_Error
+	 */
+	public function list_log( WP_REST_Request $request ): array|WP_Error {
+		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$filters  = array(
+			'hook'   => (string) $request->get_param( 'hook' ),
+			'status' => (string) $request->get_param( 'status' ),
+		);
+		$result   = $this->log->page( $filters, ( $page - 1 ) * $per_page, $per_page );
+		if ( null === $result ) {
+			// SPEC §6.7: never hide a failure, so a broken log is an error, not an empty list.
+			$message = $this->log->table_exists() ? __( 'Run log unavailable: the database query failed.', 'performant-cron-manager' ) : __( 'Run log unavailable: table missing.', 'performant-cron-manager' );
+			return new WP_Error( 'perfcron_log_unavailable', $message, array( 'status' => 500 ) );
+		}
+
+		$now = time();
+		return array(
+			'total'    => $result['total'],
+			'page'     => $page,
+			'per_page' => $per_page,
+			'pages'    => (int) ceil( $result['total'] / $per_page ),
+			'rows'     => array_map( fn( array $row ) => $this->present_log_row( $row, $now ), $result['rows'] ),
+		);
+	}
+
+	/**
+	 * Shape one run-log row: typed numbers, and the start time in the site timezone (stored in UTC).
+	 *
+	 * @param array<string, mixed> $row Row from the table.
+	 * @param int                  $now Current time.
+	 * @return array<string, mixed>
+	 */
+	private function present_log_row( array $row, int $now ): array {
+		$started = (int) strtotime( $row['started_at'] . ' UTC' );
+		return array(
+			'id'               => (int) $row['id'],
+			'run_id'           => (string) $row['run_id'],
+			'hook'             => (string) $row['hook'],
+			'owner'            => (string) $row['owner'],
+			'started_at'       => $started,
+			'started_local'    => wp_date( 'Y-m-d H:i:s T', $started ),
+			/* translators: %s: time span such as "5 minutes". */
+			'started_relative' => sprintf( __( '%s ago', 'performant-cron-manager' ), human_time_diff( $started, $now ) ),
+			'duration_ms'      => (int) $row['duration_ms'],
+			'peak_mem_kb'      => (int) $row['peak_mem_kb'],
+			'status'           => (string) $row['status'],
+			'error'            => null === $row['error'] ? null : (string) $row['error'],
+			'context'          => (string) $row['context'],
+		);
 	}
 
 	/**

@@ -139,6 +139,64 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A page is filtered exactly, newest first, and counts every match; hooks() lists each hook once.
+	 */
+	public function test_page_and_hooks(): void {
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'b_hook',
+					'started_at' => '2026-01-01 00:00:00',
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'a_hook',
+					'started_at' => '2026-01-02 00:00:00',
+					'status'     => 'failed',
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'a_hook',
+					'started_at' => '2026-01-03 00:00:00',
+				)
+			)
+		);
+
+		$page = $this->log->page( array( 'hook' => 'a_hook' ), 0, 1 );
+		$this->assertSame( 2, $page['total'] );
+		$this->assertSame( array( '2026-01-03 00:00:00' ), array_column( $page['rows'], 'started_at' ) );
+		$this->assertSame(
+			1,
+			$this->log->page(
+				array(
+					'hook'   => 'a_hook',
+					'status' => 'failed',
+				),
+				0,
+				10
+			)['total']
+		);
+		$this->assertSame(
+			3,
+			$this->log->page(
+				array(
+					'hook'   => '',
+					'status' => '',
+				),
+				0,
+				10
+			)['total']
+		);
+		$this->assertSame( array( 'a_hook', 'b_hook' ), $this->log->hooks() );
+	}
+
+	/**
 	 * Cron must not break when the table is gone.
 	 */
 	public function test_writes_and_reads_fail_quietly_when_table_missing(): void {
@@ -146,6 +204,8 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->assertFalse( $this->log->record( $this->row() ) );
 		$this->assertSame( array(), $this->log->recent( 5 ) );
 		$this->assertSame( 0, $this->log->prune() );
+		$this->assertNull( $this->log->page( array(), 0, 5 ), 'A failed read is not an empty log.' );
+		$this->assertSame( array(), $this->log->hooks() );
 	}
 
 	/**

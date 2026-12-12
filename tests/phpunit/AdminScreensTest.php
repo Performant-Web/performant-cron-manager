@@ -10,6 +10,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\AdminScreens;
+use Performant\CronManager\Core\RunLog\RunLog;
 use WP_UnitTestCase;
 
 /**
@@ -32,13 +33,17 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$_registered_pages = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'dashboard' );
-		$this->screens = new AdminScreens();
+		global $wpdb;
+		$this->screens = new AdminScreens( new RunLog( $wpdb ) );
 	}
 
 	public function tear_down() {
 		wp_dequeue_script( AdminScreens::SCRIPT );
 		wp_deregister_script( AdminScreens::SCRIPT );
 		wp_dequeue_style( AdminScreens::SCRIPT );
+		wp_dequeue_script( AdminScreens::LOG_SCRIPT );
+		wp_deregister_script( AdminScreens::LOG_SCRIPT );
+		unset( $_GET['tab'] );
 		set_current_screen( 'front' );
 		parent::tear_down();
 	}
@@ -101,6 +106,67 @@ class AdminScreensTest extends WP_UnitTestCase {
 		foreach ( array( 'Hook', 'Owner', 'Recurrence', 'Next run', 'Arguments', 'Status' ) as $column ) {
 			$this->assertStringContainsString( '>' . $column . '</th>', $html );
 		}
+	}
+
+	public function test_tabs_switch_between_events_and_log(): void {
+		$this->assertSame( 'events', $this->screens->current_tab() );
+		$_GET['tab'] = 'log';
+		$this->assertSame( 'log', $this->screens->current_tab() );
+		$_GET['tab'] = 'nonsense';
+		$this->assertSame( 'events', $this->screens->current_tab(), 'An unknown tab falls back to Events.' );
+
+		$_GET['tab'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<nav[^>]+class="nav-tab-wrapper[^"]*"[^>]+aria-label="/', $html );
+		$this->assertMatchesRegularExpression( '/<a[^>]+href="[^"]*tab=log"[^>]+class="nav-tab nav-tab-active"[^>]+aria-current="page"/', $html );
+		$this->assertMatchesRegularExpression( '/<a[^>]+href="[^"]*page=performant-cron-manager"[^>]+class="nav-tab"/', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
+	}
+
+	public function test_log_tab_has_filters_table_and_live_region(): void {
+		global $wpdb;
+		$log = new RunLog( $wpdb );
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$log->create_table();
+		$log->record(
+			array(
+				'hook'       => 'perfcron_logged_hook',
+				'started_at' => gmdate( 'Y-m-d H:i:s' ),
+				'status'     => 'ok',
+			)
+		);
+		$_GET['tab'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+
+		$this->assertMatchesRegularExpression( '/<label[^>]+for="perfcron-log-hook"/', $html );
+		$this->assertMatchesRegularExpression( '/<label[^>]+for="perfcron-log-status"/', $html );
+		$this->assertStringContainsString( 'value="failed"', $html );
+		$this->assertStringContainsString( 'id="perfcron-log"', $html );
+		$this->assertStringContainsString( 'id="perfcron-log-state"', $html );
+		$this->assertStringContainsString( 'aria-live="polite"', $html );
+		foreach ( array( 'Time', 'Hook', 'Owner', 'Duration', 'Peak memory', 'Status', 'Error' ) as $column ) {
+			$this->assertStringContainsString( '>' . $column . '</th>', $html );
+		}
+		$this->assertStringContainsString( '<option value="perfcron_logged_hook">perfcron_logged_hook</option>', $html, 'The hook filter lists logged hooks.' );
+		$log->drop_table();
+	}
+
+	public function test_log_tab_loads_its_own_script_and_data(): void {
+		$_GET['tab'] = 'log';
+		$this->screens->add_menu();
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+
+		$this->assertTrue( wp_script_is( AdminScreens::LOG_SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ), 'One stylesheet for both screens.' );
+		$inline = implode( '', (array) wp_scripts()->get_data( AdminScreens::LOG_SCRIPT, 'before' ) );
+		$this->assertStringContainsString( 'window.perfcronLog', $inline );
+		$this->assertStringContainsString( '"path":"\\/performant-cron\\/v1\\/log"', $inline );
 	}
 
 	public function test_render_refuses_without_capability(): void {

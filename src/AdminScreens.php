@@ -7,14 +7,18 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Core\RunLog\RunLog;
+
 /**
- * Tools → Cron Manager. Today it holds the Events list (F2); the table is filled by
- * assets/events.js from GET /events, so it has loading, empty and error states.
+ * Tools → Cron Manager, one tab per screen (`&tab=`): the Events list (F2) and the Log (F6, LogScreen).
+ * Each table is filled by its script (assets/events.js, assets/log.js) from the REST routes, so it
+ * has loading, empty and error states. Tabs are plain links: each screen is its own page load.
  */
 final class AdminScreens {
 
-	public const SLUG   = 'performant-cron-manager';
-	public const SCRIPT = 'perfcron-events';
+	public const SLUG       = 'performant-cron-manager';
+	public const SCRIPT     = 'perfcron-events';
+	public const LOG_SCRIPT = 'perfcron-log';
 
 	/**
 	 * The screen's hook suffix, set when the menu is added.
@@ -22,6 +26,13 @@ final class AdminScreens {
 	 * @var string
 	 */
 	private string $hook_suffix = '';
+
+	/**
+	 * Create the screens.
+	 *
+	 * @param RunLog $log Run log, for the Log screen's hook filter.
+	 */
+	public function __construct( private RunLog $log ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -56,6 +67,11 @@ final class AdminScreens {
 		}
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
+		if ( 'log' === $this->current_tab() ) {
+			wp_enqueue_script( self::LOG_SCRIPT, $base . 'log.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
+			wp_add_inline_script( self::LOG_SCRIPT, 'window.perfcronLog = ' . wp_json_encode( ( new LogScreen( $this->log ) )->screen_data() ) . ';', 'before' );
+			return;
+		}
 		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		wp_add_inline_script( self::SCRIPT, 'window.perfcronEvents = ' . wp_json_encode( $this->screen_data() ) . ';', 'before' );
 	}
@@ -80,12 +96,65 @@ final class AdminScreens {
 	}
 
 	/**
-	 * Print the Events screen: filters, the table shell and a live region for its states.
+	 * The screen asked for: `events` (the default) or `log`. Only picks a screen; it changes nothing.
+	 */
+	public function current_tab(): string {
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return array_key_exists( $tab, $this->tabs() ) ? $tab : 'events';
+	}
+
+	/**
+	 * Tab key => label, in menu order.
+	 *
+	 * @return array<string, string>
+	 */
+	private function tabs(): array {
+		return array(
+			'events' => __( 'Events', 'performant-cron-manager' ),
+			'log'    => __( 'Log', 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * Print the page: the title, the tabs, then the current screen.
 	 */
 	public function render(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		$current = $this->current_tab();
+		?>
+		<div class="wrap perfcron">
+			<h1><?php esc_html_e( 'Cron Manager', 'performant-cron-manager' ); ?></h1>
+			<nav class="nav-tab-wrapper perfcron-tabs" aria-label="<?php esc_attr_e( 'Cron Manager screens', 'performant-cron-manager' ); ?>">
+			<?php
+			foreach ( $this->tabs() as $tab => $label ) {
+				$url = admin_url( 'tools.php?page=' . self::SLUG . ( 'events' === $tab ? '' : '&tab=' . $tab ) );
+				printf(
+					'<a href="%s" class="nav-tab%s"%s>%s</a>',
+					esc_url( $url ),
+					$tab === $current ? ' nav-tab-active' : '',
+					$tab === $current ? ' aria-current="page"' : '',
+					esc_html( $label )
+				);
+			}
+			?>
+			</nav>
+			<?php
+			if ( 'log' === $current ) {
+				( new LogScreen( $this->log ) )->render();
+			} else {
+				$this->render_events();
+			}
+			?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Print the Events screen: filters, the table shell and a live region for its states.
+	 */
+	private function render_events(): void {
 		$columns = array(
 			__( 'Hook', 'performant-cron-manager' ),
 			__( 'Owner', 'performant-cron-manager' ),
@@ -95,12 +164,10 @@ final class AdminScreens {
 			__( 'Status', 'performant-cron-manager' ),
 		);
 		?>
-		<div class="wrap perfcron">
-			<h1><?php esc_html_e( 'Cron Manager', 'performant-cron-manager' ); ?></h1>
 			<h2><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
 			<form id="perfcron-filters" class="perfcron-filters" role="search">
-				<?php $this->select( 'perfcron-owner', 'owner', __( 'Owner', 'performant-cron-manager' ), $this->owners() ); ?>
-				<?php $this->select( 'perfcron-status', 'status', __( 'Status', 'performant-cron-manager' ), $this->statuses() ); ?>
+				<?php self::select( 'perfcron-owner', 'owner', __( 'Owner', 'performant-cron-manager' ), $this->owners() ); ?>
+				<?php self::select( 'perfcron-status', 'status', __( 'Status', 'performant-cron-manager' ), $this->statuses() ); ?>
 				<label for="perfcron-search"><?php esc_html_e( 'Search hooks', 'performant-cron-manager' ); ?></label>
 				<input type="search" id="perfcron-search" name="search" />
 				<button type="submit" class="button"><?php esc_html_e( 'Filter', 'performant-cron-manager' ); ?></button>
@@ -116,7 +183,6 @@ final class AdminScreens {
 			</table>
 			<nav id="perfcron-pager" class="perfcron-pager" aria-label="<?php esc_attr_e( 'Events pages', 'performant-cron-manager' ); ?>" hidden></nav>
 			<noscript><p><?php esc_html_e( 'This screen needs JavaScript to list events.', 'performant-cron-manager' ); ?></p></noscript>
-		</div>
 		<?php
 	}
 
@@ -181,14 +247,14 @@ final class AdminScreens {
 	}
 
 	/**
-	 * Print a labelled filter select with an "All" option.
+	 * Print a labelled filter select with an "All" option. Shared with LogScreen.
 	 *
 	 * @param string                $id      Element id.
 	 * @param string                $name    Query parameter.
 	 * @param string                $label   Visible label.
 	 * @param array<string, string> $options Value => label.
 	 */
-	private function select( string $id, string $name, string $label, array $options ): void {
+	public static function select( string $id, string $name, string $label, array $options ): void {
 		printf( '<label for="%1$s">%2$s</label><select id="%1$s" name="%3$s">', esc_attr( $id ), esc_html( $label ), esc_attr( $name ) );
 		printf( '<option value="">%s</option>', esc_html__( 'All', 'performant-cron-manager' ) );
 		foreach ( $options as $value => $text ) {

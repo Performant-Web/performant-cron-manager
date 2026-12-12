@@ -7,7 +7,7 @@
 | Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
 | Status | draft (catalog status: idea → specced once approved) |
 | Category | `site-health-performance` |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-12 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
 | Research | [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md) |
 
@@ -150,6 +150,9 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- **Log screen** (Tools → Cron Manager → Log): a table of runs, newest first: time (relative, then absolute in the site timezone), hook, owner, duration, peak memory, status (Completed, Failed) and error. Filters: hook (a list of the hooks the log holds; exact match, so it uses the `hook_started` index) and status. 50 rows a page, Previous/Next paging. Loading, empty, "no match" and error states in a live region.
+- Formatting: duration under 1 s in milliseconds ("12 ms"), otherwise seconds with one decimal ("1.5 s"); peak memory in MB with one decimal; owner as stored (the plugin or theme slug), with "WordPress core" and "Unknown" for those types; no error shows "None".
+- Given the log table is missing, `GET /log` answers with an error (`perfcron_log_unavailable`, "Run log unavailable: table missing."), never an empty list (§6.7), and the Log screen shows it in its error state.
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -182,7 +185,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu). Each screen is a tab (`&tab=log`; no tab means Events): plain links, one page load per screen, each with its own script. A screen too big for `AdminScreens` gets its own class (`LogScreen`) |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -194,7 +197,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 - Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
-**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
+**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`. List routes take `page` (from 1) and `per_page` (default 50, at most 100) and answer `{total, page, per_page, pages, <items>}`. `GET /log` filters by `hook` (exact, ≤ 191 characters) and `status` (`ok`, `failed`), and returns `rows` newest first (`started_at` then `id`), each with `started_at` (Unix time), `started_local` and `started_relative`.
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 
