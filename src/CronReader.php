@@ -12,6 +12,26 @@ namespace Performant\CronManager;
  */
 final class CronReader {
 
+	public const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
+	public const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+
+	/**
+	 * Status of one event, shared by the screens and the CLI. Paused wins: it is something the user chose.
+	 *
+	 * @param array{paused: bool, timestamp: int} $event      Event from events().
+	 * @param string                              $owner_type Owner type from OwnerResolver.
+	 * @param int                                 $now        Current time.
+	 */
+	public static function status_of( array $event, string $owner_type, int $now ): string {
+		if ( $event['paused'] ) {
+			return 'paused';
+		}
+		if ( 'orphaned' === $owner_type ) {
+			return 'orphaned';
+		}
+		return $event['timestamp'] < $now ? 'overdue' : 'scheduled';
+	}
+
 	/**
 	 * Key used in perfcron_paused_hooks for one event (hook + args hash, SPEC §9).
 	 *

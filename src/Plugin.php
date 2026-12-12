@@ -72,6 +72,8 @@ final class Plugin {
 		( new SafeRunner( new RunLog( $wpdb ), $owners ) )->add_to( $rest );
 		$rest->hook();
 
+		( new Cli( new CronReader(), $owners, new RunLog( $wpdb ) ) )->register();
+
 		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
 
 		if ( is_admin() ) {

@@ -40,18 +40,23 @@ final class Diagnosis {
 
 	/**
 	 * The checks for this site, built from its constants, last tick and settings at call time.
+	 *
+	 * @param bool $with_loopback Include the loopback test (an HTTP request to this site). Off for quick local summaries such as `wp performant-cron status`.
 	 */
-	public static function for_site(): self {
+	public static function for_site( bool $with_loopback = true ): self {
 		$now         = time();
 		$last_tick   = (int) get_option( 'perfcron_last_tick', 0 );
 		$stale_after = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
 
-		return new self(
+		$checks = array(
 			new DisableWpCronCheck( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON, $last_tick, $now, $stale_after ),
 			new AlternateWpCronCheck( defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON ),
 			new LastTickCheck( $last_tick, $now, $stale_after ),
-			new SpawnCheck()
 		);
+		if ( $with_loopback ) {
+			$checks[] = new SpawnCheck();
+		}
+		return new self( ...$checks );
 	}
 
 	/**

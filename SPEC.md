@@ -184,7 +184,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
 | 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
-| 14 | `Cli` | WP-CLI commands |
+| 14 | `Cli` | WP-CLI commands (`status` and `events` built; `log` and `diagnose` follow). Decisions below |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
 
 Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
@@ -195,6 +195,11 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
 **REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
+
+**WP-CLI** (`wp performant-cron …`, `Cli` registers only when `WP_CLI` is defined; the `*_report()` methods return arrays and carry the tests, the command methods only render):
+- `status [--field=<field>] [--format=table|json|yaml]`: verdict (`pass|warn|fail|error`, worst of the local checks), last cron run (UTC and relative), `DISABLE_WP_CRON`, `ALTERNATE_WP_CRON`, event counts (total, overdue, paused, orphaned), the soonest event, the last logged run, and the checks themselves (JSON/YAML). **Local facts only, no HTTP request** (the loopback test belongs to `diagnose`), so it is fast enough for a monitor. Problems are printed to stderr as warnings (cause and fix). **Exit code 1 when the verdict is `fail`** (cron stopped, or disabled with nothing running it), 0 otherwise, so `wp performant-cron status && …` works in scripts. JSON is one object, not a list.
+- `events [--status=] [--owner=] [--hook=<substring>] [--limit=N] [--fields=] [--format=table|csv|json|yaml|ids|count]`: soonest first, same owner and status rules as the Events screen (`CronReader::status_of()` is shared with REST). Default fields: `hook, owner, status, next_run_gmt, next_run_relative, schedule, args`; also `owner_label, next_run, interval, key`. Times are UTC (as in `wp cron event list`); a one-off event's schedule is `once`; args are a JSON string in table/csv and real data in json/yaml. `ids` prints event keys; `count` prints the match count before `--limit`. Default is every event (10,000 rows is fine from SSH, `--limit` trims). No match: prints nothing, exit 0. An unknown status, owner or a `--limit` below 1: error, exit 1.
+- All output is English, not translated (it goes into tickets and logs). Read-only: neither command changes the cron array.
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 
