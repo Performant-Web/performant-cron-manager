@@ -26,6 +26,9 @@
 #                           plugin-check-action installs it (inactive;
 #                           bin/check --full runs it on the distributable)
 #   /opt/wp-cli-packages    wp profile and wp doctor (WP_CLI_PACKAGES_DIR)
+#   pdftotext, pdffonts     poppler-utils, for the plugins that share this image
+#                           and make PDFs (performant-pdf-invoices checks a
+#                           PDF's reading order and fonts with them)
 ARG PHP_VERSION=8.3
 
 FROM composer:2 AS composer
@@ -66,7 +69,7 @@ RUN set -eux; \
 			> /etc/apt/sources.list; \
 	fi; \
 	apt-get update; \
-	apt-get install -y --no-install-recommends git unzip subversion less mariadb-client; \
+	apt-get install -y --no-install-recommends git unzip subversion less mariadb-client poppler-utils; \
 	rm -rf /var/lib/apt/lists/*
 
 # WP-CLI and Composer, and two WP-CLI packages for looking inside a running
