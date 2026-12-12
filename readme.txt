@@ -17,3 +17,4 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Missed schedule: find scheduled posts that missed their time and publish them (REST: `GET /missed`, `POST /missed/publish`).
