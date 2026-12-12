@@ -17,4 +17,5 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Log tab: when the run-log table is missing, the error offers Repair, which creates the table again (existing rows are kept when it is there).
 * WP-CLI: `wp performant-cron status` (is cron running, last run, event counts, problems with their fix; exits 1 when cron has stopped) and `wp performant-cron events` (every event with its owner and status; filter by status, owner or hook).

@@ -40,7 +40,9 @@
 	/**
 	 * Wire one list. `options`: data (path, perPage, text), form, table, state, pager, items (the
 	 * key holding the rows), row (item → <tr>), filterKeys, and optionally failure (result → a
-	 * message when a 200 response still means the list couldn't be read).
+	 * message when a 200 response still means the list couldn't be read) and fix ({ label,
+	 * working, failed, run }: a button shown with that message; run() returns a promise, and the
+	 * list reloads once it resolves).
 	 */
 	function list( options ) {
 		const { data, form, table, state, pager } = options;
@@ -80,20 +82,35 @@
 			}
 		}
 
-		function showError( message ) {
+		function showError( message, fix ) {
 			body.replaceChildren();
 			pager.hidden = true;
 			state.className = 'perfcron-state notice notice-error inline';
 			const retry = el( 'button', text.retry, 'button-link' );
 			retry.type = 'button';
 			retry.addEventListener( 'click', () => load( page ) );
-			state.replaceChildren( message, ' ', retry );
+			state.replaceChildren( message, ' ', fix ? fixButton( fix ) : retry );
+		}
+
+		// The failure's own fix (Repair for a missing log table); the list reloads when it works.
+		function fixButton( fix ) {
+			const node = el( 'button', fix.label, 'button button-primary' );
+			node.type = 'button';
+			node.addEventListener( 'click', () => {
+				node.disabled = true;
+				state.className = 'perfcron-state';
+				state.textContent = fix.working;
+				fix.run()
+					.then( () => load( 1 ) )
+					.catch( ( error ) => showError( format( fix.failed, ( error && error.message ) || error ) ) );
+			} );
+			return node;
 		}
 
 		function show( result, params ) {
 			const failure = options.failure && options.failure( result );
 			if ( failure ) {
-				showError( failure );
+				showError( failure, options.fix );
 				return;
 			}
 			const items = result[ options.items ] || [];
