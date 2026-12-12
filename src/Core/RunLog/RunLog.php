@@ -132,6 +132,50 @@ final class RunLog {
 	}
 
 	/**
+	 * One page of rows, newest first, with the number of rows that match. Null when the table is missing.
+	 *
+	 * @param array<string, string> $filters  Column => exact value; only hook and status are used, empty values are ignored.
+	 * @param int                   $page     Page, from 1.
+	 * @param int                   $per_page Rows per page.
+	 * @return array{total: int, rows: array<int, array<string, mixed>>}|null
+	 */
+	public function page( array $filters, int $page, int $per_page ): ?array {
+		if ( ! $this->table_exists() ) {
+			return null;
+		}
+		$where = '1=1';
+		foreach ( array_intersect_key( array_filter( $filters, static fn( string $value ): bool => '' !== $value ), array_flip( array( 'hook', 'status' ) ) ) as $column => $value ) {
+			$where .= (string) $this->db->prepare( " AND {$column} = %s", $value ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $column is one of two names.
+		}
+		$per_page = max( 1, $per_page );
+		$offset   = ( max( 1, $page ) - 1 ) * $per_page;
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- $where is built from prepared parts above.
+		$total = (int) $this->db->get_var( "SELECT COUNT(*) FROM {$this->table} WHERE {$where}" );
+		$rows  = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} WHERE {$where} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d", $per_page, $offset ), ARRAY_A ); // @phpstan-ignore argument.type
+		// phpcs:enable
+		$this->db->suppress_errors( $suppress );
+		return array(
+			'total' => $total,
+			'rows'  => is_array( $rows ) ? $rows : array(),
+		);
+	}
+
+	/**
+	 * The hooks that have rows, sorted, for the screen's hook filter. Empty when the table is missing.
+	 *
+	 * @param int $limit Maximum hooks.
+	 * @return string[]
+	 */
+	public function hooks( int $limit = 500 ): array {
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$hooks = $this->db->get_col( $this->db->prepare( "SELECT DISTINCT hook FROM {$this->table} ORDER BY hook LIMIT %d", max( 1, $limit ) ) ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+		return array_map( 'strval', $hooks );
+	}
+
+	/**
 	 * Delete rows older than the age, then trim to the cap keeping the newest. Batched, never one big delete.
 	 *
 	 * @param int $max_age_days Maximum age in days.

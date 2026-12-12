@@ -7,7 +7,7 @@
 | Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
 | Status | draft (catalog status: idea → specced once approved) |
 | Category | `site-health-performance` |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-12 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
 | Research | [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md) |
 
@@ -150,6 +150,8 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- **Log screen** (Tools → Cron Manager → Log tab): recent runs, newest first, 50 per page with Previous/Next, from `GET /log`. Columns: time (site timezone `Y-m-d H:i:s T`, with "5 minutes ago" under it), hook, owner (the stored slug; `core`, `unknown` and `orphaned` shown as words), duration (`42 ms` under a second, `2.50 s` from one second), peak memory (`512 KB` under 1 MB, `30.0 MB` from 1 MB), status (Succeeded, Failed, Skipped (paused)), error (or "None"). Filters: hook (a select of the hooks that have rows, exact match) and status; changing either reloads the table. Loading, empty ("No runs logged yet"), no-match and error states are announced in a live region.
+- `GET /log` takes `hook` (exact, ≤ 191 characters), `status` (`ok`, `failed`, `skipped`), `page` (≥ 1) and `per_page` (1–100, default 50), and returns `total`, `page`, `per_page`, `pages` and `runs`. With the table missing it answers 503 `perfcron_log_missing` ("Run log unavailable: table missing."), so the screen shows it as an error, never as an empty log.
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -182,7 +184,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu, one tab per screen: `&tab=log`; an unknown tab shows the default). A screen too big to share the class gets its own (`LogScreen`), still part of this component |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -198,7 +200,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 
-**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
+**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Screens are WordPress nav tabs (links, `aria-current="page"` on the current one), each loading only its own script. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 
 ## 10. Performance budget
 

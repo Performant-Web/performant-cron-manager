@@ -10,6 +10,8 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\AdminScreens;
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\LogScreen;
 use WP_UnitTestCase;
 
 /**
@@ -32,13 +34,17 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$_registered_pages = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'dashboard' );
-		$this->screens = new AdminScreens();
+		global $wpdb;
+		$this->screens = new AdminScreens( new LogScreen( new RunLog( $wpdb ) ) );
 	}
 
 	public function tear_down() {
 		wp_dequeue_script( AdminScreens::SCRIPT );
 		wp_deregister_script( AdminScreens::SCRIPT );
 		wp_dequeue_style( AdminScreens::SCRIPT );
+		wp_dequeue_script( LogScreen::SCRIPT );
+		wp_deregister_script( LogScreen::SCRIPT );
+		unset( $_GET['tab'] );
 		set_current_screen( 'front' );
 		parent::tear_down();
 	}
@@ -108,5 +114,39 @@ class AdminScreensTest extends WP_UnitTestCase {
 		ob_start();
 		$this->screens->render();
 		$this->assertSame( '', (string) ob_get_clean() );
+	}
+
+	public function test_tabs_switch_between_events_and_log(): void {
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<a[^>]+aria-current="page"[^>]*>Events<\/a>/', $html );
+		$this->assertMatchesRegularExpression( '/<a[^>]+href="[^"]*page=performant-cron-manager&#038;tab=log"[^>]*>Log<\/a>/', $html );
+
+		$_GET['tab'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<a[^>]+aria-current="page"[^>]*>Log<\/a>/', $html );
+		$this->assertStringContainsString( 'id="perfcron-log"', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
+	}
+
+	public function test_an_unknown_tab_shows_events(): void {
+		$_GET['tab'] = 'nope';
+		ob_start();
+		$this->screens->render();
+		$this->assertStringContainsString( 'id="perfcron-events"', (string) ob_get_clean() );
+	}
+
+	public function test_log_tab_loads_only_the_log_script(): void {
+		$this->screens->add_menu();
+		$_GET['tab'] = 'log';
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+
+		$this->assertTrue( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertContains( 'wp-api-fetch', wp_scripts()->registered[ LogScreen::SCRIPT ]->deps );
 	}
 }

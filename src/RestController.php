@@ -8,16 +8,25 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
+use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), POST /diagnose (F4), GET /log (F6).
  */
 final class RestController {
 
 	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
 	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+
+	/**
+	 * Run statuses the log stores: TickRecorder and SafeRunner write ok and failed; skipped is for paused hooks (SPEC §9 #3).
+	 *
+	 * @var string[]
+	 */
+	public const RUN_STATUSES = array( 'ok', 'failed', 'skipped' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -28,8 +37,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log.
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -64,6 +74,58 @@ final class RestController {
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_runs' ),
+			array(
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191,
+				),
+				'status'   => array(
+					'type' => 'string',
+					'enum' => self::RUN_STATUSES,
+				),
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => self::MAX_PER_PAGE,
+				),
+			)
+		);
+	}
+
+	/**
+	 * List run-log rows, newest first, filtered by exact hook and status, one page at a time (F6).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{total: int, page: int, per_page: int, pages: int, runs: array<int, array<string, mixed>>}|WP_Error
+	 */
+	public function list_runs( WP_REST_Request $request ): array|WP_Error {
+		$page     = (int) ( $request->get_param( 'page' ) ?? 1 );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$filters  = array(
+			'hook'   => (string) $request->get_param( 'hook' ),
+			'status' => (string) $request->get_param( 'status' ),
+		);
+		$result   = $this->log->page( $filters, $page, $per_page );
+		if ( null === $result ) {
+			return new WP_Error( 'perfcron_log_missing', __( 'Run log unavailable: table missing.', 'performant-cron-manager' ), array( 'status' => 503 ) );
+		}
+		$now = time();
+		return array(
+			'total'    => $result['total'],
+			'page'     => $page,
+			'per_page' => $per_page,
+			'pages'    => (int) ceil( $result['total'] / $per_page ),
+			'runs'     => array_map( fn( array $row ): array => $this->present_run( $row, $now ), $result['rows'] ),
+		);
 	}
 
 	/**
@@ -158,5 +220,58 @@ final class RestController {
 			'args'              => $event['args'],
 			'status'            => $event['status'],
 		);
+	}
+
+	/**
+	 * Shape one run for the screen: the start in the site timezone and relative, units on duration and memory.
+	 *
+	 * @param array<string, mixed> $row Run-log row.
+	 * @param int                  $now Current time.
+	 * @return array<string, mixed>
+	 */
+	private function present_run( array $row, int $now ): array {
+		$started  = (int) strtotime( $row['started_at'] . ' UTC' );
+		$ms       = (int) $row['duration_ms'];
+		$kb       = (int) $row['peak_mem_kb'];
+		$owners   = array(
+			'core'     => __( 'WordPress core', 'performant-cron-manager' ),
+			'unknown'  => __( 'Unknown', 'performant-cron-manager' ),
+			'orphaned' => __( 'Orphaned', 'performant-cron-manager' ),
+		);
+		$owner    = (string) $row['owner'];
+		$distance = human_time_diff( $started, max( $now, $started ) );
+		return array(
+			'id'               => (int) $row['id'],
+			'run_id'           => (string) $row['run_id'],
+			'hook'             => (string) $row['hook'],
+			'owner'            => $owner,
+			// TickRecorder stores the owner's slug, or its type when there is no slug.
+			'owner_label'      => $owners[ $owner ] ?? $owner,
+			'started_at'       => gmdate( 'c', $started ),
+			'started_local'    => wp_date( 'Y-m-d H:i:s T', $started ),
+			/* translators: %s: time span such as "5 minutes". */
+			'started_relative' => sprintf( __( '%s ago', 'performant-cron-manager' ), $distance ),
+			'duration_ms'      => $ms,
+			'duration'         => $this->duration( $ms ),
+			'peak_mem_kb'      => $kb,
+			'peak_memory'      => (string) size_format( $kb * KB_IN_BYTES, $kb < MB_IN_BYTES / KB_IN_BYTES ? 0 : 1 ),
+			'status'           => (string) $row['status'],
+			'error'            => (string) $row['error'],
+			'context'          => (string) $row['context'],
+		);
+	}
+
+	/**
+	 * A duration with its unit: milliseconds below one second, seconds with two decimals above.
+	 *
+	 * @param int $ms Milliseconds.
+	 */
+	private function duration( int $ms ): string {
+		if ( $ms < 1000 ) {
+			/* translators: %s: number of milliseconds. */
+			return sprintf( __( '%s ms', 'performant-cron-manager' ), number_format_i18n( $ms ) );
+		}
+		/* translators: %s: number of seconds, with decimals. */
+		return sprintf( __( '%s s', 'performant-cron-manager' ), number_format_i18n( $ms / 1000, 2 ) );
 	}
 }
