@@ -5,7 +5,7 @@
 | Field | Value |
 | --- | --- |
 | Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
-| Status | draft (catalog status: idea → specced once approved) |
+| Status | approved for the trial (Mike, factory#275; DECISIONS.md row 67; catalog status: building) |
 | Category | `site-health-performance` |
 | Last updated | 2026-12-12 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
