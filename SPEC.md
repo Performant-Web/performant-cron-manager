@@ -143,7 +143,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 
 **F5 Action Scheduler.** Shown only if Action Scheduler is present (WooCommerce or any plugin bundling it).
 - Counts by status; a past-due list (pending with a scheduled date more than 10 minutes in the past); a failed list with the last log message per action; group and hook filters.
-- Manual clean-up: delete completed, failed or canceled actions older than N days (default 30), in batches of 500, with progress, resumable, never in one unbounded query.
+- Manual clean-up: delete completed, failed or canceled actions older than N days (default 7; Action Scheduler's own retention is 31, so this only removes what it would remove later), in batches of 500, with progress, resumable, never in one unbounded query. Pending and in-progress are never selectable. The screen counts the matches and asks for confirmation first. Deletion goes through Action Scheduler's store (`delete_action`, so each action's log rows go too), never SQL on its tables. Each batch is one `POST /as/cleanup` request returning `{ deleted, remaining, cutoff }`; later calls send `cutoff` back, so the set doesn't grow while it runs, and stopping then starting again just continues. It refuses (409) while a queue runner holds Action Scheduler's lock, and says why. Each batch is one run-log row (`context` `as_cleanup`, hook `action_scheduler_cleanup`, with the deleted count).
 - Given 200,000 completed rows, clean-up finishes without PHP timeouts and without locking the table for more than 1 s per batch.
 
 **F6 Run log.**
@@ -191,7 +191,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
 
 **Data:**
-- Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
+- Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli|as_cleanup). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
 - Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
