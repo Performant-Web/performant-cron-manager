@@ -152,7 +152,9 @@ jobs:
           DEV_ROOT="$PWD" DEV_LOGS="$RUNNER_TEMP/check-logs" "$tools/bin/check" --fast --base HEAD > /tmp/trusted-check.txt || status=1
           git checkout -- src/Plugin.php
           cat /tmp/trusted-check.txt
-          test -s "$RUNNER_TEMP/check-logs/phpcs.log" || { echo "DEV_LOGS wasn't used"; status=1; }
+          # PHPCS writes an empty report when the file is clean, so the log's
+          # existence, not its size, shows DEV_LOGS was used.
+          test -f "$RUNNER_TEMP/check-logs/phpcs.log" || { echo "DEV_LOGS wasn't used"; status=1; }
           if docker inspect "$(docker ps -q --filter label=com.docker.compose.service=wp | head -1)" \
             | jq -e '.[0].Mounts[] | select(.Source == "/var/run/docker.sock")' > /dev/null; then
             echo "The planted compose.yaml was used"
