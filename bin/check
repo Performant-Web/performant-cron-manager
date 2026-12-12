@@ -363,7 +363,7 @@ main() {
 
 	check_debug_log "$offset"
 
-	echo "bin/check --$MODE: $([ "$FAILED" = 0 ] && echo PASS || echo FAIL) in $((SECONDS - start)) s (logs: .check-logs/)"
+	echo "bin/check --$MODE: $([ "$FAILED" = 0 ] && echo PASS || echo FAIL) in $((SECONDS - start)) s (logs: ${LOGS#"$ROOT"/}/)"
 	printf '%s\n' "${SUMMARY[@]}"
 	exit "$FAILED"
 }
