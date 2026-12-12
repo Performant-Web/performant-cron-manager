@@ -139,6 +139,42 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Failures since a time, for the CLI status (SPEC §8 F1: failures in the last 24 h).
+	 */
+	public function test_count_failed_since(): void {
+		$this->log->record(
+			$this->row(
+				array(
+					'status'     => 'failed',
+					'started_at' => '2026-01-02 10:00:00',
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'status'     => 'failed',
+					'started_at' => '2026-01-01 09:59:59',
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'status'     => 'ok',
+					'started_at' => '2026-01-02 11:00:00',
+				)
+			)
+		);
+
+		$this->assertSame( 1, $this->log->count_failed_since( strtotime( '2026-01-01 10:00:00 UTC' ) ) );
+		$this->assertSame( 2, $this->log->count_failed_since( 0 ) );
+
+		$this->log->drop_table();
+		$this->assertNull( $this->log->count_failed_since( 0 ), 'Null, not 0, so a missing table is never read as "no failures".' );
+	}
+
+	/**
 	 * Cron must not break when the table is gone.
 	 */
 	public function test_writes_and_reads_fail_quietly_when_table_missing(): void {

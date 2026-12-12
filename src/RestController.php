@@ -16,8 +16,7 @@ use WP_REST_Request;
  */
 final class RestController {
 
-	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
-	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+	private const OWNERS = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -45,7 +44,7 @@ final class RestController {
 			array(
 				'status'   => array(
 					'type' => 'string',
-					'enum' => self::STATUSES,
+					'enum' => CronReader::STATUSES,
 				),
 				'owner'    => array(
 					'type' => 'string',
@@ -96,7 +95,7 @@ final class RestController {
 			}
 			$event_owner     = $this->resolver->resolve( $event['hook'] );
 			$event['owner']  = $event_owner;
-			$event['status'] = $this->status( $event, $event_owner, $now );
+			$event['status'] = CronReader::status( $event['paused'], $event['timestamp'], $event_owner['type'], $now );
 			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && $owner !== $event_owner['type'] ) ) {
 				continue;
 			}
@@ -116,23 +115,6 @@ final class RestController {
 			'pages'    => (int) ceil( count( $matches ) / $per_page ),
 			'events'   => $rows,
 		);
-	}
-
-	/**
-	 * Status of one event. Paused wins: it is something the user chose.
-	 *
-	 * @param array<string, mixed>  $event Event.
-	 * @param array<string, string> $owner Owner.
-	 * @param int                   $now   Current time.
-	 */
-	private function status( array $event, array $owner, int $now ): string {
-		if ( $event['paused'] ) {
-			return 'paused';
-		}
-		if ( 'orphaned' === $owner['type'] ) {
-			return 'orphaned';
-		}
-		return $event['timestamp'] < $now ? 'overdue' : 'scheduled';
 	}
 
 	/**

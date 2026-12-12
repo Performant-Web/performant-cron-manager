@@ -12,6 +12,8 @@ namespace Performant\CronManager;
  */
 final class CronReader {
 
+	public const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
+
 	/**
 	 * Key used in perfcron_paused_hooks for one event (hook + args hash, SPEC §9).
 	 *
@@ -23,6 +25,24 @@ final class CronReader {
 	 */
 	public static function pause_key( string $hook, array $args ): string {
 		return $hook . ':' . md5( serialize( $args ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- matches the signature WordPress stores (wp-includes/cron.php).
+	}
+
+	/**
+	 * Status of one event, as the Events screen and the CLI show it. Paused wins: it is something the user chose.
+	 *
+	 * @param bool   $paused     Whether the event is paused.
+	 * @param int    $timestamp  Next run.
+	 * @param string $owner_type Owner type from OwnerResolver.
+	 * @param int    $now        Current time.
+	 */
+	public static function status( bool $paused, int $timestamp, string $owner_type, int $now ): string {
+		if ( $paused ) {
+			return 'paused';
+		}
+		if ( 'orphaned' === $owner_type ) {
+			return 'orphaned';
+		}
+		return $timestamp < $now ? 'overdue' : 'scheduled';
 	}
 
 	/**
