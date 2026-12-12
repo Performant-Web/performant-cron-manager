@@ -14,7 +14,7 @@ use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4), GET /log (F6).
+ * GET /events (F2), POST /diagnose (F4), GET /as/summary (F5), GET /log (F6).
  */
 final class RestController {
 
@@ -29,11 +29,12 @@ final class RestController {
 	/**
 	 * Create the controller.
 	 *
-	 * @param CronReader    $reader   Cron array reader.
-	 * @param OwnerResolver $resolver Owner resolver.
-	 * @param RunLog        $log      Run log.
+	 * @param CronReader             $reader   Cron array reader.
+	 * @param OwnerResolver          $resolver Owner resolver.
+	 * @param RunLog                 $log      Run log.
+	 * @param ActionSchedulerAdapter $queue    Action Scheduler adapter.
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log, private ActionSchedulerAdapter $queue ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -68,6 +69,7 @@ final class RestController {
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+		$rest->route( '/as/summary', 'GET', 'manage_options', array( $this->queue, 'summary' ) );
 		$rest->route(
 			'/log',
 			'GET',
