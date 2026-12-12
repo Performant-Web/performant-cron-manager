@@ -74,6 +74,8 @@ final class Plugin {
 
 		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
 
+		Cli::register();
+
 		if ( is_admin() ) {
 			( new AdminScreens() )->hook();
 		}
