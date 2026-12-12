@@ -132,6 +132,68 @@ final class RunLog {
 	}
 
 	/**
+	 * One page of rows matching the filters, newest first, and how many match in all.
+	 * Null when the table is missing or the query failed, so the screen can say so (SPEC §6.7).
+	 *
+	 * @param string $hook   Exact hook name, or '' for any.
+	 * @param string $status Status, or '' for any.
+	 * @param int    $limit  Rows per page.
+	 * @param int    $offset Rows to skip.
+	 * @return array{total: int, rows: array<int, array<string, mixed>>}|null
+	 */
+	public function find( string $hook, string $status, int $limit, int $offset ): ?array {
+		if ( ! $this->table_exists() ) {
+			return null;
+		}
+		$where    = $this->where( $hook, $status );
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$total = $this->db->get_var( "SELECT COUNT(*) FROM {$this->table} WHERE {$where}" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} WHERE {$where} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d", max( 1, $limit ), max( 0, $offset ) ), ARRAY_A ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+		if ( null === $total || ! is_array( $rows ) ) {
+			return null;
+		}
+		return array(
+			'total' => (int) $total,
+			'rows'  => $rows,
+		);
+	}
+
+	/**
+	 * The distinct hooks in the log, sorted, for the screen's hook filter. Empty when the table is missing.
+	 *
+	 * @param int $limit Maximum hooks.
+	 * @return string[]
+	 */
+	public function hooks( int $limit = 500 ): array {
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$hooks = $this->db->get_col( $this->db->prepare( "SELECT DISTINCT hook FROM {$this->table} ORDER BY hook LIMIT %d", max( 1, $limit ) ) ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+		return array_map( 'strval', $hooks );
+	}
+
+	/**
+	 * A prepared WHERE condition for the filters. The (hook, started_at) and (status, started_at)
+	 * indexes serve each filter on its own.
+	 *
+	 * @param string $hook   Exact hook name, or ''.
+	 * @param string $status Status, or ''.
+	 */
+	private function where( string $hook, string $status ): string {
+		$clauses = array( '1=1' );
+		if ( '' !== $hook ) {
+			$clauses[] = (string) $this->db->prepare( 'hook = %s', $hook );
+		}
+		if ( '' !== $status ) {
+			$clauses[] = (string) $this->db->prepare( 'status = %s', $status );
+		}
+		return implode( ' AND ', $clauses );
+	}
+
+	/**
 	 * Delete rows older than the age, then trim to the cap keeping the newest. Batched, never one big delete.
 	 *
 	 * @param int $max_age_days Maximum age in days.

@@ -8,8 +8,8 @@
 namespace Performant\CronManager;
 
 /**
- * Tools → Cron Manager. Today it holds the Events list (F2); the table is filled by
- * assets/events.js from GET /events, so it has loading, empty and error states.
+ * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Events (F2), filled by
+ * assets/events.js from GET /events, and Log (F6, LogScreen). Only the open tab's script loads.
  */
 final class AdminScreens {
 
@@ -22,6 +22,13 @@ final class AdminScreens {
 	 * @var string
 	 */
 	private string $hook_suffix = '';
+
+	/**
+	 * Create the screens.
+	 *
+	 * @param LogScreen $log_screen The Log tab.
+	 */
+	public function __construct( private LogScreen $log_screen ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -56,8 +63,54 @@ final class AdminScreens {
 		}
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
+		if ( 'log' === $this->current_tab() ) {
+			wp_enqueue_script( LogScreen::SCRIPT, $base . 'log.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
+			wp_add_inline_script( LogScreen::SCRIPT, 'window.perfcronLog = ' . wp_json_encode( $this->log_screen->screen_data() ) . ';', 'before' );
+			return;
+		}
 		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		wp_add_inline_script( self::SCRIPT, 'window.perfcronEvents = ' . wp_json_encode( $this->screen_data() ) . ';', 'before' );
+	}
+
+	/**
+	 * The open tab: `events` unless `&tab=` names another one.
+	 */
+	public function current_tab(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which tab to show.
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		return array_key_exists( $tab, $this->tabs() ) ? $tab : 'events';
+	}
+
+	/**
+	 * Tab key => label, in menu order.
+	 *
+	 * @return array<string, string>
+	 */
+	private function tabs(): array {
+		return array(
+			'events' => __( 'Events', 'performant-cron-manager' ),
+			'log'    => __( 'Log', 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * Print the tab links; the open one is marked for screen readers too.
+	 */
+	private function render_tabs(): void {
+		$current = $this->current_tab();
+		printf( '<nav class="nav-tab-wrapper" aria-label="%s">', esc_attr__( 'Cron Manager screens', 'performant-cron-manager' ) );
+		foreach ( $this->tabs() as $tab => $label ) {
+			$url = add_query_arg( 'page', self::SLUG, admin_url( 'tools.php' ) );
+			$url = 'events' === $tab ? $url : add_query_arg( 'tab', $tab, $url );
+			printf(
+				'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
+				esc_url( $url ),
+				$tab === $current ? ' nav-tab-active' : '',
+				$tab === $current ? ' aria-current="page"' : '',
+				esc_html( $label )
+			);
+		}
+		echo '</nav>';
 	}
 
 	/**
@@ -80,12 +133,27 @@ final class AdminScreens {
 	}
 
 	/**
-	 * Print the Events screen: filters, the table shell and a live region for its states.
+	 * Print the screen: the heading, the tabs, then the open tab.
 	 */
 	public function render(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		echo '<div class="wrap perfcron">';
+		printf( '<h1>%s</h1>', esc_html__( 'Cron Manager', 'performant-cron-manager' ) );
+		$this->render_tabs();
+		if ( 'log' === $this->current_tab() ) {
+			$this->log_screen->render();
+		} else {
+			$this->render_events();
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Print the Events tab: filters, the table shell and a live region for its states.
+	 */
+	private function render_events(): void {
 		$columns = array(
 			__( 'Hook', 'performant-cron-manager' ),
 			__( 'Owner', 'performant-cron-manager' ),
@@ -95,12 +163,10 @@ final class AdminScreens {
 			__( 'Status', 'performant-cron-manager' ),
 		);
 		?>
-		<div class="wrap perfcron">
-			<h1><?php esc_html_e( 'Cron Manager', 'performant-cron-manager' ); ?></h1>
 			<h2><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
 			<form id="perfcron-filters" class="perfcron-filters" role="search">
-				<?php $this->select( 'perfcron-owner', 'owner', __( 'Owner', 'performant-cron-manager' ), $this->owners() ); ?>
-				<?php $this->select( 'perfcron-status', 'status', __( 'Status', 'performant-cron-manager' ), $this->statuses() ); ?>
+				<?php self::select( 'perfcron-owner', 'owner', __( 'Owner', 'performant-cron-manager' ), $this->owners() ); ?>
+				<?php self::select( 'perfcron-status', 'status', __( 'Status', 'performant-cron-manager' ), $this->statuses() ); ?>
 				<label for="perfcron-search"><?php esc_html_e( 'Search hooks', 'performant-cron-manager' ); ?></label>
 				<input type="search" id="perfcron-search" name="search" />
 				<button type="submit" class="button"><?php esc_html_e( 'Filter', 'performant-cron-manager' ); ?></button>
@@ -116,7 +182,6 @@ final class AdminScreens {
 			</table>
 			<nav id="perfcron-pager" class="perfcron-pager" aria-label="<?php esc_attr_e( 'Events pages', 'performant-cron-manager' ); ?>" hidden></nav>
 			<noscript><p><?php esc_html_e( 'This screen needs JavaScript to list events.', 'performant-cron-manager' ); ?></p></noscript>
-		</div>
 		<?php
 	}
 
@@ -181,14 +246,14 @@ final class AdminScreens {
 	}
 
 	/**
-	 * Print a labelled filter select with an "All" option.
+	 * Print a labelled filter select with an "All" option. Shared with LogScreen.
 	 *
 	 * @param string                $id      Element id.
 	 * @param string                $name    Query parameter.
 	 * @param string                $label   Visible label.
 	 * @param array<string, string> $options Value => label.
 	 */
-	private function select( string $id, string $name, string $label, array $options ): void {
+	public static function select( string $id, string $name, string $label, array $options ): void {
 		printf( '<label for="%1$s">%2$s</label><select id="%1$s" name="%3$s">', esc_attr( $id ), esc_html( $label ), esc_attr( $name ) );
 		printf( '<option value="">%s</option>', esc_html__( 'All', 'performant-cron-manager' ) );
 		foreach ( $options as $value => $text ) {

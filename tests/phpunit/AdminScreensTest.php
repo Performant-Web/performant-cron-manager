@@ -10,6 +10,8 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\AdminScreens;
+use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\LogScreen;
 use WP_UnitTestCase;
 
 /**
@@ -32,12 +34,16 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$_registered_pages = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'dashboard' );
-		$this->screens = new AdminScreens();
+		global $wpdb;
+		$this->screens = new AdminScreens( new LogScreen( new RunLog( $wpdb ) ) );
 	}
 
 	public function tear_down() {
-		wp_dequeue_script( AdminScreens::SCRIPT );
-		wp_deregister_script( AdminScreens::SCRIPT );
+		unset( $_GET['tab'] );
+		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT ) as $handle ) {
+			wp_dequeue_script( $handle );
+			wp_deregister_script( $handle );
+		}
 		wp_dequeue_style( AdminScreens::SCRIPT );
 		set_current_screen( 'front' );
 		parent::tear_down();
@@ -73,6 +79,41 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertTrue( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertContains( 'wp-api-fetch', wp_scripts()->registered[ AdminScreens::SCRIPT ]->deps );
+	}
+
+	public function test_the_log_tab_loads_only_the_log_script(): void {
+		$this->screens->add_menu();
+		$_GET['tab'] = 'log';
+
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+		$this->assertTrue( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertStringContainsString( 'window.perfcronLog', implode( '', wp_scripts()->get_data( LogScreen::SCRIPT, 'before' ) ) );
+	}
+
+	public function test_an_unknown_tab_falls_back_to_events(): void {
+		$_GET['tab'] = 'nonsense';
+		$this->assertSame( 'events', $this->screens->current_tab() );
+		$_GET['tab'] = 'log';
+		$this->assertSame( 'log', $this->screens->current_tab() );
+	}
+
+	public function test_render_has_tabs_with_the_current_one_marked(): void {
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<nav[^>]+aria-label="Cron Manager screens"/', $html );
+		$this->assertMatchesRegularExpression( '/<a[^>]+aria-current="page"[^>]*>Events</', $html );
+		$this->assertMatchesRegularExpression( '/<a[^>]+href="[^"]*page=performant-cron-manager&#038;tab=log"[^>]*>Log</', $html );
+
+		$_GET['tab'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<a[^>]+aria-current="page"[^>]*>Log</', $html );
+		$this->assertStringContainsString( 'id="perfcron-log"', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
 	}
 
 	public function test_screen_data_has_labels_and_schedules(): void {

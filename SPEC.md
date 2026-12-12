@@ -150,6 +150,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- Log screen (Tools → Cron Manager → Log): the rows newest first, 50 per page with Previous/Next, from `GET /log`. Columns: started (relative, and absolute in the site timezone), hook, owner (the stored slug or type), duration (under 1 s in ms, then seconds with one decimal), peak memory (MB, one decimal), status (Succeeded, Failed, Skipped (paused)), error ("None" when empty). Filters: hook (a select of the hooks in the log, exact match) and status. Given the table is missing, `GET /log` answers 503 `perfcron_log_missing` and the screen shows that error with "Try again"; the "Repair" button belongs to the overview.
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -182,7 +183,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu, one tab per screen). A screen that would push `AdminScreens` past ~300 lines gets its own class beside it, which `AdminScreens` renders as a tab: `LogScreen` (F6) |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -194,11 +195,11 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 - Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
-**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
+**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`. `GET /log` takes `hook` (exact, ≤ 191 characters), `status` (`ok`, `failed`, `skipped`), `page` and `per_page` (default 50, at most 100), like `GET /events`, and returns `total`, `page`, `per_page`, `pages` and `runs`.
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 
-**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
+**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Screens are tabs on that one page: plain links (`&tab=log`; no `tab` is Events), the open tab marked `aria-current="page"`, and only the open tab's script loaded. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 
 ## 10. Performance budget
 

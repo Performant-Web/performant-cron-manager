@@ -194,4 +194,49 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->assertFalse( $this->log->table_exists() );
 		$this->assertFalse( get_option( 'perfcron_db_version' ) );
 	}
+	/**
+	 * Find pages newest first and counts every match; hooks() lists each hook once.
+	 */
+	public function test_find_filters_pages_and_counts(): void {
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'b_hook',
+					'started_at' => '2026-01-01 00:00:01',
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'a_hook',
+					'started_at' => '2026-01-01 00:00:02',
+					'status'     => 'failed',
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'a_hook',
+					'started_at' => '2026-01-01 00:00:03',
+				)
+			)
+		);
+
+		$page = $this->log->find( 'a_hook', '', 1, 1 );
+		$this->assertSame( 2, $page['total'] ?? null );
+		$this->assertSame( array( 'failed' ), array_column( $page['rows'] ?? array(), 'status' ) );
+		$this->assertSame( 1, $this->log->find( '', 'failed', 10, 0 )['total'] ?? null );
+		$this->assertSame( array( 'a_hook', 'b_hook' ), $this->log->hooks() );
+	}
+
+	/**
+	 * A missing table is null for find() (the screen reports it) and no hooks.
+	 */
+	public function test_find_is_null_when_the_table_is_missing(): void {
+		$this->log->drop_table();
+		$this->assertNull( $this->log->find( '', '', 10, 0 ) );
+		$this->assertSame( array(), $this->log->hooks() );
+	}
 }

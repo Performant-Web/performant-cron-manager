@@ -68,14 +68,14 @@ final class Plugin {
 		( new SettingsRoutes( self::settings() ) )->add_to( $rest );
 		global $wpdb;
 		$owners = new OwnerResolver();
-		( new RestController( new CronReader(), $owners ) )->add_to( $rest );
+		( new RestController( new CronReader(), $owners, new RunLog( $wpdb ) ) )->add_to( $rest );
 		( new SafeRunner( new RunLog( $wpdb ), $owners ) )->add_to( $rest );
 		$rest->hook();
 
 		( new TickRecorder( new RunLog( $wpdb ), $owners ) )->hook();
 
 		if ( is_admin() ) {
-			( new AdminScreens() )->hook();
+			( new AdminScreens( new LogScreen( new RunLog( $wpdb ) ) ) )->hook();
 		}
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );
