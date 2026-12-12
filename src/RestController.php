@@ -8,16 +8,18 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), POST /diagnose (F4), GET /log (F6).
  */
 final class RestController {
 
-	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
-	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+	private const STATUSES     = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
+	private const LOG_STATUSES = array( 'ok', 'failed' );
+	private const OWNERS       = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -28,8 +30,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log.
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -64,6 +67,31 @@ final class RestController {
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_log' ),
+			array(
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191,
+				),
+				'status'   => array(
+					'type' => 'string',
+					'enum' => self::LOG_STATUSES,
+				),
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => self::MAX_PER_PAGE,
+				),
+			)
+		);
 	}
 
 	/**
@@ -115,6 +143,44 @@ final class RestController {
 			'per_page' => $per_page,
 			'pages'    => (int) ceil( count( $matches ) / $per_page ),
 			'events'   => $rows,
+		);
+	}
+
+	/**
+	 * Recent run-log rows, newest first, filtered and paged (F6). `available` is false when the table is missing.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, rows: array<int, array<string, mixed>>}
+	 */
+	public function list_log( WP_REST_Request $request ): array {
+		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$result   = $this->log->page( trim( (string) $request->get_param( 'hook' ) ), (string) $request->get_param( 'status' ), $page, $per_page );
+
+		$rows = array();
+		foreach ( $result['rows'] as $row ) {
+			$started = (int) strtotime( $row['started_at'] . ' UTC' );
+			$rows[]  = array(
+				'id'               => (int) $row['id'],
+				'hook'             => $row['hook'],
+				'owner'            => $row['owner'],
+				'started_at'       => $started,
+				'started_at_local' => wp_date( 'Y-m-d H:i:s T', $started ),
+				'duration_ms'      => (int) $row['duration_ms'],
+				'peak_mem_kb'      => (int) $row['peak_mem_kb'],
+				'status'           => $row['status'],
+				'error'            => $row['error'],
+				'context'          => $row['context'],
+			);
+		}
+		return array(
+			// Zero rows might be an empty log or a missing table; only then is the extra query worth it.
+			'available' => $result['total'] > 0 || $this->log->table_exists(),
+			'total'     => $result['total'],
+			'page'      => $page,
+			'per_page'  => $per_page,
+			'pages'     => (int) ceil( $result['total'] / $per_page ),
+			'rows'      => $rows,
 		);
 	}
 

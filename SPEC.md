@@ -149,6 +149,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 **F6 Run log.**
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
+- **Log screen** (Tools → Cron Manager → Log, `?page=performant-cron-manager&view=log`): newest first, 50 rows a page, filters for hook (substring) and status (`ok`, `failed`), Previous/Next paging. Columns: Time (site timezone, with the zone's abbreviation), Hook, Owner (the plugin or theme slug, or the owner type), Duration (`250 ms`, or seconds with two decimals from 1 s), Peak memory (`2048 KB`, or MB with one decimal from 1 MB), Status, Error (full text; "None" when empty). Loading, empty ("Nothing has been logged yet…"), no-match and error (with "Try again") states in a polite live region. A missing table shows "Run log unavailable: table missing." (the Repair button is the Overview's).
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
 
 **F7 Missed schedule.**
@@ -182,7 +183,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu). Views are tabs on the one page, chosen by `?view=` (default Events, unknown values fall back to it); each view has its own script and its markup lives in a small class (`LogScreen` for the Log), all sharing `events.css` |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -197,6 +198,8 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 **REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
+
+**`GET /log`** query: `hook` (string, at most 191 characters, substring match), `status` (`ok` or `failed`), `page` (integer ≥ 1, default 1), `per_page` (1–100, default 50). Returns `available` (false when the table is missing), `total`, `page`, `per_page`, `pages` and `rows` (`id`, `hook`, `owner`, `started_at` (Unix time), `started_at_local`, `duration_ms`, `peak_mem_kb`, `status`, `error`, `context`), newest first.
 
 **Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 

@@ -139,6 +139,47 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A page of rows, newest first, with the count of every match.
+	 */
+	public function test_page_filters_pages_and_counts(): void {
+		foreach ( array( 'a_one', 'a_two', 'b_one' ) as $i => $hook ) {
+			$this->log->record(
+				$this->row(
+					array(
+						'hook'       => $hook,
+						'started_at' => gmdate( 'Y-m-d H:i:s', 1_700_000_000 + $i * 60 ),
+						'status'     => 'b_one' === $hook ? 'failed' : 'ok',
+					)
+				)
+			);
+		}
+
+		$all = $this->log->page( '', '', 1, 2 );
+		$this->assertSame( 3, $all['total'] );
+		$this->assertSame( array( 'b_one', 'a_two' ), array_column( $all['rows'], 'hook' ) );
+		$this->assertSame( array( 'a_one' ), array_column( $this->log->page( '', '', 2, 2 )['rows'], 'hook' ) );
+
+		$this->assertSame( 2, $this->log->page( 'a_', '', 1, 10 )['total'], 'Hook filter is a substring match.' );
+		$this->assertSame( 1, $this->log->page( '', 'failed', 1, 10 )['total'] );
+		$this->assertSame( 0, $this->log->page( 'a_', 'failed', 1, 10 )['total'] );
+		$this->assertSame( 0, $this->log->page( '100%_', '', 1, 10 )['total'], 'LIKE wildcards in the filter are literal.' );
+	}
+
+	/**
+	 * A missing table gives an empty page, not an error.
+	 */
+	public function test_page_is_empty_when_the_table_is_missing(): void {
+		$this->log->drop_table();
+		$this->assertSame(
+			array(
+				'total' => 0,
+				'rows'  => array(),
+			),
+			$this->log->page( '', '', 1, 10 )
+		);
+	}
+
+	/**
 	 * Cron must not break when the table is gone.
 	 */
 	public function test_writes_and_reads_fail_quietly_when_table_missing(): void {

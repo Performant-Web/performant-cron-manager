@@ -132,6 +132,47 @@ final class RunLog {
 	}
 
 	/**
+	 * One page of rows for the Log screen, newest first, and how many rows match in all.
+	 * Empty when the table is missing.
+	 *
+	 * @param string $hook     Substring of the hook name; empty for any.
+	 * @param string $status   Exact status; empty for any.
+	 * @param int    $page     Page, from 1.
+	 * @param int    $per_page Rows per page.
+	 * @return array{total: int, rows: array<int, array<string, mixed>>}
+	 */
+	public function page( string $hook, string $status, int $page, int $per_page ): array {
+		$where = array( '1=1' );
+		$args  = array();
+		if ( '' !== $hook ) {
+			$where[] = 'hook LIKE %s';
+			$args[]  = '%' . $this->db->esc_like( $hook ) . '%';
+		}
+		if ( '' !== $status ) {
+			$where[] = 'status = %s';
+			$args[]  = $status;
+		}
+		$where = implode( ' AND ', $where );
+
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$count = "SELECT COUNT(*) FROM {$this->table} WHERE {$where}";
+		$total = (int) $this->db->get_var( $args ? $this->db->prepare( $count, $args ) : $count ); // @phpstan-ignore argument.type
+		$rows  = array();
+		if ( $total > 0 ) {
+			$args[] = max( 1, $per_page );
+			$args[] = ( max( 1, $page ) - 1 ) * max( 1, $per_page );
+			$rows   = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} WHERE {$where} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d", $args ), ARRAY_A ); // @phpstan-ignore argument.type
+		}
+		// phpcs:enable
+		$this->db->suppress_errors( $suppress );
+		return array(
+			'total' => $total,
+			'rows'  => is_array( $rows ) ? $rows : array(),
+		);
+	}
+
+	/**
 	 * Delete rows older than the age, then trim to the cap keeping the newest. Batched, never one big delete.
 	 *
 	 * @param int $max_age_days Maximum age in days.
