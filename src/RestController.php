@@ -8,16 +8,18 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), GET /log (F6), POST /diagnose (F4).
  */
 final class RestController {
 
 	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
 	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+	private const RESULTS  = array( 'ok', 'failed' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -28,8 +30,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log (F6).
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -63,7 +66,59 @@ final class RestController {
 				),
 			)
 		);
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_log' ),
+			array(
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191,
+				),
+				'status'   => array(
+					'type' => 'string',
+					'enum' => self::RESULTS,
+				),
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => self::MAX_PER_PAGE,
+				),
+			)
+		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+	}
+
+	/**
+	 * Recent runs from the run log, newest first (F6). A missing table is reported, not an error.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, runs: array<int, array<string, mixed>>}
+	 */
+	public function list_log( WP_REST_Request $request ): array {
+		$page      = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page  = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$available = $this->log->table_exists();
+		$found     = $available
+			? $this->log->search( trim( (string) $request->get_param( 'hook' ) ), (string) $request->get_param( 'status' ), $page, $per_page )
+			: array(
+				'total' => 0,
+				'rows'  => array(),
+			);
+
+		return array(
+			'available' => $available,
+			'total'     => $found['total'],
+			'page'      => $page,
+			'per_page'  => $per_page,
+			'pages'     => (int) ceil( $found['total'] / $per_page ),
+			'runs'      => array_map( fn( array $row ) => $this->present_run( $row ), $found['rows'] ),
+		);
 	}
 
 	/**
@@ -115,6 +170,36 @@ final class RestController {
 			'per_page' => $per_page,
 			'pages'    => (int) ceil( count( $matches ) / $per_page ),
 			'events'   => $rows,
+		);
+	}
+
+	/**
+	 * Shape one run for the Log screen: the stored values, plus times and sizes in the site's format.
+	 *
+	 * @param array<string, mixed> $row A run_log row.
+	 * @return array<string, mixed>
+	 */
+	private function present_run( array $row ): array {
+		$started  = (int) strtotime( $row['started_at'] . ' UTC' );
+		$ms       = (int) $row['duration_ms'];
+		$peak_kb  = (int) $row['peak_mem_kb'];
+		$duration = $ms < 1000
+			/* translators: %d: milliseconds. */
+			? sprintf( __( '%d ms', 'performant-cron-manager' ), $ms )
+			/* translators: %s: seconds with two decimals, such as "1.50". */
+			: sprintf( __( '%s s', 'performant-cron-manager' ), number_format_i18n( $ms / 1000, 2 ) );
+		return array(
+			'id'            => (int) $row['id'],
+			'hook'          => $row['hook'],
+			'owner'         => $row['owner'],
+			'started_at'    => gmdate( 'c', $started ),
+			'started_local' => wp_date( 'Y-m-d H:i:s T', $started ),
+			'duration_ms'   => $ms,
+			'duration'      => $duration,
+			'peak_mem_kb'   => $peak_kb,
+			'peak_memory'   => size_format( $peak_kb * 1024, 1 ),
+			'status'        => $row['status'],
+			'error'         => $row['error'],
 		);
 	}
 

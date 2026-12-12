@@ -132,6 +132,43 @@ final class RunLog {
 	}
 
 	/**
+	 * One page of runs, newest first, with the total of every match (for the Log screen).
+	 *
+	 * @param string $hook     Part of a hook name, any case; '' for all.
+	 * @param string $status   ok or failed; '' for all.
+	 * @param int    $page     One-based page.
+	 * @param int    $per_page Rows per page.
+	 * @return array{total: int, rows: array<int, array<string, mixed>>}
+	 */
+	public function search( string $hook, string $status, int $page, int $per_page ): array {
+		$where = array();
+		$args  = array();
+		if ( '' !== $hook ) {
+			$where[] = 'hook LIKE %s';
+			$args[]  = '%' . $this->db->esc_like( $hook ) . '%';
+		}
+		if ( '' !== $status ) {
+			$where[] = 'status = %s';
+			$args[]  = $status;
+		}
+		$clause = $where ? ' WHERE ' . implode( ' AND ', $where ) : '';
+
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$count_sql = "SELECT COUNT(*) FROM {$this->table}{$clause}";
+		$total     = (int) ( $args ? $this->db->get_var( $this->db->prepare( $count_sql, $args ) ) : $this->db->get_var( $count_sql ) ); // @phpstan-ignore argument.type
+		$rows_sql  = "SELECT * FROM {$this->table}{$clause} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d";
+		$rows      = $this->db->get_results( $this->db->prepare( $rows_sql, array_merge( $args, array( $per_page, ( $page - 1 ) * $per_page ) ) ), ARRAY_A ); // @phpstan-ignore argument.type
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$this->db->suppress_errors( $suppress );
+
+		return array(
+			'total' => $total,
+			'rows'  => is_array( $rows ) ? $rows : array(),
+		);
+	}
+
+	/**
 	 * Delete rows older than the age, then trim to the cap keeping the newest. Batched, never one big delete.
 	 *
 	 * @param int $max_age_days Maximum age in days.

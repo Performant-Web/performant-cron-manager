@@ -150,6 +150,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- **Log screen** (Tools → Cron Manager, Log tab, `?tab=log`): newest run first, 50 per page (`GET /log`, `per_page` up to 100). Columns: time in the site timezone (UTC kept in the `datetime` attribute), hook, owner ("Not recorded" when the run had none, as run-now rows do today), duration (`250 ms`, or `1.80 s` from 1000 ms), peak memory (`size_format`, one decimal), status (Succeeded / Failed; the stored values are `ok` and `failed`), error ("None" when empty). Filters: "Search hooks" is a case-insensitive part-of-name match, and Status. Both filters and paging go to the server, so the total is the filtered count. A missing table shows "Run log unavailable: table missing." in the live region; the Repair button belongs to the overview (F1) and is not built yet.
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -182,7 +183,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu, one tab per screen: Events is the default, `?tab=log` is the Log). The Log tab's markup and script data are `LogScreen`, part of this component |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -224,6 +225,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 | P1 / F3 | PHPUnit `SafeRunnerTest::test_run_now_keeps_schedule` + Playwright `run-now.spec` | The next-run timestamp is unchanged; no duplicate event in the cron array; the log has the run |
 | P2 | Org pain suite: `no-nags.spec`, `no-outbound.spec` | No admin notices outside our screen; zero outbound HTTP with defaults |
 | P3 / F2 | PHPUnit fixtures for a plugin, theme, mu-plugin, closure and orphaned hook | Each owner label is correct; closures don't fatal |
+| F6 screen | PHPUnit `LogRouteTest` (filters, paging, bad parameters, permissions, missing table) + Playwright `log.spec` (rows, filters, empty, unavailable, error, axe) | Newest first; the filtered total; a missing table is reported, not an error |
 | P4 / F5 | PHPUnit with Action Scheduler installed (WooCommerce in wp-env) | Past-due and failed counts match the fixture; clean-up removes exactly the right rows in batches |
 | P5 / F4 | Playwright with a mocked loopback failure, HTTP auth and DISABLE_WP_CRON | Each scenario names the correct cause |
 | P6 / F7 | PHPUnit: missed future posts across post types | All detected; publish-now fires `transition_post_status` |

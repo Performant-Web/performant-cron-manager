@@ -8,13 +8,15 @@
 namespace Performant\CronManager;
 
 /**
- * Tools → Cron Manager. Today it holds the Events list (F2); the table is filled by
- * assets/events.js from GET /events, so it has loading, empty and error states.
+ * Tools → Cron Manager: one page with a tab per screen. Events (F2) is the default; Log (F6) is
+ * ?tab=log. Each table is filled by its script from the REST route, so it has loading, empty and
+ * error states.
  */
 final class AdminScreens {
 
-	public const SLUG   = 'performant-cron-manager';
-	public const SCRIPT = 'perfcron-events';
+	public const SLUG       = 'performant-cron-manager';
+	public const SCRIPT     = 'perfcron-events';
+	public const LOG_SCRIPT = LogScreen::SCRIPT;
 
 	/**
 	 * The screen's hook suffix, set when the menu is added.
@@ -58,6 +60,8 @@ final class AdminScreens {
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
 		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		wp_add_inline_script( self::SCRIPT, 'window.perfcronEvents = ' . wp_json_encode( $this->screen_data() ) . ';', 'before' );
+		wp_enqueue_script( self::LOG_SCRIPT, $base . 'log.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
+		wp_add_inline_script( self::LOG_SCRIPT, 'window.perfcronLog = ' . wp_json_encode( ( new LogScreen() )->screen_data() ) . ';', 'before' );
 	}
 
 	/**
@@ -80,12 +84,33 @@ final class AdminScreens {
 	}
 
 	/**
-	 * Print the Events screen: filters, the table shell and a live region for its states.
+	 * Print the page: a tab per screen, then the screen the tab asks for.
 	 */
 	public function render(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		$tab = $this->current_tab();
+		?>
+		<div class="wrap perfcron">
+			<h1><?php esc_html_e( 'Cron Manager', 'performant-cron-manager' ); ?></h1>
+			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Cron Manager screens', 'performant-cron-manager' ); ?>">
+				<?php $this->tab_link( 'events', __( 'Events', 'performant-cron-manager' ), $tab ); ?>
+				<?php $this->tab_link( 'log', __( 'Log', 'performant-cron-manager' ), $tab ); ?>
+			</nav>
+		<?php
+		if ( 'log' === $tab ) {
+			( new LogScreen() )->render();
+		} else {
+			$this->render_events();
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * The Events screen: filters, the table shell and a live region for its states.
+	 */
+	private function render_events(): void {
 		$columns = array(
 			__( 'Hook', 'performant-cron-manager' ),
 			__( 'Owner', 'performant-cron-manager' ),
@@ -95,8 +120,6 @@ final class AdminScreens {
 			__( 'Status', 'performant-cron-manager' ),
 		);
 		?>
-		<div class="wrap perfcron">
-			<h1><?php esc_html_e( 'Cron Manager', 'performant-cron-manager' ); ?></h1>
 			<h2><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
 			<form id="perfcron-filters" class="perfcron-filters" role="search">
 				<?php $this->select( 'perfcron-owner', 'owner', __( 'Owner', 'performant-cron-manager' ), $this->owners() ); ?>
@@ -116,8 +139,36 @@ final class AdminScreens {
 			</table>
 			<nav id="perfcron-pager" class="perfcron-pager" aria-label="<?php esc_attr_e( 'Events pages', 'performant-cron-manager' ); ?>" hidden></nav>
 			<noscript><p><?php esc_html_e( 'This screen needs JavaScript to list events.', 'performant-cron-manager' ); ?></p></noscript>
-		</div>
 		<?php
+	}
+
+	/**
+	 * Which tab the request asks for. Read-only navigation between our own screens, so no nonce.
+	 */
+	private function current_tab(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		return 'log' === $tab ? 'log' : 'events';
+	}
+
+	/**
+	 * One tab of the page; the current one is marked for screen readers.
+	 *
+	 * @param string $tab     Tab name: events or log.
+	 * @param string $label   Visible label.
+	 * @param string $current The tab being shown.
+	 */
+	private function tab_link( string $tab, string $label, string $current ): void {
+		$url    = menu_page_url( self::SLUG, false );
+		$url    = 'events' === $tab ? $url : add_query_arg( 'tab', $tab, $url );
+		$active = $tab === $current;
+		printf(
+			'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
+			esc_url( $url ),
+			$active ? ' nav-tab-active' : '',
+			$active ? ' aria-current="page"' : '',
+			esc_html( $label )
+		);
 	}
 
 	/**

@@ -45,3 +45,8 @@ export function ourLogLines( log: string ): string[] {
 export function e2eEvents( action: 'add' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/events.php ${ action }` );
 }
+
+/** Test-only runs for the Log screen (tests/e2e/fixtures/log.php). */
+export function e2eRuns( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/log.php ${ action }` );
+}
