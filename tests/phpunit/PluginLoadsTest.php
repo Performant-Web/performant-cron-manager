@@ -49,6 +49,29 @@ class PluginLoadsTest extends WP_UnitTestCase {
 		do_action( 'activate_' . plugin_basename( PERFCRON_FILE ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own activation hook.
 
 		$this->assertTrue( $log->table_exists() );
+		$this->assertNotFalse( wp_next_scheduled( 'perfcron_prune_log' ), 'activation schedules the daily prune' );
+		wp_clear_scheduled_hook( 'perfcron_prune_log' );
 		$log->drop_table();
+	}
+
+	/**
+	 * A site that missed activation (network activation, an update) gets the prune event on the next admin load.
+	 */
+	public function test_admin_load_schedules_a_missing_prune_event() {
+		global $wp_filter;
+		wp_clear_scheduled_hook( 'perfcron_prune_log' );
+		// Only our callback: the rest of admin_init (update checks) would call WordPress.org.
+		$ours = array();
+		foreach ( $wp_filter['admin_init']->callbacks as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof \Performant\CronManager\Core\RunLog\RunLog ) {
+					$ours[] = $callback['function'];
+				}
+			}
+		}
+		$this->assertCount( 1, $ours, 'the plugin hooks the prune check to admin_init' );
+		call_user_func( $ours[0] );
+		$this->assertNotFalse( wp_next_scheduled( 'perfcron_prune_log' ) );
+		wp_clear_scheduled_hook( 'perfcron_prune_log' );
 	}
 }

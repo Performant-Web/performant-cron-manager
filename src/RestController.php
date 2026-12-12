@@ -8,11 +8,12 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), POST /diagnose (F4), GET /log (F6).
  */
 final class RestController {
 
@@ -28,8 +29,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log.
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -64,6 +66,60 @@ final class RestController {
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_runs' ),
+			array(
+				'hook'     => array(
+					'type'      => 'string',
+					'maxLength' => 191,
+				),
+				'status'   => array(
+					'type'    => 'string',
+					'pattern' => '^[a-z_]{1,16}$',
+				),
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => self::MAX_PER_PAGE,
+				),
+			)
+		);
+	}
+
+	/**
+	 * One page of the run log (F6), newest first. `available` is false when the table is missing,
+	 * so the screen can say so and offer Repair (SPEC §8 F6).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{available: bool, total: int, page: int, per_page: int, pages: int, runs: array<int, array<string, mixed>>}
+	 */
+	public function list_runs( WP_REST_Request $request ): array {
+		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$result   = $this->log->query(
+			array(
+				'hook'   => (string) $request->get_param( 'hook' ),
+				'status' => (string) $request->get_param( 'status' ),
+			),
+			$page,
+			$per_page
+		);
+		$now      = time();
+		return array(
+			'available' => $this->log->table_exists(),
+			'total'     => $result['total'],
+			'page'      => $page,
+			'per_page'  => $per_page,
+			'pages'     => (int) ceil( $result['total'] / $per_page ),
+			'runs'      => array_map( fn( array $row ): array => $this->present_run( $row, $now ), $result['rows'] ),
+		);
 	}
 
 	/**
@@ -133,6 +189,32 @@ final class RestController {
 			return 'orphaned';
 		}
 		return $event['timestamp'] < $now ? 'overdue' : 'scheduled';
+	}
+
+	/**
+	 * Shape one log row for the screen: typed numbers, the start as a timestamp and in the site timezone.
+	 *
+	 * @param array<string, mixed> $row Row from the table (started_at is UTC).
+	 * @param int                  $now Current time.
+	 * @return array<string, mixed>
+	 */
+	private function present_run( array $row, int $now ): array {
+		$started = (int) strtotime( $row['started_at'] . ' UTC' );
+		return array(
+			'id'                  => (int) $row['id'],
+			'run_id'              => $row['run_id'],
+			'hook'                => $row['hook'],
+			'owner'               => $row['owner'],
+			'started_at'          => $started,
+			'started_at_local'    => wp_date( 'Y-m-d H:i:s T', $started ),
+			/* translators: %s: time span such as "5 minutes". */
+			'started_at_relative' => sprintf( __( '%s ago', 'performant-cron-manager' ), human_time_diff( $started, $now ) ),
+			'duration_ms'         => (int) $row['duration_ms'],
+			'peak_mem_kb'         => (int) $row['peak_mem_kb'],
+			'status'              => $row['status'],
+			'error'               => $row['error'],
+			'context'             => $row['context'],
+		);
 	}
 
 	/**

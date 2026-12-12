@@ -20,6 +20,9 @@ final class RunLog {
 	private const BATCH               = 500;
 	private const VERSION_OPTION      = 'perfcron_db_version';
 
+	// SPEC §9: our own daily event. TickRecorder prunes after each tick; this catches sites where cron rarely runs a hook.
+	public const PRUNE_HOOK = 'perfcron_prune_log';
+
 	/**
 	 * The columns record() accepts.
 	 *
@@ -129,6 +132,63 @@ final class RunLog {
 		$rows = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} ORDER BY started_at DESC, id DESC LIMIT %d", max( 1, $limit ) ), ARRAY_A ); // @phpstan-ignore argument.type
 		$this->db->suppress_errors( $suppress );
 		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * One page of rows for the Log screen, newest first, with the total that match. Empty when the table is missing.
+	 *
+	 * @param array{hook?: string, status?: string} $filters  Exact hook and status; empty values are ignored.
+	 * @param int                                   $page     Page, from 1.
+	 * @param int                                   $per_page Rows per page.
+	 * @return array{total: int, rows: array<int, array<string, mixed>>}
+	 */
+	public function query( array $filters, int $page, int $per_page ): array {
+		$where = array( '1=1' );
+		foreach ( array( 'hook', 'status' ) as $column ) {
+			if ( isset( $filters[ $column ] ) && '' !== $filters[ $column ] ) {
+				$where[] = (string) $this->db->prepare( "{$column} = %s", $filters[ $column ] ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the column is from the list above.
+			}
+		}
+		$where    = implode( ' AND ', $where );
+		$per_page = max( 1, $per_page );
+		$offset   = ( max( 1, $page ) - 1 ) * $per_page;
+
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$total = $this->db->get_var( "SELECT COUNT(*) FROM {$this->table} WHERE {$where}" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$rows = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} WHERE {$where} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d", $per_page, $offset ), ARRAY_A ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+
+		return array(
+			'total' => (int) $total,
+			'rows'  => is_array( $rows ) ? $rows : array(),
+		);
+	}
+
+	/**
+	 * Run the daily prune when our event fires, and make sure the event exists on admin loads
+	 * (a network activation or an update skips the activation hook on some sites).
+	 */
+	public function hook(): void {
+		add_action( self::PRUNE_HOOK, array( $this, 'prune_daily' ) );
+		add_action( 'admin_init', array( $this, 'schedule_prune' ) );
+	}
+
+	/**
+	 * Schedule the daily prune unless it is already scheduled. Reads the cron option only, no query.
+	 */
+	public function schedule_prune(): void {
+		if ( false === wp_next_scheduled( self::PRUNE_HOOK ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::PRUNE_HOOK );
+		}
+	}
+
+	/**
+	 * The daily event's handler: prune with the free limits. Cron passes no arguments.
+	 */
+	public function prune_daily(): void {
+		$this->prune();
 	}
 
 	/**
