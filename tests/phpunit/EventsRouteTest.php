@@ -82,6 +82,54 @@ class EventsRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 'paused', $by_args['held'] );
 	}
 
+	/**
+	 * Overdue means more than 10 minutes past due, as in WP Crontrol (Mike's decision on #39).
+	 */
+	public function test_overdue_waits_ten_minutes_past_due(): void {
+		wp_schedule_single_event( time() - 9 * MINUTE_IN_SECONDS, 'perfcron_test_handled', array( 'nine' ) );
+		wp_schedule_single_event( time() - 11 * MINUTE_IN_SECONDS, 'perfcron_test_handled', array( 'eleven' ) );
+
+		$by_args = $this->statuses_by_first_arg();
+		$this->assertSame( 'scheduled', $by_args['nine'] );
+		$this->assertSame( 'overdue', $by_args['eleven'] );
+		$this->assertSame( 1, $this->get( array( 'status' => 'overdue' ) )->get_data()['total'] );
+	}
+
+	public function test_overdue_grace_is_filterable(): void {
+		wp_schedule_single_event( time() - 2 * MINUTE_IN_SECONDS, 'perfcron_test_handled', array( 'two' ) );
+		wp_schedule_single_event( time() - 30, 'perfcron_test_handled', array( 'half' ) );
+		$grace = static fn (): int => MINUTE_IN_SECONDS;
+		add_filter( 'perfcron_overdue_grace', $grace );
+
+		$by_args = $this->statuses_by_first_arg();
+		remove_filter( 'perfcron_overdue_grace', $grace );
+		$this->assertSame( 'overdue', $by_args['two'] );
+		$this->assertSame( 'scheduled', $by_args['half'] );
+	}
+
+	public function test_negative_overdue_grace_counts_as_zero(): void {
+		wp_schedule_single_event( time() - 5, 'perfcron_test_handled', array( 'just' ) );
+		$grace = static fn (): int => -600;
+		add_filter( 'perfcron_overdue_grace', $grace );
+
+		$by_args = $this->statuses_by_first_arg();
+		remove_filter( 'perfcron_overdue_grace', $grace );
+		$this->assertSame( 'overdue', $by_args['just'] );
+	}
+
+	/**
+	 * Status of each listed event, keyed by its first argument.
+	 *
+	 * @return array<string, string>
+	 */
+	private function statuses_by_first_arg(): array {
+		$by_args = array();
+		foreach ( $this->get()->get_data()['events'] as $event ) {
+			$by_args[ $event['args'][0] ] = $event['status'];
+		}
+		return $by_args;
+	}
+
 	public function test_filters_by_status_owner_and_search(): void {
 		wp_schedule_single_event( time() + 60, 'perfcron_test_handled' );
 		wp_schedule_single_event( time() + 61, 'perfcron_test_nobody' );

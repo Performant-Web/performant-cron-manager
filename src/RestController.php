@@ -24,6 +24,9 @@ final class RestController {
 	private const PER_PAGE     = 50;
 	private const MAX_PER_PAGE = 100;
 
+	// Default for the perfcron_overdue_grace filter, in seconds.
+	private const OVERDUE_GRACE = 600;
+
 	/**
 	 * Create the controller.
 	 *
@@ -144,6 +147,7 @@ final class RestController {
 		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
 		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
 		$now      = time();
+		$grace    = $this->overdue_grace();
 		$matches  = array();
 
 		foreach ( $this->reader->events() as $event ) {
@@ -152,7 +156,7 @@ final class RestController {
 			}
 			$event_owner     = $this->resolver->resolve( $event['hook'] );
 			$event['owner']  = $event_owner;
-			$event['status'] = $this->status( $event, $event_owner, $now );
+			$event['status'] = $this->status( $event, $event_owner, $now, $grace );
 			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && $owner !== $event_owner['type'] ) ) {
 				continue;
 			}
@@ -180,15 +184,24 @@ final class RestController {
 	 * @param array<string, mixed>  $event Event.
 	 * @param array<string, string> $owner Owner.
 	 * @param int                   $now   Current time.
+	 * @param int                   $grace Seconds past due before an event is overdue.
 	 */
-	private function status( array $event, array $owner, int $now ): string {
+	private function status( array $event, array $owner, int $now, int $grace ): string {
 		if ( $event['paused'] ) {
 			return 'paused';
 		}
 		if ( 'orphaned' === $owner['type'] ) {
 			return 'orphaned';
 		}
-		return $event['timestamp'] < $now ? 'overdue' : 'scheduled';
+		return $event['timestamp'] < $now - $grace ? 'overdue' : 'scheduled';
+	}
+
+	/**
+	 * Seconds past due before an event counts as overdue. WP-Cron runs on page loads, so a
+	 * healthy site always has events a little late; 10 minutes matches WP Crontrol (#39).
+	 */
+	private function overdue_grace(): int {
+		return max( 0, (int) apply_filters( 'perfcron_overdue_grace', self::OVERDUE_GRACE ) );
 	}
 
 	/**
