@@ -111,11 +111,34 @@ test.describe( 'Log screen', () => {
 		await expect( page.getByRole( 'navigation', { name: 'Log pages' } ) ).toBeHidden();
 	} );
 
-	test( 'a missing table is an error, not an empty log', async ( { admin, page } ) => {
+	test( 'a missing table is an error with Repair, and Repair recreates it', async ( { admin, page } ) => {
 		e2eLog( 'drop' );
 		await admin.visitAdminPage( SCREEN );
 		await expect( page.getByRole( 'status' ) ).toContainText( 'Run log unavailable: table missing.' );
 		await expect( page.getByRole( 'status' ) ).not.toContainText( 'No runs logged yet' );
+
+		await page.getByRole( 'button', { name: 'Repair' } ).click();
+		await expect( page.getByRole( 'status' ) ).toHaveText( 'No runs logged yet. Each time WP-Cron runs a due event, it appears here.' );
+
+		// The table is really back: a reload reads it.
+		await page.reload();
+		await expect( page.getByRole( 'status' ) ).toHaveText( 'No runs logged yet. Each time WP-Cron runs a due event, it appears here.' );
+	} );
+
+	test( 'a failed repair says why, and Repair stays available', async ( { admin, page } ) => {
+		e2eLog( 'drop' );
+		const repairRoute = ( url: URL ) => decodeURIComponent( url.toString() ).includes( 'performant-cron/v1/log/repair' );
+		await page.route( repairRoute, ( route ) =>
+			route.fulfill( {
+				status: 500,
+				contentType: 'application/json',
+				body: JSON.stringify( { code: 'perfcron_log_repair_failed', message: 'The run log table could not be created.', data: { status: 500 } } ),
+			} )
+		);
+		await admin.visitAdminPage( SCREEN );
+		await page.getByRole( 'button', { name: 'Repair' } ).click();
+
+		await expect( page.getByRole( 'status' ) ).toContainText( 'Could not repair the run log: The run log table could not be created.' );
 		await expect( page.getByRole( 'button', { name: 'Try again' } ) ).toBeVisible();
 	} );
 
