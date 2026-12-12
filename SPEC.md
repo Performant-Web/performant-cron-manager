@@ -184,7 +184,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
 | 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
-| 14 | `Cli` | WP-CLI commands |
+| 14 | `Cli` | WP-CLI commands `status` and `events` (src/Cli: `Cli`, `StatusReport`, `EventRows`; see the WP-CLI section below). `EventStatus` holds the status rules that `RestController` and the CLI share |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
 
 Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
@@ -197,6 +197,12 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 **REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
+
+**WP-CLI** (`wp performant-cron`, component 14). Registered in `Plugin::boot()` only when `WP_CLI` is defined. Neither command writes the cron array or the run log (§6.1). `log` and `diagnose` are not built yet.
+- `status [--format=table|json]`: the same checks as the Diagnosis screen (F4), plus the F1 facts: last cron run (GMT and relative; `never` before the first tick), events by status (total, overdue, paused, orphaned), and failed runs in the last 24 h (`failed` rows; `unknown` when the table is missing). A missing run-log table is a `fail` check with its fix, never hidden (§6.7). **Exit codes:** 0 `pass`, 1 `warn`, 2 `fail` or `error`. The check list is the screen's, so the two can't disagree. The spawn check calls `wp-cron.php`, which runs due events and records a tick, exactly as the screen's diagnosis does.
+- `events [--status=] [--owner=] [--search=] [--fields=] [--format=table|csv|json|yaml|count|ids]`: WP-Cron events, soonest first. The defaults follow `wp cron event list` (fields `hook`, `next_run_gmt`, `next_run_relative`, `recurrence`; the same `--format` values), so someone who knows core's command reads this one the same way. It adds `owner`, `owner_type`, `status`, `schedule` and `args` (JSON). Times are GMT, as core prints them. `--status` and `--owner` take the REST values; `--search` is a case-insensitive substring of the hook name. Exit 0, or 1 for an invalid option.
+- Status rule (shared by REST and CLI, `EventStatus`): paused beats orphaned (no callback), which beats overdue, which beats scheduled.
+- Out of scope for now: Action Scheduler rows (F5), paging (the CLI prints everything), `--field=` for one value per line.
 
 **Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 
@@ -232,6 +238,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 | P9 | Org suite `textdomain.spec` | No `_load_textdomain_just_in_time` notices |
 | P11 | CI perf job | Budgets in §10 hold |
 | P12 | PHPUnit delete with args: none, scalar, nested array, object-like | Each is deleted exactly |
+| CLI `status` / `events` | PHPUnit `Cli\EventRowsTest` (fields, times, filters) and `Cli\StatusReportTest` (pass/warn/fail, exit codes, counts, failed runs, missing table); smoke run in the dev stack for the output and exit codes | Each filter returns the same events as the screen; each exit code matches its status; a missing run-log table reads as a failure |
 | Pause (`EventActions`) | PHPUnit `PauseTest`: paused hook with callbacks at priorities 1, 10 and 99; the same hook fired outside cron; unpause mid-request; two events on one hook with different args, one paused | During cron no callback of the paused event runs at any priority and one "skipped (paused)" row is logged; outside cron the hook runs normally; after unpause the next cron run executes it; the unpaused sibling event still runs; the schedule is unchanged in every case |
 | F3 fallback | PHPUnit + Playwright `run-now.spec` with loopback blocked (`pre_http_request` returns an error) | The hook runs inline, the log says `run_now_inline`, next run unchanged |
 | F8 | PHPUnit with a stale `perfcron_last_tick`; perf job on admin pages | Exactly one alert per outage, sent after the response; +0 queries on other admin pages while cron is healthy, at most one option write per hour during an outage |

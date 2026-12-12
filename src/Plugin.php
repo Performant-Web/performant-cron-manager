@@ -80,6 +80,11 @@ final class Plugin {
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );
 
+		// Only WP-CLI sets WP_CLI. Commands must be registered here, before WP-CLI picks its command.
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			\WP_CLI::add_command( 'performant-cron', Cli\Cli::class );
+		}
+
 		/**
 		 * Fires once the plugin has loaded its components.
 		 */

@@ -1,0 +1,27 @@
+<?php
+/**
+ * WP-CLI class signatures for PHPStan. WP-CLI is not a dependency of the plugin, and PHPStan never runs this file.
+ *
+ * @package Performant\CronManager
+ */
+
+// phpcs:disable -- Analysis-only declarations, never loaded at runtime.
+
+class WP_CLI {
+	/**
+	 * @param array<string, mixed> $args Command.
+	 */
+	public static function add_command( string $name, string $class, array $args = array() ): void {}
+
+	/**
+	 * @param mixed                $value   Value.
+	 * @param array<string, mixed> $options Options.
+	 */
+	public static function print_value( $value, array $options = array() ): void {}
+
+	public static function halt( int $return_code ): void {}
+
+	public static function log( string $message ): void {}
+
+	public static function error( string $message, bool $return = false ): void {}
+}

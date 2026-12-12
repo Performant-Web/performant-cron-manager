@@ -10,3 +10,6 @@ parameters:
 		- src
 	bootstrapFiles:
 		- tests/phpstan-bootstrap.php
+		# WP-CLI is only there when a command runs; these declare its signatures for analysis.
+		- tests/phpstan-wp-cli.stub
+		- tests/phpstan-wp-cli-utils.stub

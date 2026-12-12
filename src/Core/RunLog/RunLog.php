@@ -132,6 +132,20 @@ final class RunLog {
 	}
 
 	/**
+	 * Failed runs since a time, for the status screen and `wp performant-cron status` (F1: failures in the last 24 h).
+	 * 0 when the table is missing; callers check table_exists() first when that matters.
+	 *
+	 * @param int $since Unix time.
+	 */
+	public function count_failed_since( int $since ): int {
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$count = $this->db->get_var( $this->db->prepare( "SELECT COUNT(*) FROM {$this->table} WHERE status = %s AND started_at >= %s", 'failed', gmdate( 'Y-m-d H:i:s', $since ) ) ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+		return (int) $count;
+	}
+
+	/**
 	 * Delete rows older than the age, then trim to the cap keeping the newest. Batched, never one big delete.
 	 *
 	 * @param int $max_age_days Maximum age in days.

@@ -1,0 +1,16 @@
+<?php
+/**
+ * WP-CLI\Utils signatures for PHPStan (analysis only; see phpstan-wp-cli.stub).
+ *
+ * @package Performant\CronManager
+ */
+
+// phpcs:disable -- Analysis-only declarations, never loaded at runtime.
+
+namespace WP_CLI\Utils;
+
+/**
+ * @param array<int, array<string, mixed>> $items  Rows.
+ * @param string[]                         $fields Columns.
+ */
+function format_items( string $format, array $items, array $fields ): void {}
