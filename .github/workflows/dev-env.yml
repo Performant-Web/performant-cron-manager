@@ -105,6 +105,26 @@ jobs:
           cat /tmp/bad.txt
           grep -qE '^FAIL  PHPCS .*src/perfcron-check-probe\.php:[0-9]+:' /tmp/bad.txt
 
+      - name: bin/check --full catches a Plugin Check error
+        if: always()
+        run: |
+          # The error 4 of 10 runs in factory#301 passed locally and CI's
+          # plugin-check job failed: suppress_filters in a WP_Query. The ABSPATH
+          # guard keeps it the only Plugin Check error, so it's the one named.
+          rm -rf /tmp/check-logs-kept && cp -R .check-logs /tmp/check-logs-kept 2>/dev/null || true
+          printf '<?php\ndefined( "ABSPATH" ) || exit;\nnew WP_Query( array( "suppress_filters" => true ) );\n' > src/perfcron-pc-probe.php
+          if bin/check --full > /tmp/pc.txt; then
+            cat /tmp/pc.txt
+            echo "bin/check --full passed a Plugin Check error"
+            exit 1
+          fi
+          rm src/perfcron-pc-probe.php
+          rm -rf .check-logs && mv /tmp/check-logs-kept .check-logs
+          cat /tmp/pc.txt
+          grep -qE '^FAIL  Plugin Check .*src/perfcron-pc-probe\.php:[0-9]+ .*SuppressFilters' /tmp/pc.txt
+          # The dev copy is active again afterwards.
+          bin/dev wp plugin is-active performant-cron-manager
+
       - name: reset, then down
         if: always()
         run: |

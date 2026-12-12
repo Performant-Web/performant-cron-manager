@@ -46,7 +46,7 @@ bin/check --full    # everything, as CI runs it
 ```
 
 - `--fast` (about 30 s): PHPCS and PHPStan on the changed files, PHPUnit for the changed classes (the whole suite when a file has no test of its own), and one Playwright spec when admin screen files change.
-- `--full`: PHPCS, PHPStan, PHPUnit single site and multisite, and every Playwright spec.
+- `--full`: PHPCS, PHPStan, PHPUnit single site and multisite, the query budget, Plugin Check on the distributable (as CI's `plugin-check` job runs it: errors fail, warnings count), and every Playwright spec.
 - Both end with the debug.log check: no notice, warning or deprecation from our files during the run.
 
 CI runs `bin/check --full` in the same image on every pull request (`dev-check`), and every night on each setup and on MySQL 8.0, MySQL 5.7 and MariaDB 11.4 (`dev-nightly`). A failing night opens an issue with an `env:` line, so `bin/dev up --issue N` reproduces it.

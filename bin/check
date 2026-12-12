@@ -7,8 +7,8 @@
 #                        classes (the whole suite when the mapping is unclear),
 #                        one Playwright spec if admin UI files changed
 #   bin/check --full     everything: PHPUnit single site and multisite, the
-#                        front-end query budget (wp profile), every Playwright
-#                        spec
+#                        query budget (wp profile), Plugin Check on the
+#                        distributable, every Playwright spec
 #   bin/check --base REF compare against REF instead of origin/main
 #
 # Both end with the debug.log check: no notice, warning or deprecation from our
@@ -241,6 +241,39 @@ check_budget() {
 	fi
 }
 
+# Plugin Check on the distributable, as CI's plugin-check job runs it
+# (wordpress/plugin-check-action): the repo minus .distignore, active in place
+# of the dev copy, with Plugin Check's CLI. Errors fail, warnings only count.
+# The dev copy is re-activated however it ends.
+check_plugin_check() {
+	local line
+	if ! in_stack 'test -d /var/www/html/wp-content/plugins/plugin-check' >/dev/null 2>&1; then
+		skip "Plugin Check" "not in this image yet"
+		return 0
+	fi
+	# shellcheck disable=SC2016 # expands inside the stack
+	step plugin-check plugin-check.log 'set -e
+		w() { runuser -u www-data -- wp "$@"; }
+		P=/var/www/html/wp-content/plugins
+		D=$P/performant-cron-manager-dist
+		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
+		rm -rf "$D" && mkdir -p "$D"
+		tar -cf - --exclude-from=.distignore . | tar -C "$D" -xf -
+		chown -R www-data:www-data "$D"
+		trap "w plugin deactivate plugin-check performant-cron-manager-dist $net --quiet 2>/dev/null; rm -rf $D; w plugin activate performant-cron-manager $net --quiet" EXIT
+		w plugin deactivate performant-cron-manager $net --quiet
+		w plugin activate plugin-check performant-cron-manager-dist $net --quiet
+		w plugin check performant-cron-manager-dist --slug=performant-cron-manager --format=json --require=$P/plugin-check/cli.php > /tmp/perfcron-plugin-check.txt || true
+		node .github/scripts/plugin-check.mjs /tmp/perfcron-plugin-check.txt'
+	line="$(grep -m1 '^plugin check:' "$LOGS/plugin-check.log" || tail -n1 "$LOGS/plugin-check.log")"
+	line="${line#plugin check: }"
+	if [ "$STATUS" = 0 ]; then
+		report PASS "Plugin Check" "$line" "$SECS"
+	else
+		report FAIL "Plugin Check" "$line" "$SECS"
+	fi
+}
+
 debug_log_size() {
 	in_stack "stat -c %s $DEBUG_LOG 2>/dev/null || echo 0" | tr -dc 0-9
 }
@@ -286,6 +319,7 @@ main() {
 		check_phpunit "PHPUnit" phpunit.log ""
 		check_phpunit "PHPUnit multisite" phpunit-multisite.log "WP_MULTISITE=1"
 		check_budget
+		check_plugin_check
 		check_e2e
 	else
 		local -a changed php lintable analysable classes specs
