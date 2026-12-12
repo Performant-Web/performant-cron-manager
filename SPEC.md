@@ -7,7 +7,7 @@
 | Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
 | Status | draft (catalog status: idea → specced once approved) |
 | Category | `site-health-performance` |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-12 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
 | Research | [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md) |
 
@@ -200,6 +200,11 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 
 **Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 
+**WP-CLI (`Cli`, component 14).** Registered only when WP-CLI runs. Both commands are read-only: they never write the cron array, the log or the tick (§6.1).
+- **`wp performant-cron status`** gives the overall status from the F4 checks, without the loopback spawn test (it makes an HTTP request, and `status` must answer at once; the screen runs the full diagnosis). Rows are `item`/`value`: `status` (pass, warn, fail or error), `last_run` (relative, or "never recorded"), `last_run_local`, `events` and `events_scheduled|overdue|paused|orphaned` counts, one `check:<id>` per check, and `cause:<id>` and `fix:<id>` for each check that isn't passing. `--format=table|csv|json|yaml` (default table). **Exit 0** for pass, warn and error; **exit 1** only for fail (cron has stopped), so `wp performant-cron status || <alert>` works from a server cron.
+- **`wp performant-cron events`** lists WP-Cron events as F2 does. `--status=` (scheduled, overdue, paused, orphaned), `--owner=` (owner type), `--search=` (hook name contains the text, any case, as the REST `search` parameter), `--fields=` (comma list, in the order given; default `hook,owner,status,next_run_local,next_run_relative,schedule`; available: key, hook, owner, owner_type, status, schedule, interval, next_run, next_run_local, next_run_relative, args), `--format=table|csv|json|yaml|count` (default table). An unknown value is an error (**exit 1**) that lists the valid ones. No match is a warning on STDERR with **exit 0**, so stdout stays parseable. Times are in the site timezone, as on the screen; `next_run` is the Unix time.
+- **Decisions.** Status and owner come from `EventTable`, which the REST route also uses, so the CLI and the screen can't disagree. Action Scheduler is not in `status` yet (F5's adapter isn't built). Overdue events don't change the overall status: it comes from Diagnosis alone, and the counts are shown beside it. `args` is shown as JSON text in every format. No `ids` format. Run, delete and pause subcommands are not in this change: they would go through `EventActions` and are a separate PR.
+
 ## 10. Performance budget
 
 | Context | Budget | Measured by |
@@ -234,6 +239,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 | P12 | PHPUnit delete with args: none, scalar, nested array, object-like | Each is deleted exactly |
 | Pause (`EventActions`) | PHPUnit `PauseTest`: paused hook with callbacks at priorities 1, 10 and 99; the same hook fired outside cron; unpause mid-request; two events on one hook with different args, one paused | During cron no callback of the paused event runs at any priority and one "skipped (paused)" row is logged; outside cron the hook runs normally; after unpause the next cron run executes it; the unpaused sibling event still runs; the schedule is unchanged in every case |
 | F3 fallback | PHPUnit + Playwright `run-now.spec` with loopback blocked (`pre_http_request` returns an error) | The hook runs inline, the log says `run_now_inline`, next run unchanged |
+| WP-CLI status/events (§9 #14) | PHPUnit `StatusReportTest` (healthy, stale, no tick, counts, no HTTP request, exit codes), `EventTableTest` (status precedence, filters), `CliTest` (option checks, field order, row shape); exit codes and output checked by hand with `bin/dev wp performant-cron` | Each case gives its status and exit code; `status` makes no HTTP request; bad options exit 1 with the valid values listed |
 | F8 | PHPUnit with a stale `perfcron_last_tick`; perf job on admin pages | Exactly one alert per outage, sent after the response; +0 queries on other admin pages while cron is healthy, at most one option write per hour during an outage |
 
 Edge cases to test: events with identical hooks and different arguments; events scheduled in the past by a deactivated plugin; a cron array of 10,000 events; site timezone with DST change; `DISABLE_WP_CRON` with a working server cron (must show green); WP Crontrol active at the same time.
