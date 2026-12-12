@@ -1,4 +1,4 @@
-/* Events screen (SPEC §8 F2). Colours are WordPress admin's own, so contrast follows core. */
+/* Events (SPEC §8 F2) and Log (SPEC §8 F6) tabs. Colours are WordPress admin's own, so contrast follows core. */
 .perfcron-filters {
 	display: flex;
 	flex-wrap: wrap;
@@ -46,6 +46,21 @@
 .perfcron-status-paused {
 	background: #f0f6fc;
 	color: #0a4b78;
+}
+
+.perfcron-status-ok {
+	background: #edfaef;
+	color: #1e4620;
+}
+
+.perfcron-status-failed {
+	background: #fcf0f1;
+	color: #8a2424;
+}
+
+.perfcron-error {
+	max-width: 40em;
+	word-break: break-word;
 }
 
 .perfcron-pager {

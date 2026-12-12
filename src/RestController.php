@@ -8,16 +8,19 @@
 namespace Performant\CronManager;
 
 use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
+use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4).
+ * GET /events (F2), GET /log (F6), POST /diagnose (F4).
  */
 final class RestController {
 
-	private const STATUSES = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
-	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+	private const STATUSES     = array( 'scheduled', 'overdue', 'paused', 'orphaned' );
+	private const OWNERS       = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
+	private const RUN_STATUSES = array( 'ok', 'failed' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
 	private const PER_PAGE     = 50;
@@ -28,8 +31,9 @@ final class RestController {
 	 *
 	 * @param CronReader    $reader   Cron array reader.
 	 * @param OwnerResolver $resolver Owner resolver.
+	 * @param RunLog        $log      Run log (F6).
 	 */
-	public function __construct( private CronReader $reader, private OwnerResolver $resolver ) {}
+	public function __construct( private CronReader $reader, private OwnerResolver $resolver, private RunLog $log ) {}
 
 	/**
 	 * Add the routes to the REST base.
@@ -42,28 +46,60 @@ final class RestController {
 			'GET',
 			'manage_options',
 			array( $this, 'list_events' ),
-			array(
-				'status'   => array(
-					'type' => 'string',
-					'enum' => self::STATUSES,
+			array_merge(
+				array(
+					'status' => array(
+						'type' => 'string',
+						'enum' => self::STATUSES,
+					),
+					'owner'  => array(
+						'type' => 'string',
+						'enum' => self::OWNERS,
+					),
+					'search' => array( 'type' => 'string' ),
 				),
-				'owner'    => array(
-					'type' => 'string',
-					'enum' => self::OWNERS,
+				$this->paging_args()
+			)
+		);
+		$rest->route(
+			'/log',
+			'GET',
+			'manage_options',
+			array( $this, 'list_log' ),
+			array_merge(
+				array(
+					'hook'   => array(
+						'type'      => 'string',
+						'maxLength' => 191,
+					),
+					'status' => array(
+						'type' => 'string',
+						'enum' => self::RUN_STATUSES,
+					),
 				),
-				'search'   => array( 'type' => 'string' ),
-				'page'     => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-				),
-				'per_page' => array(
-					'type'    => 'integer',
-					'minimum' => 1,
-					'maximum' => self::MAX_PER_PAGE,
-				),
+				$this->paging_args()
 			)
 		);
 		$rest->route( '/diagnose', 'POST', 'manage_options', array( $this, 'diagnose' ) );
+	}
+
+	/**
+	 * The page and per_page schemas that the list routes share.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	private function paging_args(): array {
+		return array(
+			'page'     => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+			),
+			'per_page' => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'maximum' => self::MAX_PER_PAGE,
+			),
+		);
 	}
 
 	/**
@@ -119,6 +155,36 @@ final class RestController {
 	}
 
 	/**
+	 * One page of the run log (F6), newest first. A missing table is reported, not hidden (SPEC §8 F6).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{total: int, page: int, per_page: int, pages: int, rows: array<int, array<string, mixed>>}|WP_Error
+	 */
+	public function list_log( WP_REST_Request $request ): array|WP_Error {
+		if ( ! $this->log->table_exists() ) {
+			return new WP_Error( 'perfcron_log_unavailable', __( 'Run log unavailable: table missing.', 'performant-cron-manager' ), array( 'status' => 503 ) );
+		}
+		$hook     = (string) $request->get_param( 'hook' );
+		$status   = (string) $request->get_param( 'status' );
+		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
+		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
+		$total    = $this->log->total( $hook, $status );
+
+		$rows = array();
+		foreach ( $this->log->page( $hook, $status, $page, $per_page ) as $row ) {
+			$rows[] = $this->present_run( $row );
+		}
+
+		return array(
+			'total'    => $total,
+			'page'     => $page,
+			'per_page' => $per_page,
+			'pages'    => (int) ceil( $total / $per_page ),
+			'rows'     => $rows,
+		);
+	}
+
+	/**
 	 * Status of one event. Paused wins: it is something the user chose.
 	 *
 	 * @param array<string, mixed>  $event Event.
@@ -157,6 +223,29 @@ final class RestController {
 			'next_run_relative' => $timestamp < $now ? sprintf( __( '%s ago', 'performant-cron-manager' ), $distance ) : sprintf( __( 'in %s', 'performant-cron-manager' ), $distance ),
 			'args'              => $event['args'],
 			'status'            => $event['status'],
+		);
+	}
+
+	/**
+	 * Shape one run for the Log screen: the UTC instant, its text in the site's timezone, and the stored numbers.
+	 *
+	 * @param array<string, mixed> $row Row from RunLog::page().
+	 * @return array<string, mixed>
+	 */
+	private function present_run( array $row ): array {
+		// Stored in UTC (SPEC §9 Data); the screen formats the local time from the timestamp.
+		$started = (int) strtotime( $row['started_at'] . ' UTC' );
+		return array(
+			'id'            => (int) $row['id'],
+			'hook'          => $row['hook'],
+			'owner'         => $row['owner'],
+			'started'       => $started,
+			'started_local' => wp_date( 'Y-m-d H:i:s T', $started ),
+			'duration_ms'   => (int) $row['duration_ms'],
+			'peak_mem_kb'   => (int) $row['peak_mem_kb'],
+			'status'        => $row['status'],
+			'error'         => $row['error'],
+			'context'       => $row['context'],
 		);
 	}
 }

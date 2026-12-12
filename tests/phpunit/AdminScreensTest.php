@@ -10,6 +10,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\AdminScreens;
+use Performant\CronManager\LogScreen;
 use WP_UnitTestCase;
 
 /**
@@ -39,6 +40,9 @@ class AdminScreensTest extends WP_UnitTestCase {
 		wp_dequeue_script( AdminScreens::SCRIPT );
 		wp_deregister_script( AdminScreens::SCRIPT );
 		wp_dequeue_style( AdminScreens::SCRIPT );
+		wp_dequeue_script( LogScreen::SCRIPT );
+		wp_deregister_script( LogScreen::SCRIPT );
+		unset( $_GET['tab'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		set_current_screen( 'front' );
 		parent::tear_down();
 	}
@@ -101,6 +105,34 @@ class AdminScreensTest extends WP_UnitTestCase {
 		foreach ( array( 'Hook', 'Owner', 'Recurrence', 'Next run', 'Arguments', 'Status' ) as $column ) {
 			$this->assertStringContainsString( '>' . $column . '</th>', $html );
 		}
+	}
+
+	public function test_the_log_is_a_second_tab_and_the_tab_switches_the_screen(): void {
+		ob_start();
+		$this->screens->render();
+		$events = (string) ob_get_clean();
+		$this->assertStringContainsString( 'nav-tab-wrapper', $events );
+		$this->assertStringContainsString( 'tab=log', $events );
+		$this->assertStringContainsString( 'id="perfcron-events"', $events );
+		$this->assertStringNotContainsString( 'id="perfcron-log"', $events );
+
+		$_GET['tab'] = 'log'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		ob_start();
+		$this->screens->render();
+		$log = (string) ob_get_clean();
+		$this->assertStringContainsString( 'id="perfcron-log"', $log );
+		$this->assertStringContainsString( 'aria-current="page"', $log );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $log );
+	}
+
+	public function test_only_the_active_tabs_script_loads(): void {
+		$_GET['tab'] = 'log'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->screens->add_menu();
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+
+		$this->assertTrue( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertStringContainsString( 'perfcronLog', implode( '', (array) wp_scripts()->get_data( LogScreen::SCRIPT, 'before' ) ) );
 	}
 
 	public function test_render_refuses_without_capability(): void {

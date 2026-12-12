@@ -132,6 +132,62 @@ final class RunLog {
 	}
 
 	/**
+	 * One page of rows for the Log screen, newest first. An empty hook or status matches every row.
+	 *
+	 * @param string $hook     Exact hook name, or ''.
+	 * @param string $status   ok or failed, or ''.
+	 * @param int    $page     Page, from 1.
+	 * @param int    $per_page Rows per page.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function page( string $hook, string $status, int $page, int $per_page ): array {
+		[ $where, $args ] = $this->filters( $hook, $status );
+		array_push( $args, $per_page, ( $page - 1 ) * $per_page );
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $this->db->get_results( $this->db->prepare( "SELECT * FROM {$this->table} {$where} ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d", $args ), ARRAY_A ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * How many rows match the same filters as page(). Zero when the table is missing.
+	 *
+	 * @param string $hook   Exact hook name, or ''.
+	 * @param string $status ok or failed, or ''.
+	 */
+	public function total( string $hook, string $status ): int {
+		[ $where, $args ] = $this->filters( $hook, $status );
+		$sql              = "SELECT COUNT(*) FROM {$this->table} {$where}";
+		$suppress         = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$total = $this->db->get_var( $args ? $this->db->prepare( $sql, $args ) : $sql ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+		return (int) $total;
+	}
+
+	/**
+	 * The WHERE clause and its values. Values go in as placeholders only, so a hook name can't be read as SQL or as a placeholder.
+	 *
+	 * @param string $hook   Exact hook name, or ''.
+	 * @param string $status ok or failed, or ''.
+	 * @return array{0: string, 1: string[]}
+	 */
+	private function filters( string $hook, string $status ): array {
+		$clauses = array();
+		$args    = array();
+		if ( '' !== $hook ) {
+			$clauses[] = 'hook = %s';
+			$args[]    = $hook;
+		}
+		if ( '' !== $status ) {
+			$clauses[] = 'status = %s';
+			$args[]    = $status;
+		}
+		return array( $clauses ? 'WHERE ' . implode( ' AND ', $clauses ) : '', $args );
+	}
+
+	/**
 	 * Delete rows older than the age, then trim to the cap keeping the newest. Batched, never one big delete.
 	 *
 	 * @param int $max_age_days Maximum age in days.

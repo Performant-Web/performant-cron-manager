@@ -7,7 +7,7 @@
 | Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
 | Status | draft (catalog status: idea → specced once approved) |
 | Category | `site-health-performance` |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-12 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
 | Research | [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md) |
 
@@ -150,6 +150,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- Log screen (Tools → Cron Manager → Log tab): recent runs, newest first, 50 per page; columns time (site timezone), hook, owner, duration, peak memory, status, error. Filters: hook (exact name) and status (OK or Failed). Given no runs match, it says "No runs match these filters."; given no runs at all, "No cron runs are recorded yet.". With the table missing, `GET /log` answers 503 and the screen shows "Could not load the run log: Run log unavailable: table missing." with "Try again".
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -182,8 +183,9 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
-| 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu; the screens are tabs on that page, `tab=events` or `tab=log`) |
+| 12a | `LogScreen` | The Log tab's markup, filters and strings (F6); its table is filled by `assets/log.js` from `GET /log` |
+| 13 | `RestController` | Routes for the screens (`GET /events`, `GET /log`, diagnose, and the rest as they ship), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
 
@@ -199,6 +201,8 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
 
 **Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
+
+**Log screen decisions (F6):** the Events and Log screens are two tabs on the same page, switched by links (`tab=events`, `tab=log`), so each is a bookmarkable page and there is still one submenu. `GET /log` takes `hook` (exact match, so the `hook_started` index serves it; a fragment finds nothing), `status` (`ok` or `failed`), `page` and `per_page` (default 50, max 100, as `GET /events`). Rows carry the UTC instant as a Unix timestamp and its text in the site timezone. Durations under one second show in ms, longer ones in seconds with one decimal; peak memory shows in MB with one decimal. The owner column shows the owner's slug, or its type when there is no slug (for example `core`). Errors show in full, wrapped. The screen reads the `perfcron_log` table only.
 
 ## 10. Performance budget
 
@@ -228,6 +232,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 | P5 / F4 | Playwright with a mocked loopback failure, HTTP auth and DISABLE_WP_CRON | Each scenario names the correct cause |
 | P6 / F7 | PHPUnit: missed future posts across post types | All detected; publish-now fires `transition_post_status` |
 | P7 / F6 | Upgrade test from every released version; drop the table and load the screen | The table exists after upgrade; a missing table shows "Repair", and repair works |
+| F6 Log screen | PHPUnit `LogRouteTest` (permissions, nonce, filters, paging, bad parameters, timezone, missing table) + `AdminScreensTest` (tabs, one script per tab) + Playwright `log.spec.ts` (rows, filters, empty, error, axe) | Rows are newest first with the stated formats; filters narrow the table; a missing table answers 503 and the screen says so |
 | P8 / F9 | Org lifecycle suite on all matrix entries | debug.log clean through activate → use → deactivate → uninstall; nothing left in options or tables |
 | P9 | Org suite `textdomain.spec` | No `_load_textdomain_just_in_time` notices |
 | P11 | CI perf job | Budgets in §10 hold |
