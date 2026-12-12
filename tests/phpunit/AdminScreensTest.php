@@ -12,6 +12,7 @@ namespace Performant\CronManager\Tests;
 use Performant\CronManager\AdminScreens;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\LogScreen;
+use Performant\CronManager\MissedScreen;
 use WP_UnitTestCase;
 
 /**
@@ -35,7 +36,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'dashboard' );
 		global $wpdb;
-		$this->screens = new AdminScreens( new LogScreen( new RunLog( $wpdb ) ) );
+		$this->screens = new AdminScreens( new LogScreen( new RunLog( $wpdb ) ), new MissedScreen() );
 	}
 
 	public function tear_down() {

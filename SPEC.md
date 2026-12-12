@@ -152,8 +152,9 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
 
 **F7 Missed schedule.**
-- Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
-- "Publish now" publishes each one through `wp_publish_post` (so normal hooks fire), and logs it.
+- Detect posts of any public post type with status `future` and a publish date (`post_date_gmt`) more than the overdue grace past (`perfcron_overdue_grace`, the same grace as overdue events; #127).
+- "Publish now" asks first, listing the posts, then publishes each one through core's own `check_and_publish_future_post()` (the `publish_future_post` callback, so `wp_publish_post` and every normal hook fire as on a scheduled publish), at most 50 per request. A post that is no longer missed is skipped and reported. Each publish is logged: hook `publish_future_post`, context `missed_publish`.
+- Shown as a "Missed scheduled posts" block at the top of the Events tab, only when there are any (it moves to the Overview with F1).
 
 **F8 Free alert: cron stopped.**
 - If no cron tick has been recorded for 2 h (configurable 1–24 h), email the admin address once, then again only after recovery and a new failure.
@@ -182,7 +183,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu). Parts of a screen live in their own classes: `LogScreen` (Log tab), `MissedScreen` (the missed-posts block) |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -191,11 +192,11 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every minute; D1 or KV for site list and last results; sends alerts). Its own repo and spec section. It is the only server-side part and stays within "no servers to run".
 
 **Data:**
-- Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
+- Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|missed_publish|cli). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
 - Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
-**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
+**REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `GET /missed` (one page of 50 missed posts, oldest first, and the total), `POST /missed/publish` (`ids`, 1–50; returns `published` and `skipped` with a reason), `POST /alerts/test`.
 
 **WP-CLI** (`Cli`, in `src/Cli/`; registered only when WP-CLI runs, so it costs web requests nothing). Both commands are read-only, make no HTTP request, follow WP-CLI's own conventions (`--format=table|csv|json|yaml`, `--fields`, `--field`, enumerated options validated by WP-CLI) and reuse the screen's logic: `CronReader::matching()` gives the Events screen and the CLI the same owner, status, filters and order, and the dates and relative phrases match the screen (site timezone).
 - `wp performant-cron status`: one record: `status` (worst of the checks: pass, warn, fail, error), `last_tick` (site time, or `never`), `last_tick_relative`, `last_tick_age` (seconds, empty if never), `disable_wp_cron`, `alternate_wp_cron`, `events`, `overdue`, `paused`, `orphaned`, `next_event` (the next event still to come), `run_log` (`ok` or `missing`) and `problems` (ids of checks that didn't pass). The status comes from `Diagnosis::for_site( false )`: every F4 check except the loopback spawn test, which takes up to 10 s and belongs to the full diagnosis (`diagnose`). A missing run-log table is a `warn` problem with the fix (§6.7). Each problem is printed to STDERR as a warning with its cause and fix, so `--format=json` stays clean. **Exit code 1 when the status is `fail`** (like `wp core verify-checksums`), so it can drive a monitor; `warn` and `error` exit 0. Table and CSV show booleans as yes/no.

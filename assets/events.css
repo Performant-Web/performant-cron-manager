@@ -65,3 +65,23 @@
 .perfcron-error {
 	word-break: break-word;
 }
+
+/* Missed scheduled posts (F7): set apart from the events below it, in the admin's warning colour. */
+.perfcron-missed {
+	margin: 16px 0 24px;
+	padding: 4px 16px 8px;
+	border-left: 4px solid #dba617;
+	background: #fff;
+}
+
+.perfcron-confirm {
+	margin-top: 12px;
+	padding: 8px 12px;
+	border: 1px solid #c3c4c7;
+	background: #f6f7f7;
+}
+
+/* Admin styles give .button and .widefat a display, which would beat the hidden attribute. */
+.perfcron-missed [hidden] {
+	display: none !important;
+}

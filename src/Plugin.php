@@ -76,6 +76,7 @@ final class Plugin {
 		$log    = new RunLog( $wpdb );
 		( new RestController( new CronReader(), $owners, $log, new ActionSchedulerAdapter() ) )->add_to( $rest );
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
+		( new MissedSchedule( $log ) )->add_to( $rest );
 		$rest->hook();
 
 		( new TickRecorder( $log, $owners ) )->hook();
@@ -86,7 +87,7 @@ final class Plugin {
 		}
 
 		if ( is_admin() ) {
-			( new AdminScreens( new LogScreen( $log ) ) )->hook();
+			( new AdminScreens( new LogScreen( $log ), new MissedScreen() ) )->hook();
 		}
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );
