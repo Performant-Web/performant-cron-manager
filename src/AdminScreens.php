@@ -71,7 +71,7 @@ final class AdminScreens {
 			wp_add_inline_script( LogScreen::SCRIPT, 'window.perfcronLog = ' . wp_json_encode( $this->log_screen->screen_data() ) . ';', 'before' );
 			return;
 		}
-		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
+		wp_enqueue_script( self::SCRIPT, $base . 'events.js', array( self::TABLE_SCRIPT, 'wp-a11y' ), PERFCRON_VERSION, true );
 		wp_add_inline_script( self::SCRIPT, 'window.perfcronEvents = ' . wp_json_encode( $this->screen_data() ) . ';', 'before' );
 	}
 
@@ -97,17 +97,25 @@ final class AdminScreens {
 	}
 
 	/**
+	 * A tab's URL; Events is the screen without `&tab=`.
+	 *
+	 * @param string $tab Tab key.
+	 */
+	private function tab_url( string $tab ): string {
+		$url = add_query_arg( 'page', self::SLUG, admin_url( 'tools.php' ) );
+		return 'events' === $tab ? $url : add_query_arg( 'tab', $tab, $url );
+	}
+
+	/**
 	 * Print the tab links; the open one is marked for screen readers too.
 	 */
 	private function render_tabs(): void {
 		$current = $this->current_tab();
 		printf( '<nav class="nav-tab-wrapper" aria-label="%s">', esc_attr__( 'Cron Manager screens', 'performant-cron-manager' ) );
 		foreach ( $this->tabs() as $tab => $label ) {
-			$url = add_query_arg( 'page', self::SLUG, admin_url( 'tools.php' ) );
-			$url = 'events' === $tab ? $url : add_query_arg( 'tab', $tab, $url );
 			printf(
 				'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
-				esc_url( $url ),
+				esc_url( $this->tab_url( $tab ) ),
 				$tab === $current ? ' nav-tab-active' : '',
 				$tab === $current ? ' aria-current="page"' : '',
 				esc_html( $label )
@@ -117,7 +125,8 @@ final class AdminScreens {
 	}
 
 	/**
-	 * What the script needs: the route, translated labels and schedule names.
+	 * What the script needs: the routes, translated labels and schedule names. `diagnosisUrl` is
+	 * empty until there is a Diagnosis tab (#7) to link Run now's fallback message to.
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -127,11 +136,13 @@ final class AdminScreens {
 			$schedules[ $name ] = (string) $schedule['display'];
 		}
 		return array(
-			'path'      => '/performant-cron/v1/events',
-			'perPage'   => 50,
-			'schedules' => $schedules,
-			'statuses'  => $this->statuses(),
-			'text'      => $this->text(),
+			'path'         => '/performant-cron/v1/events',
+			'runPath'      => '/performant-cron/v1/events/run',
+			'diagnosisUrl' => array_key_exists( 'diagnosis', $this->tabs() ) ? $this->tab_url( 'diagnosis' ) : '',
+			'perPage'      => 50,
+			'schedules'    => $schedules,
+			'statuses'     => $this->statuses(),
+			'text'         => array_merge( $this->text(), $this->run_text() ),
 		);
 	}
 
@@ -164,6 +175,7 @@ final class AdminScreens {
 			__( 'Next run', 'performant-cron-manager' ),
 			__( 'Arguments', 'performant-cron-manager' ),
 			__( 'Status', 'performant-cron-manager' ),
+			__( 'Actions', 'performant-cron-manager' ),
 		);
 		?>
 			<h2><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
@@ -245,6 +257,28 @@ final class AdminScreens {
 			'next'     => __( 'Next page', 'performant-cron-manager' ),
 			/* translators: 1: current page, 2: number of pages. */
 			'pageOf'   => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * Run now's sentences (F3). Status messages from the route come translated already.
+	 *
+	 * @return array<string, string>
+	 */
+	private function run_text(): array {
+		return array(
+			'runNow'    => __( 'Run now', 'performant-cron-manager' ),
+			'running'   => __( 'Running…', 'performant-cron-manager' ),
+			/* translators: %s: seconds the run took, already formatted, such as 0.25. */
+			'ranIn'     => __( 'Ran in %s s.', 'performant-cron-manager' ),
+			/* translators: %s: the error, with file:line. */
+			'failed'    => __( 'Failed: %s', 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			'runError'  => __( "Couldn't run the event: %s.", 'performant-cron-manager' ),
+			'confirm'   => __( 'This event belongs to WordPress core. Run it now anyway?', 'performant-cron-manager' ),
+			'cancel'    => __( 'Cancel', 'performant-cron-manager' ),
+			// The word in the route's fallback message that links to the Diagnosis tab.
+			'diagnosis' => __( 'Diagnosis', 'performant-cron-manager' ),
 		);
 	}
 

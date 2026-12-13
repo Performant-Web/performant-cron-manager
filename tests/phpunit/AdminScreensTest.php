@@ -149,4 +149,30 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->screens->render();
 		$this->assertSame( '', (string) ob_get_clean() );
 	}
+
+	public function test_screen_data_carries_the_run_now_texts_translated(): void {
+		$translate = static fn( string $translation, string $text, string $domain ): string => 'performant-cron-manager' === $domain ? '[x] ' . $text : $translation;
+		add_filter( 'gettext', $translate, 10, 3 );
+
+		$data = $this->screens->screen_data();
+		remove_filter( 'gettext', $translate );
+
+		$this->assertSame( '/performant-cron/v1/events/run', $data['runPath'] );
+		$this->assertSame( '', $data['diagnosisUrl'], 'No Diagnosis tab yet, so no link (#7).' );
+		$keys = array( 'runNow', 'running', 'ranIn', 'failed', 'runError', 'confirm', 'cancel', 'diagnosis' );
+		foreach ( $keys as $key ) {
+			$this->assertArrayHasKey( $key, $data['text'] );
+			$this->assertStringStartsWith( '[x] ', $data['text'][ $key ], $key );
+		}
+	}
+
+	public function test_events_table_has_an_actions_column_and_the_script_can_speak(): void {
+		ob_start();
+		$this->screens->render();
+		$this->assertStringContainsString( '>Actions</th>', (string) ob_get_clean() );
+
+		$this->screens->add_menu();
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+		$this->assertContains( 'wp-a11y', wp_scripts()->registered[ AdminScreens::SCRIPT ]->deps );
+	}
 }

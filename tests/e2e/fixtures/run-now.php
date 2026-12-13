@@ -1,0 +1,53 @@
+<?php
+/**
+ * Test-only: set up tests/e2e/run-now.spec.ts on the tests site.
+ * Run with `wp eval-file <this file> add|block|unblock|remove|list`. `list` prints the
+ * perfcron_e2e_run_ok events as JSON (next run, schedule), to check Run now left them alone.
+ *
+ * @package Performant\CronManager
+ */
+
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals -- WP-CLI passes $args.
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Test-only file copy on the tests site.
+
+$perfcron_e2e_action = $args[0] ?? '';
+$perfcron_e2e_mu     = WPMU_PLUGIN_DIR . '/perfcron-e2e-run-now.php';
+
+if ( 'list' === $perfcron_e2e_action ) {
+	$perfcron_e2e_found = array();
+	foreach ( _get_cron_array() as $perfcron_e2e_time => $perfcron_e2e_hooks ) {
+		foreach ( $perfcron_e2e_hooks['perfcron_e2e_run_ok'] ?? array() as $perfcron_e2e_event ) {
+			$perfcron_e2e_found[] = array(
+				'next_run' => $perfcron_e2e_time,
+				'schedule' => $perfcron_e2e_event['schedule'],
+			);
+		}
+	}
+	echo wp_json_encode( $perfcron_e2e_found );
+	return;
+}
+if ( 'block' === $perfcron_e2e_action || 'unblock' === $perfcron_e2e_action ) {
+	update_option( 'perfcron_e2e_block_loopback', 'block' === $perfcron_e2e_action ? 1 : 0 );
+	return;
+}
+
+foreach ( array( 'perfcron_e2e_run_ok', 'perfcron_e2e_run_throws' ) as $perfcron_e2e_hook ) {
+	wp_unschedule_hook( $perfcron_e2e_hook );
+}
+delete_option( 'perfcron_e2e_block_loopback' );
+if ( 'remove' === $perfcron_e2e_action ) {
+	wp_delete_file( $perfcron_e2e_mu );
+	return;
+}
+if ( 'add' === $perfcron_e2e_action ) {
+	wp_mkdir_p( WPMU_PLUGIN_DIR );
+	copy( __DIR__ . '/run-now-loader.php', $perfcron_e2e_mu );
+	// An hour ahead, so a real cron run during the spec can't move it. Prints the next run.
+	$perfcron_e2e_next = time() + HOUR_IN_SECONDS;
+	wp_schedule_event( $perfcron_e2e_next, 'hourly', 'perfcron_e2e_run_ok' );
+	wp_schedule_single_event( $perfcron_e2e_next, 'perfcron_e2e_run_throws' );
+	if ( ! wp_next_scheduled( 'wp_version_check' ) ) {
+		wp_schedule_event( $perfcron_e2e_next, 'twicedaily', 'wp_version_check' );
+	}
+	echo (int) $perfcron_e2e_next;
+}

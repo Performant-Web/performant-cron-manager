@@ -1,0 +1,44 @@
+<?php
+/**
+ * Test-only handlers for tests/e2e/run-now.spec.ts, loaded on every request (also the loopback)
+ * through run-now-loader.php in mu-plugins.
+ *
+ * @package Performant\CronManager
+ */
+
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals -- Test-only names, prefixed perfcron_e2e.
+
+// A closure, not __return_null: the owner is whoever defines the callback, and that would be core.
+add_action( 'perfcron_e2e_run_ok', static function (): void {} );
+add_action(
+	'perfcron_e2e_run_throws',
+	static function (): void {
+		throw new RuntimeException( 'perfcron e2e boom' );
+	}
+);
+
+add_filter(
+	'pre_http_request',
+	static function ( $response, array $args, string $url ) {
+		// The F3 fallback test: the site can't call itself.
+		if ( get_option( 'perfcron_e2e_block_loopback' ) && str_contains( $url, 'admin-ajax.php' ) ) {
+			return new WP_Error( 'http_request_failed', 'Blocked by the run-now e2e fixture.' );
+		}
+		// Running wp_version_check must not call WordPress.org from the tests site.
+		if ( str_contains( $url, 'api.wordpress.org' ) ) {
+			return array(
+				'headers'  => array(),
+				'body'     => '',
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		}
+		return $response;
+	},
+	10,
+	3
+);
