@@ -17,4 +17,5 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Cron-stopped email: when no scheduled task has run for 2 hours (1–24, configurable), one plain-text email goes to the site admin (or the address you set), with the likely cause and its fix, and one more when tasks run again. On by default; turn it off in the settings.
 * WP-CLI: `wp performant-cron status` (is cron running, last run, event counts, problems with their fix; exits 1 when cron has stopped) and `wp performant-cron events` (every event with its owner and status; filter by status, owner or hook).

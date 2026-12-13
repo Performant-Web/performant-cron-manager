@@ -44,6 +44,7 @@ final class Plugin {
 			'perfcron_settings',
 			Field::boolean( 'stopped_alert', true, static fn() => __( 'Email the site admin when cron stops running', 'performant-cron-manager' ) ),
 			Field::integer( 'stopped_after_hours', 2, 1, 24, static fn() => __( 'Hours without a cron run before the email is sent', 'performant-cron-manager' ) ),
+			Field::email( 'alert_email', '', static fn() => __( 'Send the email to (empty: the site admin email)', 'performant-cron-manager' ) ),
 			Field::boolean( 'dashboard_widget', false, static fn() => __( 'Show the cron status widget on the Dashboard', 'performant-cron-manager' ) ),
 			Field::boolean( 'keep_data_on_uninstall', false, static fn() => __( 'Keep the run log and settings when the plugin is deleted', 'performant-cron-manager' ) )
 		);
@@ -51,13 +52,14 @@ final class Plugin {
 	}
 
 	/**
-	 * Activation: create and verify the run log table (SPEC §12 P7) and schedule its daily prune. Network-wide activation is F9.
+	 * Activation: create and verify the run log table (SPEC §12 P7), schedule its daily prune and the hourly stopped check. Network-wide activation is F9.
 	 */
 	public static function activate(): void {
 		global $wpdb;
 		$log = new RunLog( $wpdb );
 		$log->create_table();
 		$log->schedule_prune();
+		( new StoppedAlert( $log ) )->schedule();
 	}
 
 	/**
@@ -78,6 +80,8 @@ final class Plugin {
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
 		$rest->hook();
 
+		// Before TickRecorder: it records the tick (and so ends an outage) as soon as it is hooked.
+		( new StoppedAlert( $log ) )->hook();
 		( new TickRecorder( $log, $owners ) )->hook();
 		$log->hook();
 

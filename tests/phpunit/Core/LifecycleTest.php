@@ -63,6 +63,7 @@ class LifecycleTest extends WP_UnitTestCase {
 	private function seed_site( bool $keep_data = false ): void {
 		update_option( 'perfcron_settings', array( 'keep_data_on_uninstall' => $keep_data ), false );
 		update_option( 'perfcron_last_tick', time() );
+		update_option( 'perfcron_alert_state', array( 'status' => 'sent' ) );
 		update_option( 'perfcron_paused_hooks', array( 'some_hook:abc' => true ), false );
 		set_transient( 'perfcron_run_abc', array( 'hook' => 'x' ), HOUR_IN_SECONDS );
 		set_site_transient( 'perfcron_check', 1, HOUR_IN_SECONDS );
@@ -94,6 +95,7 @@ class LifecycleTest extends WP_UnitTestCase {
 	private function assert_ours_removed( bool $kept = false ): void {
 		$this->assertFalse( get_option( 'perfcron_last_tick' ) );
 		$this->assertFalse( get_option( 'perfcron_paused_hooks' ) );
+		$this->assertFalse( get_option( 'perfcron_alert_state' ) );
 		$this->assertFalse( get_transient( 'perfcron_run_abc' ) );
 		$this->assertFalse( wp_next_scheduled( 'perfcron_prune_log' ) );
 		$this->assertFalse( wp_next_scheduled( 'perfcron_check_stopped' ) );
