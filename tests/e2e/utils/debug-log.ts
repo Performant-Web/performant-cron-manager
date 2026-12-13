@@ -122,3 +122,8 @@ export function e2eCrontrol( action: 'add' | 'due' | 'state' | 'remove' ): strin
 export function e2eDelete( action: 'add' | 'remove' | 'list' | 'drop' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/delete.php ${ action }` );
 }
+
+/** Test-only missed scheduled posts for the Events screen (tests/e2e/fixtures/missed.php). */
+export function e2eMissed( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/missed.php ${ action }` );
+}

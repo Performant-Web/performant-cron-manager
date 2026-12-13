@@ -9,10 +9,11 @@ namespace Performant\CronManager;
 
 /**
  * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Overview (F1, OverviewScreen,
- * server-rendered, the default), Events (F2), filled by assets/events.js from GET /events, Log
- * (F6, LogScreen), only when Action Scheduler is loaded, Action Scheduler (F5,
- * ActionSchedulerScreen), Diagnosis (F4, DiagnosisScreen) and Settings (F8, SettingsScreen). Only the open tab's script loads;
- * the list tabs load it on top of assets/table.js, the helpers they share.
+ * server-rendered, the default), Events (F2), filled by assets/events.js from GET /events, with
+ * missed posts above it (F7, MissedScreen), Log (F6, LogScreen), only when Action Scheduler is
+ * loaded, Action Scheduler (F5, ActionSchedulerScreen), Diagnosis (F4, DiagnosisScreen) and
+ * Settings (F8, SettingsScreen). Only the open tab's scripts load; the list tabs load them on top
+ * of assets/table.js, the helpers they share.
  */
 final class AdminScreens {
 
@@ -35,8 +36,9 @@ final class AdminScreens {
 	 * @param OverviewScreen        $overview        The Overview tab.
 	 * @param SettingsScreen        $settings_screen The Settings tab.
 	 * @param DiagnosisScreen       $diagnosis       The Diagnosis tab.
+	 * @param MissedScreen          $missed_screen   The missed-posts block on the Events tab.
 	 */
-	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen, private OverviewScreen $overview, private SettingsScreen $settings_screen, private DiagnosisScreen $diagnosis ) {}
+	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen, private OverviewScreen $overview, private SettingsScreen $settings_screen, private DiagnosisScreen $diagnosis, private MissedScreen $missed_screen ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -95,6 +97,10 @@ final class AdminScreens {
 		if ( DiagnosisScreen::SCRIPT === $handle ) {
 			// Copy diagnostics (#156): its messages are in the button's data-* attributes.
 			wp_enqueue_script( CopyDiagnosticsSection::SCRIPT, $base . 'copy-diagnostics.js', array( 'wp-a11y' ), PERFCRON_VERSION, true );
+		}
+		if ( self::SCRIPT === $handle ) {
+			wp_enqueue_script( MissedScreen::SCRIPT, $base . 'missed.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
+			wp_add_inline_script( MissedScreen::SCRIPT, 'window.perfcronMissed = ' . wp_json_encode( $this->missed_screen->screen_data() ) . ';', 'before' );
 		}
 	}
 
@@ -219,6 +225,7 @@ final class AdminScreens {
 		} elseif ( 'settings' === $tab ) {
 			$this->settings_screen->render();
 		} else {
+			$this->missed_screen->render();
 			$this->render_events();
 		}
 		echo '</div>';
