@@ -103,19 +103,22 @@ jobs:
   # Chrome stable with its sandbox on, every log uploaded. Nightly and manual runs
   # add MySQL 8.0 and 8.4, a Redis object cache, a 128M host and the large fixture.
   # Not on ordinary PRs since 12-12 (factory#292): dev-check.yml is their test
-  # run and the required check. Pushes to main, the nightly, manual runs and
-  # wp-release/<version> PRs (the full matrix on a new WordPress) still run here.
+  # run and the required check. Not on pushes to main since 12-13 either (80/20,
+  # Mike): the PR tested the same tree, and at ~45 merges a day this was the
+  # largest Actions cost. A merge-order break shows up in the nightly instead.
+  # The nightly, manual runs and wp-release/<version> PRs (the full matrix on a
+  # new WordPress) run here.
   stack:
     needs: plan
-    if: always() && needs.plan.outputs.mode != 'skip' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'wp-release/'))
+    if: always() && needs.plan.outputs.mode != 'skip' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'wp-release/'))
     permissions:
       contents: read
       pull-requests: read # the docs-only check lists the PR's files
     uses: Performant-Web/ci/.github/workflows/wp-stack.yml@ce9dc2e127b01ea1f1b6de6b567c75e913a7fae8 # v1.0.0
     with:
-      # Push: most-common only. A WordPress release bump (wp-release/<version>, factory#124):
-      # the full matrix. Otherwise by event: PRs "pr", scheduled and manual "nightly".
-      mode: ${{ github.event_name == 'push' && 'push' || (startsWith(github.head_ref, 'wp-release/') && 'nightly' || '') }}
+      # A WordPress release bump (wp-release/<version>, factory#124): the full matrix.
+      # Otherwise by event: scheduled and manual "nightly".
+      mode: ${{ startsWith(github.head_ref, 'wp-release/') && 'nightly' || '' }}
       skip-docs-only: true
       # A draft PR tests only most-common; the other legs report their required names and
       # skip their steps (factory#212). Ready PRs, and marking a draft ready, run every leg.
