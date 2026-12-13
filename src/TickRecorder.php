@@ -1,6 +1,6 @@
 <?php
 /**
- * F6 tick recorder: inside cron requests, record the tick and time every due hook (SPEC §8 F6, §9 #5).
+ * F6 tick recorder: inside cron requests and `wp cron event run`, record the tick and time every hook it runs (SPEC §8 F6, §9 #5).
  *
  * @package Performant\CronManager
  */
@@ -10,9 +10,10 @@ namespace Performant\CronManager;
 use Performant\CronManager\Core\RunLog\RunLog;
 
 /**
- * Does nothing outside cron requests (SPEC §6.4). In one, it stores the tick time, puts a priority
- * bookend around each due hook, and writes the rows in one go at shutdown, then prunes the log.
- * A fatal error in a hook is attributed to the hook that was running.
+ * Does nothing outside cron requests and WP-CLI (SPEC §6.4). In a cron request, it stores the tick
+ * time, puts a priority bookend around each due hook, and writes the rows in one go at shutdown,
+ * then prunes the log. `wp cron event run` is recorded the same way, with context `cli`; only a
+ * `--due-now` or `--all` run is a tick. A fatal error in a hook is attributed to the hook that was running.
  */
 final class TickRecorder {
 
@@ -54,6 +55,20 @@ final class TickRecorder {
 	private string $run_id;
 
 	/**
+	 * Where the hooks are running: `cron` (wp-cron.php) or `cli` (wp cron event run).
+	 *
+	 * @var string
+	 */
+	private string $context = 'cron';
+
+	/**
+	 * Whether this request is already being recorded, so a run is never recorded twice.
+	 *
+	 * @var bool
+	 */
+	private bool $recording = false;
+
+	/**
 	 * Create a recorder.
 	 *
 	 * @param RunLog        $log    Where rows are written.
@@ -64,16 +79,69 @@ final class TickRecorder {
 	}
 
 	/**
-	 * Start recording if this is a cron request; otherwise register nothing.
+	 * Start recording if this is a cron request; under WP-CLI, wait for `wp cron event run`; otherwise register nothing.
 	 */
 	public function hook(): void {
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			// WP-CLI 3 defines DOING_CRON before WordPress loads for `cron event run` (older versions only as each
+			// event runs), so wp_doing_cron() can't tell a server cron from a hook run by hand: the command's options can.
+			\WP_CLI::add_hook( 'before_invoke:cron event run', array( $this, 'record_cli_run' ) );
+			return;
+		}
 		if ( ! wp_doing_cron() ) {
 			return;
 		}
-		$this->record_tick();
-		$this->maybe_upgrade_table();
+		$this->start_recording( true );
 		// wp-cron.php runs the due events after wp-load.php has finished, so wp_loaded is early enough.
 		add_action( 'wp_loaded', array( $this, 'watch_due_hooks' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * WP-CLI hook before `wp cron event run`: read its hooks and flags (the runner's arguments
+	 * start with the command path, `cron event run`).
+	 */
+	public function record_cli_run(): void {
+		$runner = \WP_CLI::get_runner();
+		$this->start_cli_run( array_slice( $runner->arguments, 3 ), $runner->assoc_args );
+	}
+
+	/**
+	 * Record a `wp cron event run` like a cron request, with context `cli`. A `--due-now` or
+	 * `--all` run is the cron system running, so it is a tick; running named hooks by hand is not.
+	 * `--network` runs each site in turn and is not recorded.
+	 *
+	 * @param string[]             $hooks Hooks named on the command line.
+	 * @param array<string, mixed> $flags The command's options.
+	 */
+	public function start_cli_run( array $hooks, array $flags ): void {
+		if ( $this->recording || ! empty( $flags['network'] ) ) {
+			return;
+		}
+		$due_now       = ! empty( $flags['due-now'] );
+		$all           = ! empty( $flags['all'] );
+		$this->context = 'cli';
+		$this->start_recording( ! $hooks && ( $due_now || $all ) );
+
+		// The hooks it will run: the due ones for --due-now (only those named, if any), all for --all, else the named ones.
+		$watch = ( $due_now || $all ) ? $this->scheduled_hooks( $due_now ) : array_map( 'strval', $hooks );
+		if ( $due_now && $hooks ) {
+			$watch = array_intersect( $watch, $hooks );
+		}
+		$exclude = explode( ',', (string) ( $flags['exclude'] ?? '' ) );
+		$this->watch( array_values( array_diff( $watch, $exclude ) ) );
+	}
+
+	/**
+	 * Begin recording this request: the tick if it is one, the table check, and the shutdown write.
+	 *
+	 * @param bool $tick Whether this run is a cron tick.
+	 */
+	private function start_recording( bool $tick ): void {
+		$this->recording = true;
+		if ( $tick ) {
+			$this->record_tick();
+		}
+		$this->maybe_upgrade_table();
 		register_shutdown_function( array( $this, 'flush' ) );
 	}
 
@@ -105,13 +173,23 @@ final class TickRecorder {
 	 * Bookend every hook that is due now.
 	 */
 	public function watch_due_hooks(): void {
+		$this->watch( $this->scheduled_hooks( true ) );
+	}
+
+	/**
+	 * Distinct hooks in the cron array.
+	 *
+	 * @param bool $due_only Only the hooks that are due now.
+	 * @return string[]
+	 */
+	private function scheduled_hooks( bool $due_only ): array {
 		$hooks = array();
-		foreach ( wp_get_ready_cron_jobs() as $events ) {
+		foreach ( $due_only ? wp_get_ready_cron_jobs() : (array) _get_cron_array() as $events ) {
 			foreach ( array_keys( (array) $events ) as $hook ) {
 				$hooks[ (string) $hook ] = true;
 			}
 		}
-		$this->watch( array_keys( $hooks ) );
+		return array_keys( $hooks );
 	}
 
 	/**
@@ -204,7 +282,7 @@ final class TickRecorder {
 			'peak_mem_kb' => (int) ( memory_get_peak_usage() / 1024 ),
 			'status'      => $status,
 			'error'       => $error,
-			'context'     => 'cron',
+			'context'     => $this->context,
 		);
 
 		$this->rows[] = $row;

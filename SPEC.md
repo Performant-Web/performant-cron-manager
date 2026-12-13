@@ -148,6 +148,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 
 **F6 Run log.**
 - Inside cron requests only: record each due hook's start, end, duration, peak memory, and any error (exception, `error_get_last()` on shutdown attributed to the running hook).
+- `wp cron event run` (how many server crons run WP-Cron) is recorded the same way, with context `cli`: the due hooks for `--due-now`, every hook for `--all`, the named hooks otherwise, less any `--exclude`. A `--due-now` or `--all` run without named hooks is a cron tick (`perfcron_last_tick`, ends an F8 outage); running named hooks by hand is not. `--network` runs are not recorded.
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview shows "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
 
