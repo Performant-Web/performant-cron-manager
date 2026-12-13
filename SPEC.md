@@ -182,7 +182,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 8 | `ActionSchedulerAdapter` | Detect AS; counts, past-due, failed + last log; batched clean-up |
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
-| 11 | `SiteHealthTests` | Register the two Site Health tests |
+| 11 | `SiteHealthTests` | Register the two Site Health tests (direct, admin requests only, badge "Performance"). "Cron is running" (`perfcron_cron_running`) runs the diagnosis without the spawn test: pass → good, warn or a check that could not run → recommended, fail → critical, each problem with the same cause and fix as the Diagnosis screen. "No past-due actions" (`perfcron_as_past_due`, only when Action Scheduler is loaded): none → good, any → recommended (never critical), with the count and how late the oldest is. Each links to its Cron Manager tab (#130) |
 | 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |

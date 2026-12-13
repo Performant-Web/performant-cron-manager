@@ -81,6 +81,27 @@ final class ActionSchedulerAdapter {
 	}
 
 	/**
+	 * When the oldest past-due action was due (Unix time), or null when none is past due.
+	 */
+	public function oldest_past_due(): ?int {
+		$store = ActionScheduler::store();
+		$ids   = $store->query_actions(
+			array(
+				'status'       => 'pending',
+				'date'         => as_get_datetime_object( time() - self::PAST_DUE_AFTER ),
+				'date_compare' => '<',
+				'orderby'      => 'date',
+				'order'        => 'ASC',
+				'per_page'     => 1,
+			)
+		);
+		if ( ! is_array( $ids ) || array() === $ids ) {
+			return null;
+		}
+		return $store->get_date( (int) reset( $ids ) )->getTimestamp();
+	}
+
+	/**
 	 * Everything GET /as/summary returns. Counts are null when Action Scheduler isn't there,
 	 * which is a normal state (the screen hides its tab), not an error.
 	 *

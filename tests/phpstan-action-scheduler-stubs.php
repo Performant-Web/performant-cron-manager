@@ -23,6 +23,12 @@ namespace {
 		 * @return array<string, int|string> Count of actions by status.
 		 */
 		abstract public function action_counts();
+
+		/**
+		 * @param int $action_id Action id.
+		 * @return DateTime When the action is scheduled to run.
+		 */
+		abstract public function get_date( $action_id );
 	}
 
 	abstract class ActionScheduler {
