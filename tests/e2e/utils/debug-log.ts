@@ -65,3 +65,8 @@ export function e2eCliCron( action: 'add' | 'state' | 'remove' ): string {
 export function wpCli( command: string ): string {
 	return testsCli( `wp ${ command } || true` );
 }
+
+/** Test-only Action Scheduler actions for the Action Scheduler tab (tests/e2e/fixtures/action-scheduler.php). */
+export function e2eActionScheduler( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/action-scheduler.php ${ action }` );
+}
