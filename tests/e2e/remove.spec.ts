@@ -6,7 +6,7 @@ import { clearDebugLog, e2eRemove, ourLogLines, readDebugLog } from './utils/deb
 // the callbacks registered on this screen's request are known. Removal goes through EventActions,
 // so it is logged.
 const SLUG = 'performant-cron-manager';
-const SCREEN = `tools.php?page=${ SLUG }`;
+const SCREEN = `tools.php?page=${ SLUG }&tab=events`;
 
 /** The rows for a hook, found through the search so paging can't hide them. */
 async function rowsFor( page: Page, hook: string, count: number ) {
