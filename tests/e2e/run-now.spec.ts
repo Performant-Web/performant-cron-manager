@@ -5,7 +5,7 @@ import { clearDebugLog, e2eEvents, e2eLog, e2eRunNow, ourLogLines, readDebugLog 
 // directly when the site can't call itself), shows the result in the row, asks first for core
 // hooks, and never touches the schedule.
 const SLUG = 'performant-cron-manager';
-const SCREEN = `tools.php?page=${ SLUG }`;
+const SCREEN = `tools.php?page=${ SLUG }&tab=events`;
 
 /** The hook's row, found through the search so paging can't hide it. */
 async function rowFor( page: Page, hook: string ) {
@@ -59,7 +59,7 @@ test.describe( 'Run now', () => {
 
 		const runs = await runsOf( requestUtils, 'perfcron_e2e_run_ok' );
 		expect( runs.map( ( run ) => run.context ) ).toEqual( [ 'run_now_loopback' ] );
-		await admin.visitAdminPage( `${ SCREEN }&tab=log` );
+		await admin.visitAdminPage( `tools.php?page=${ SLUG }&tab=log` );
 		await expect( page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_run_ok' } ) ).toHaveCount( 1 );
 
 		expect( JSON.parse( e2eRunNow( 'list' ) ) ).toEqual( [ { next_run: nextRun, schedule: 'hourly' } ] );
