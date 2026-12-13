@@ -86,6 +86,154 @@ class TickRecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * `wp cron event run --due-now` is a tick: the due hooks are logged with context cli, others aren't watched.
+	 */
+	public function test_cli_due_now_run_is_a_tick_logged_as_cli(): void {
+		update_option( TickRecorder::LAST_TICK_OPTION, time() - DAY_IN_SECONDS );
+		$ticks = did_action( 'perfcron_tick_recorded' );
+		wp_schedule_single_event( time() - 60, 'perfcron_test_due' );
+		wp_schedule_single_event( time() - 60, 'perfcron_test_due_two' );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'perfcron_test_later' );
+
+		$this->recorder->start_cli_run( array(), array( 'due-now' => true ) );
+		do_action( 'perfcron_test_due' );
+		do_action( 'perfcron_test_due_two' );
+		$this->recorder->write( null );
+
+		$this->assertEqualsWithDelta( time(), (int) get_option( TickRecorder::LAST_TICK_OPTION ), 2 );
+		$this->assertSame( $ticks + 1, did_action( 'perfcron_tick_recorded' ), 'A CLI tick ends an outage like a cron request.' );
+		$this->assertFalse( has_action( 'perfcron_test_later', array( $this->recorder, 'start' ) ) );
+		$rows = $this->log->recent();
+		$this->assertEqualsCanonicalizing( array( 'perfcron_test_due', 'perfcron_test_due_two' ), wp_list_pluck( $rows, 'hook' ) );
+		$this->assertSame( array( 'cli', 'cli' ), wp_list_pluck( $rows, 'context' ) );
+	}
+
+	/**
+	 * `--all` watches every scheduled hook, due or not, and is a tick; `--exclude` hooks are left alone.
+	 */
+	public function test_cli_all_run_watches_every_hook_but_the_excluded(): void {
+		delete_option( TickRecorder::LAST_TICK_OPTION );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'perfcron_test_later' );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'perfcron_test_skipped' );
+
+		$this->recorder->start_cli_run(
+			array(),
+			array(
+				'all'     => true,
+				'exclude' => 'perfcron_test_skipped',
+			)
+		);
+
+		$this->assertSame( PHP_INT_MIN, has_action( 'perfcron_test_later', array( $this->recorder, 'start' ) ) );
+		$this->assertFalse( has_action( 'perfcron_test_skipped', array( $this->recorder, 'start' ) ) );
+		$this->assertNotFalse( get_option( TickRecorder::LAST_TICK_OPTION ) );
+	}
+
+	/**
+	 * Running a named hook by hand logs it with context cli but is not a tick.
+	 */
+	public function test_cli_named_hook_run_is_logged_but_not_a_tick(): void {
+		$old = time() - DAY_IN_SECONDS;
+		update_option( TickRecorder::LAST_TICK_OPTION, $old );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'perfcron_test_named' );
+
+		$this->recorder->start_cli_run( array( 'perfcron_test_named' ), array() );
+		do_action( 'perfcron_test_named' );
+		$this->recorder->write( null );
+
+		$this->assertSame( $old, (int) get_option( TickRecorder::LAST_TICK_OPTION ) );
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'perfcron_test_named', $rows[0]['hook'] );
+		$this->assertSame( 'cli', $rows[0]['context'] );
+	}
+
+	/**
+	 * `--due-now` with named hooks runs (and watches) only those that are due, and is not a tick.
+	 */
+	public function test_cli_due_now_with_named_hooks_watches_only_those(): void {
+		$old = time() - DAY_IN_SECONDS;
+		update_option( TickRecorder::LAST_TICK_OPTION, $old );
+		wp_schedule_single_event( time() - 60, 'perfcron_test_due' );
+		wp_schedule_single_event( time() - 60, 'perfcron_test_due_two' );
+
+		$this->recorder->start_cli_run( array( 'perfcron_test_due' ), array( 'due-now' => true ) );
+
+		$this->assertSame( PHP_INT_MIN, has_action( 'perfcron_test_due', array( $this->recorder, 'start' ) ) );
+		$this->assertFalse( has_action( 'perfcron_test_due_two', array( $this->recorder, 'start' ) ) );
+		$this->assertSame( $old, (int) get_option( TickRecorder::LAST_TICK_OPTION ) );
+	}
+
+	/**
+	 * A WP-CLI command inside a cron request is recorded once, as cron: the CLI hook does nothing.
+	 */
+	public function test_cli_run_inside_a_cron_request_is_not_recorded_twice(): void {
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$this->recorder->hook();
+		$ticks = did_action( 'perfcron_tick_recorded' );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'perfcron_test_named' );
+
+		$this->recorder->start_cli_run( array( 'perfcron_test_named' ), array( 'all' => true ) );
+
+		$this->assertSame( $ticks, did_action( 'perfcron_tick_recorded' ) );
+		$this->assertFalse( has_action( 'perfcron_test_named', array( $this->recorder, 'start' ) ) );
+		$this->recorder->watch( array( 'perfcron_test_hook' ) );
+		do_action( 'perfcron_test_hook' );
+		$this->recorder->write( null );
+		$this->assertSame( array( 'cron' ), wp_list_pluck( $this->log->recent(), 'context' ) );
+	}
+
+	/**
+	 * `--network` (each site in turn) is not recorded.
+	 */
+	public function test_cli_network_run_is_not_recorded(): void {
+		delete_option( TickRecorder::LAST_TICK_OPTION );
+		wp_schedule_single_event( time() - 60, 'perfcron_test_due' );
+
+		$this->recorder->start_cli_run(
+			array(),
+			array(
+				'due-now' => true,
+				'network' => true,
+			)
+		);
+
+		$this->assertFalse( get_option( TickRecorder::LAST_TICK_OPTION ) );
+		$this->assertFalse( has_action( 'perfcron_test_due', array( $this->recorder, 'start' ) ) );
+	}
+
+	/**
+	 * A fatal error in a hook run through WP-CLI is attributed to that hook, as in a cron request.
+	 */
+	public function test_cli_fatal_is_attributed_to_the_running_hook(): void {
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'perfcron_test_fatal' );
+		$recorder = $this->recorder;
+		add_action(
+			'perfcron_test_fatal',
+			static function () use ( $recorder ) {
+				$recorder->write(
+					array(
+						'type'    => E_ERROR,
+						'message' => 'Uncaught Exception: nope',
+						'file'    => '/var/www/wp-content/plugins/demo/demo.php',
+						'line'    => 7,
+					)
+				);
+			}
+		);
+		$this->recorder->start_cli_run( array( 'perfcron_test_fatal' ), array() );
+
+		do_action( 'perfcron_test_fatal' );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'perfcron_test_fatal', $rows[0]['hook'] );
+		$this->assertSame( 'failed', $rows[0]['status'] );
+		$this->assertSame( 'cli', $rows[0]['context'] );
+		$this->assertSame( 'Uncaught Exception: nope (demo.php:7)', $rows[0]['error'] );
+	}
+
+	/**
 	 * A due hook is bookended; a hook that isn't due yet is left alone.
 	 */
 	public function test_watches_only_due_hooks(): void {

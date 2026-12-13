@@ -1,7 +1,7 @@
 <?php
 /**
- * SPEC §10 budget for the tick recorder: a cron request with 20 due hooks costs at most
- * 5 ms and 3 queries per hook more than the same request without the recorder.
+ * SPEC §10 budget for the tick recorder: a cron request (or `wp cron event run --due-now`) with
+ * 20 due hooks costs at most 5 ms and 3 queries per hook more than the same run without the recorder.
  *
  * @package Performant\CronManager
  */
@@ -74,11 +74,27 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The recorder adds at most 3 queries per due hook, its batch write and prune included.
+	 * Both ways the recorder starts: a cron request, and `wp cron event run --due-now`.
+	 *
+	 * @return array<string, array{0: string}>
 	 */
-	public function test_query_budget_per_hook(): void {
-		$baseline = $this->measure( false );
-		$recorded = $this->measure( true );
+	public static function contexts(): array {
+		return array(
+			'cron request' => array( 'cron' ),
+			'WP-CLI'       => array( 'cli' ),
+		);
+	}
+
+	/**
+	 * The recorder adds at most 3 queries per due hook, its batch write and prune included.
+	 *
+	 * @dataProvider contexts
+	 *
+	 * @param string $context How the recorder starts.
+	 */
+	public function test_query_budget_per_hook( string $context ): void {
+		$baseline = $this->measure( null );
+		$recorded = $this->measure( $context );
 
 		$extra = $recorded['queries'] - $baseline['queries'];
 		$this->assertLessThanOrEqual(
@@ -91,13 +107,17 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 
 	/**
 	 * The recorder adds at most 5 ms per due hook (median over several requests).
+	 *
+	 * @dataProvider contexts
+	 *
+	 * @param string $context How the recorder starts.
 	 */
-	public function test_time_budget_per_hook(): void {
+	public function test_time_budget_per_hook( string $context ): void {
 		$baseline = array();
 		$recorded = array();
 		for ( $round = 0; $round < self::ROUNDS; $round++ ) {
-			$baseline[] = $this->measure( false )['ms'];
-			$recorded[] = $this->measure( true )['ms'];
+			$baseline[] = $this->measure( null )['ms'];
+			$recorded[] = $this->measure( $context )['ms'];
 		}
 
 		$extra = $this->median( $recorded ) - $this->median( $baseline );
@@ -113,18 +133,20 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 	 * the recorder does in that request (tick option, table check, bookends, owner lookup, batch
 	 * write and prune at shutdown). Rescheduling is left out: it is the same in both variants.
 	 *
-	 * @param bool $record Whether the recorder is active.
+	 * @param string|null $context `cron` or `cli` to record the run that way; null for no recorder.
 	 * @return array{ms: float, queries: int}
 	 */
-	private function measure( bool $record ): array {
+	private function measure( ?string $context ): array {
 		global $wpdb;
 		// An older tick, so update_option() really writes, as it does once per real cron request.
 		update_option( TickRecorder::LAST_TICK_OPTION, time() - 60, true );
-		$recorder = $record ? new TickRecorder( $this->log, new OwnerResolver() ) : null;
+		$recorder = $context ? new TickRecorder( $this->log, new OwnerResolver() ) : null;
 		$queries  = $wpdb->num_queries;
 		$start    = hrtime( true );
 
-		if ( $recorder ) {
+		if ( $recorder && 'cli' === $context ) {
+			$recorder->start_cli_run( array(), array( 'due-now' => true ) );
+		} elseif ( $recorder ) {
 			add_filter( 'wp_doing_cron', '__return_true' );
 			$recorder->record_tick();
 			$recorder->maybe_upgrade_table();

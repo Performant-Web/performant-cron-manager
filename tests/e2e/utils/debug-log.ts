@@ -55,3 +55,13 @@ export function e2eLog( action: 'add' | 'empty' | 'drop' | 'remove' ): void {
 export function e2eRunNow( action: 'add' | 'block' | 'unblock' | 'remove' | 'list' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/run-now.php ${ action }` );
 }
+
+/** Test-only due events and a server-cron-only site for the WP-CLI spec (tests/e2e/fixtures/cli-cron.php). Returns what it prints. */
+export function e2eCliCron( action: 'add' | 'state' | 'remove' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/cli-cron.php ${ action }` );
+}
+
+/** Run WP-CLI on the tests site and return its output; a non-zero exit is not an error (status exits 1 when cron has stopped). */
+export function wpCli( command: string ): string {
+	return testsCli( `wp ${ command } || true` );
+}

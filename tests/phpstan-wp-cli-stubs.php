@@ -27,10 +27,26 @@ namespace {
 		 * @return never
 		 */
 		public static function error( $message, $exit = true ) {}
+
+		/**
+		 * @param string   $when     Hook name.
+		 * @param callable $callback Callback.
+		 */
+		public static function add_hook( $when, $callback ): void {}
+
+		public static function get_runner(): \WP_CLI\Runner {}
 	}
 }
 
 namespace WP_CLI {
+	/**
+	 * Read through Runner::__get().
+	 *
+	 * @property-read string[]             $arguments  Positional arguments, the command path first.
+	 * @property-read array<string, mixed> $assoc_args Options.
+	 */
+	class Runner {}
+
 	class Formatter {
 		/**
 		 * @param array<string, mixed> $assoc_args Options.
