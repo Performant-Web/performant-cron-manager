@@ -27,7 +27,11 @@ final class Autoloader {
 					return;
 				}
 				$relative = substr( $class_name, strlen( self::PREFIX ) );
-				$file     = $base_dir . '/' . str_replace( '\\', '/', $relative ) . '.php';
+				// The name becomes a path: anything but class-name characters (`.`, `/`) could leave src/.
+				if ( ! preg_match( '/^[A-Za-z0-9_\\\\]+$/', $relative ) ) {
+					return;
+				}
+				$file = $base_dir . '/' . str_replace( '\\', '/', $relative ) . '.php';
 				if ( is_readable( $file ) ) {
 					require $file;
 				}

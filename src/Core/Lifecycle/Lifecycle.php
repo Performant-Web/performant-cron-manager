@@ -135,8 +135,12 @@ final class Lifecycle {
 			);
 			foreach ( $site_ids as $site_id ) {
 				switch_to_blog( (int) $site_id );
-				$callback();
-				restore_current_blog();
+				try {
+					$callback();
+				} finally {
+					// A throwing callback must not leave the rest of the request on another site.
+					restore_current_blog();
+				}
 			}
 			$offset += self::SITE_BATCH;
 			$full    = self::SITE_BATCH === count( $site_ids );

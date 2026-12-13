@@ -7,8 +7,10 @@
 
 namespace Performant\CronManager\Tests\Core;
 
+use Performant\CronManager\Core\Lifecycle\Lifecycle;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Plugin;
+use RuntimeException;
 use WP_UnitTestCase;
 
 /**
@@ -239,6 +241,47 @@ class LifecycleTest extends WP_UnitTestCase {
 			( new RunLog( $GLOBALS['wpdb'] ) )->drop_table();
 			restore_current_blog();
 		}
+	}
+
+	/**
+	 * A per-site callback that throws leaves the blog the caller was on, and the exception reaches the caller (#153).
+	 *
+	 * @group ms-required
+	 */
+	public function test_throwing_site_callback_restores_the_current_blog(): void {
+		global $wpdb;
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs multisite (WP_TESTS_MULTISITE=1).' );
+		}
+		self::factory()->blog->create_many( 2 );
+
+		$calls     = 0;
+		$lifecycle = new Lifecycle(
+			$wpdb,
+			'perfcron_',
+			array(),
+			array(),
+			static function () use ( &$calls ): bool {
+				++$calls;
+				if ( 2 === $calls ) {
+					throw new RuntimeException( 'second site failed' );
+				}
+				return true;
+			}
+		);
+
+		$before = get_current_blog_id();
+
+		try {
+			$lifecycle->uninstall();
+			$this->fail( 'The exception did not reach the caller.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'second site failed', $e->getMessage() );
+		}
+
+		$this->assertSame( 2, $calls );
+		$this->assertSame( $before, get_current_blog_id() );
+		$this->assertFalse( ms_is_switched() );
 	}
 
 	/**
