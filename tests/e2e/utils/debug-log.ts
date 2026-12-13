@@ -56,6 +56,11 @@ export function e2eRunNow( action: 'add' | 'block' | 'unblock' | 'remove' | 'lis
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/run-now.php ${ action }` );
 }
 
+/** Test-only orphaned events for the Remove spec (tests/e2e/fixtures/remove.php). Returns what it prints. */
+export function e2eRemove( action: 'add' | 'remove' | 'list' | 'drop-once' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/remove.php ${ action }` );
+}
+
 /** Test-only due events and a server-cron-only site for the WP-CLI spec (tests/e2e/fixtures/cli-cron.php). Returns what it prints. */
 export function e2eCliCron( action: 'add' | 'state' | 'remove' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/cli-cron.php ${ action }` );

@@ -2,6 +2,7 @@
  * Events tab (SPEC §8 F2): fills the table from GET /events. Paging and the loading, empty and
  * error states come from table.js. Each row's Run now button (F3) calls POST /events/run and shows
  * the result in the row; it never reloads the table, since Run now leaves the schedule alone.
+ * An orphaned row's Remove button confirms, calls POST /events/delete, then reloads the table.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from AdminScreens::screen_data().
  */
 ( function () {
@@ -59,18 +60,16 @@
 		return tr;
 	}
 
-	// Orphaned events get no button: nothing handles them, so running would do nothing.
+	// Orphaned events get Remove instead of Run now: nothing handles them, so running would do nothing.
 	function actions( event ) {
 		const cell = el( 'td', null, 'perfcron-actions' );
-		if ( event.status === 'orphaned' ) {
-			return cell;
-		}
-		const button = el( 'button', text.runNow, 'button button-small' );
+		const orphaned = event.status === 'orphaned';
+		const button = el( 'button', orphaned ? text.remove : text.runNow, 'button button-small' );
 		button.type = 'button';
 		const result = el( 'span', null, 'perfcron-run-result' );
 		result.setAttribute( 'role', 'status' );
 		result.setAttribute( 'aria-live', 'polite' );
-		button.addEventListener( 'click', () => runNow( event, button, result, false ) );
+		button.addEventListener( 'click', () => ( orphaned ? askRemove( event, button, result ) : runNow( event, button, result, false ) ) );
 		cell.append( button, result );
 		return cell;
 	}
@@ -86,7 +85,7 @@
 			.then( ( answer ) => showResult( result, answer ) )
 			.catch( ( error ) => {
 				if ( error && error.code === 'perfcron_confirm_required' && ! confirmed ) {
-					return confirmCore( button ).then( ( yes ) => yes && runNow( event, button, result, true ) );
+					return ask( button, text.confirm, [], text.runNow ).then( ( yes ) => yes && runNow( event, button, result, true ) );
 				}
 				showFailure( result, format( text.runError, ( error && error.message ) || error ) );
 			} )
@@ -137,35 +136,83 @@
 		return span;
 	}
 
-	let dialog = null;
-
-	// One modal <dialog> for every row: focus starts on Cancel, Escape closes it, and focus goes
-	// back to the row's button. Resolves true for "Run now".
-	function confirmCore( button ) {
-		if ( ! dialog ) {
-			dialog = el( 'dialog', null, 'perfcron-confirm' );
-			const question = el( 'p', text.confirm );
-			question.id = 'perfcron-confirm-text';
-			dialog.setAttribute( 'aria-labelledby', question.id );
-			const choices = el( 'form', null, 'perfcron-confirm-choices' );
-			choices.method = 'dialog';
-			const run = el( 'button', text.runNow, 'button button-primary' );
-			run.value = 'run';
-			const cancel = el( 'button', text.cancel, 'button' );
-			cancel.value = 'cancel';
-			cancel.autofocus = true;
-			choices.append( run, ' ', cancel );
-			dialog.append( question, choices );
-			table.closest( '.perfcron' ).append( dialog );
+	// F2 criterion 2: list exactly what goes (hook, the stored args, next run, recurrence) and why
+	// the event shows as orphaned, then delete it through EventActions, which logs it.
+	function askRemove( event, button, result ) {
+		result.className = 'perfcron-run-result';
+		result.replaceChildren();
+		const details = el( 'dl', null, 'perfcron-remove-details' );
+		const args = el( 'pre', JSON.stringify( event.args, null, 2 ) );
+		details.append(
+			el( 'dt', text.hook ), el( 'dd', el( 'code', event.hook ) ),
+			el( 'dt', text.arguments ), el( 'dd', args ),
+			el( 'dt', text.nextRun ), el( 'dd', event.next_run_local ),
+			el( 'dt', text.recurrence ), el( 'dd', recurrence( event ) )
+		);
+		const body = [ el( 'p', text.removeWhy ), el( 'p', text.removeLists ), details ];
+		if ( event.schedule ) {
+			body.push( el( 'p', text.everyRun ) );
 		}
-		dialog.returnValue = '';
+		return ask( button, text.removeTitle, body, text.removeConfirm ).then( ( yes ) => yes && remove( event, button, result ) );
+	}
+
+	function remove( event, button, result ) {
+		button.disabled = true;
+		button.textContent = text.removing;
+		return window.wp
+			.apiFetch( { path: data.deletePath, method: 'POST', data: { key: event.key } } )
+			.then( () => {
+				showNotice( format( text.removed, event.hook ) );
+				list.reload();
+			} )
+			.catch( ( error ) => {
+				button.disabled = false;
+				button.textContent = text.remove;
+				button.focus();
+				showFailure( result, format( text.removeError, ( error && error.message ) || error ) );
+			} );
+	}
+
+	// The removed row is gone, so the message and keyboard focus go to a notice above the table.
+	function showNotice( message ) {
+		let notice = document.getElementById( 'perfcron-events-notice' );
+		if ( ! notice ) {
+			notice = el( 'p', null, 'notice notice-success inline perfcron-notice' );
+			notice.id = 'perfcron-events-notice';
+			notice.tabIndex = -1;
+			notice.setAttribute( 'role', 'status' );
+			state.before( notice );
+		}
+		notice.textContent = message;
+		notice.focus();
+	}
+
+	// A modal <dialog>, made fresh each time: focus starts on Cancel, Escape closes it, and focus
+	// goes back to the row's button. Resolves true for the OK button.
+	function ask( button, title, body, okLabel ) {
+		const dialog = el( 'dialog', null, 'perfcron-confirm' );
+		const heading = el( 'p', title, 'perfcron-confirm-title' );
+		heading.id = 'perfcron-confirm-text';
+		dialog.setAttribute( 'aria-labelledby', heading.id );
+		const choices = el( 'form', null, 'perfcron-confirm-choices' );
+		choices.method = 'dialog';
+		const ok = el( 'button', okLabel, 'button button-primary' );
+		ok.value = 'ok';
+		const cancel = el( 'button', text.cancel, 'button' );
+		cancel.value = 'cancel';
+		cancel.autofocus = true;
+		choices.append( ok, ' ', cancel );
+		dialog.append( heading, ...body, choices );
+		table.closest( '.perfcron' ).append( dialog );
 		return new Promise( ( resolve ) => {
 			dialog.addEventListener(
 				'close',
 				() => {
+					const yes = dialog.returnValue === 'ok';
+					dialog.remove();
 					button.disabled = false;
 					button.focus();
-					resolve( dialog.returnValue === 'run' );
+					resolve( yes );
 				},
 				{ once: true }
 			);
@@ -173,5 +220,5 @@
 		} );
 	}
 
-	helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ] } );
+	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ] } );
 } )();

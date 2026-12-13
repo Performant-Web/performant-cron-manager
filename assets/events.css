@@ -93,3 +93,29 @@
 .perfcron-confirm::backdrop {
 	background: rgba(0, 0, 0, 0.35);
 }
+
+.perfcron-confirm-title {
+	font-weight: 600;
+}
+
+/* Remove (F2): what the event is, as a two-column list in the dialog. */
+.perfcron-remove-details {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 4px 12px;
+	margin: 8px 0;
+}
+
+.perfcron-remove-details dd {
+	margin: 0;
+	word-break: break-word;
+}
+
+.perfcron-remove-details pre {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+.perfcron-notice:focus {
+	outline: 2px solid #2271b1;
+}

@@ -233,6 +233,26 @@ class AdminScreensTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * SPEC §8 F2: the orphaned event's Remove button posts to EventActions' delete route, and its
+	 * confirmation names the limit of "orphaned" (#37): only this request's callbacks are known.
+	 */
+	public function test_screen_data_carries_the_remove_route_and_texts_translated(): void {
+		$translate = static fn( string $translation, string $text, string $domain ): string => 'performant-cron-manager' === $domain ? '[x] ' . $text : $translation;
+		add_filter( 'gettext', $translate, 10, 3 );
+
+		$data = $this->screens->screen_data();
+		remove_filter( 'gettext', $translate );
+
+		$this->assertSame( '/performant-cron/v1/events/delete', $data['deletePath'] );
+		$keys = array( 'remove', 'removeTitle', 'removeWhy', 'removeLists', 'removeConfirm', 'removing', 'removed', 'removeError', 'hook', 'arguments', 'nextRun', 'recurrence', 'everyRun' );
+		foreach ( $keys as $key ) {
+			$this->assertArrayHasKey( $key, $data['text'] );
+			$this->assertStringStartsWith( '[x] ', $data['text'][ $key ], $key );
+		}
+		$this->assertStringContainsString( "no callback is registered for this hook on this screen's request", $data['text']['removeWhy'] );
+	}
+
 	public function test_events_table_has_an_actions_column_and_the_script_can_speak(): void {
 		ob_start();
 		$this->screens->render();

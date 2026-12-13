@@ -40,7 +40,8 @@
 	/**
 	 * Wire one list. `options`: data (path, perPage, text), form, table, state, pager, items (the
 	 * key holding the rows), row (item → <tr>), filterKeys, and optionally failure (result → a
-	 * message when a 200 response still means the list couldn't be read).
+	 * message when a 200 response still means the list couldn't be read). Returns { reload }, which
+	 * loads the open page again with the same filters.
 	 */
 	function list( options ) {
 		const { data, form, table, state, pager } = options;
@@ -97,6 +98,11 @@
 				return;
 			}
 			const items = result[ options.items ] || [];
+			// The last row of a later page was removed: show the page before instead.
+			if ( items.length === 0 && page > 1 ) {
+				load( page - 1 );
+				return;
+			}
 			body.replaceChildren( ...items.map( options.row ) );
 			state.className = 'perfcron-state';
 			if ( items.length === 0 ) {
@@ -130,6 +136,7 @@
 		} );
 		form.querySelectorAll( 'select' ).forEach( ( select ) => select.addEventListener( 'change', () => load( 1 ) ) );
 		load( 1 );
+		return { reload: () => load( page ) };
 	}
 
 	window.perfcronTable = { format, el, timeCell, list };

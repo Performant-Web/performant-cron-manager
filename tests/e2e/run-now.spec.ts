@@ -126,7 +126,7 @@ test.describe( 'Run now', () => {
 	test( 'has no Run now button for an orphaned event', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const row = await rowFor( page, 'perfcron_e2e_orphan' );
-		await expect( row.getByRole( 'button' ) ).toHaveCount( 0 );
+		await expect( row.getByRole( 'button', { name: 'Run now' } ) ).toHaveCount( 0 );
 	} );
 
 	test( 'works from the keyboard, and axe-core finds nothing serious', async ( { admin, page } ) => {
