@@ -281,6 +281,27 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( "no callback is registered for this hook on this screen's request", $data['text']['removeWhy'] );
 	}
 
+	/**
+	 * #169: Pause / Resume posts to EventActions' pause route; the grace lets the row tell
+	 * overdue from scheduled after a resume, as GET /events does.
+	 */
+	public function test_screen_data_carries_the_pause_route_and_texts_translated(): void {
+		$translate = static fn( string $translation, string $text, string $domain ): string => 'performant-cron-manager' === $domain ? '[x] ' . $text : $translation;
+		add_filter( 'gettext', $translate, 10, 3 );
+		$grace     = static fn(): int => 90;
+		add_filter( 'perfcron_overdue_grace', $grace );
+
+		$data = $this->screens->screen_data();
+		remove_filter( 'gettext', $translate );
+		remove_filter( 'perfcron_overdue_grace', $grace );
+
+		$this->assertSame( '/performant-cron/v1/events/pause', $data['pausePath'] );
+		$this->assertSame( 90, $data['overdueGrace'] );
+		foreach ( array( 'pause', 'resume', 'paused', 'resumed', 'pauseError', 'resumeError' ) as $key ) {
+			$this->assertStringStartsWith( '[x] ', $data['text'][ $key ] ?? '', $key );
+		}
+	}
+
 	public function test_events_table_has_an_actions_column_and_the_script_can_speak(): void {
 		$_GET['tab'] = 'events';
 		ob_start();
