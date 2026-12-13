@@ -45,3 +45,14 @@ test( 'a docs-only PR passes plugin-check: after the plan, every step but the no
 		assert.match( step, /^ {8}if: steps\.plan\.outputs\.docs-only != 'true'$/m, `${ name } runs on docs-only PRs` );
 	}
 } );
+
+// 80/20 (Mike, 12-13): the PR tested the same tree, so a push to main does not
+// run the stack again. It runs on the nightly, by hand and on wp-release PRs.
+test( 'the stack does not run on pushes to main', () => {
+	const cond = job( 'stack' ).match( /^ {4}if: (.*)$/m )[ 1 ];
+	assert.doesNotMatch( cond, /event_name != 'pull_request'/ );
+	assert.match( cond, /event_name == 'schedule'/ );
+	assert.match( cond, /event_name == 'workflow_dispatch'/ );
+	assert.match( cond, /startsWith\( ?github\.head_ref, 'wp-release\/' ?\)/ );
+	assert.doesNotMatch( job( 'stack' ), /event_name == 'push' && 'push'/ );
+} );
