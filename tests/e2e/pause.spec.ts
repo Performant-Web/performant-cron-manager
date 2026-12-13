@@ -5,7 +5,8 @@ import { clearDebugLog, e2ePause, ourLogLines, readDebugLog, wpCli } from './uti
 // /events/pause. A paused event stays scheduled, its cron run is skipped and logged as such, and
 // the run after Resume executes it. Its sibling with other args keeps running throughout.
 const SLUG = 'performant-cron-manager';
-const SCREEN = `tools.php?page=${ SLUG }`;
+const SCREEN = `tools.php?page=${ SLUG }&tab=events`;
+const LOG = `tools.php?page=${ SLUG }&tab=log`;
 const HOOK = 'perfcron_e2e_pause';
 
 type State = { runs: Record< string, number >; next: Record< string, number >; paused: string[] };
@@ -72,7 +73,7 @@ test.describe( 'Pause and resume an event', () => {
 		runCron();
 		expect( state().runs ).toEqual( { b: 1 } );
 
-		await admin.visitAdminPage( `${ SCREEN }&tab=log` );
+		await admin.visitAdminPage( LOG );
 		await page.getByLabel( 'Hook', { exact: true } ).selectOption( HOOK );
 		await page.getByRole( 'button', { name: 'Refresh' } ).click();
 		await expect( page.locator( '#perfcron-log tbody tr', { hasText: 'Skipped (paused)' } ) ).toHaveCount( 1 );
