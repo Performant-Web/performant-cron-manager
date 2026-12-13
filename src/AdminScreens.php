@@ -149,11 +149,12 @@ final class AdminScreens {
 		return array(
 			'path'         => '/performant-cron/v1/events',
 			'runPath'      => '/performant-cron/v1/events/run',
+			'deletePath'   => '/performant-cron/v1/events/delete',
 			'diagnosisUrl' => array_key_exists( 'diagnosis', $this->tabs() ) ? $this->tab_url( 'diagnosis' ) : '',
 			'perPage'      => 50,
 			'schedules'    => $schedules,
 			'statuses'     => $this->statuses(),
-			'text'         => array_merge( $this->text(), $this->run_text() ),
+			'text'         => array_merge( $this->text(), $this->run_text(), $this->remove_text() ),
 		);
 	}
 
@@ -293,6 +294,32 @@ final class AdminScreens {
 			'cancel'    => __( 'Cancel', 'performant-cron-manager' ),
 			// The word in the route's fallback message that links to the Diagnosis tab.
 			'diagnosis' => __( 'Diagnosis', 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * The orphaned event's Remove confirmation (F2). "Orphaned" only means no callback was added
+	 * in this request, so the text says so: a cron-only handler looks the same (#37).
+	 *
+	 * @return array<string, string>
+	 */
+	private function remove_text(): array {
+		return array(
+			'remove'        => __( 'Remove', 'performant-cron-manager' ),
+			'removeTitle'   => __( 'Remove this event?', 'performant-cron-manager' ),
+			'removeWhy'     => __( "It shows as orphaned because no callback is registered for this hook on this screen's request. A plugin that adds its callback only while cron runs looks the same here, so remove the event only if you know what scheduled it is gone.", 'performant-cron-manager' ),
+			'removeLists'   => __( 'This removes exactly this event:', 'performant-cron-manager' ),
+			'everyRun'      => __( 'It repeats, so all its future runs are removed too.', 'performant-cron-manager' ),
+			'removeConfirm' => __( 'Remove event', 'performant-cron-manager' ),
+			'removing'      => __( 'Removing…', 'performant-cron-manager' ),
+			/* translators: %s: the event's hook name. */
+			'removed'       => __( 'Removed %s.', 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			'removeError'   => __( "Couldn't remove the event: %s", 'performant-cron-manager' ),
+			'hook'          => __( 'Hook', 'performant-cron-manager' ),
+			'arguments'     => __( 'Arguments', 'performant-cron-manager' ),
+			'nextRun'       => __( 'Next run', 'performant-cron-manager' ),
+			'recurrence'    => __( 'Recurrence', 'performant-cron-manager' ),
 		);
 	}
 

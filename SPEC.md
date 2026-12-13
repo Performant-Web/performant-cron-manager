@@ -127,7 +127,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 
 **F2 Events list with owners.** Table of WP-Cron events: hook, owner, recurrence, next run (relative and absolute in site timezone), arguments (collapsed), status (scheduled, overdue, paused, orphaned; overdue = more than 10 minutes past due, as in WP Crontrol). Filter by owner and status; search by hook.
 - Given an event whose hook has callbacks registered by plugin X, its owner shows "Plugin: X" (resolved by reflection on the callback's file path).
-- Given an event whose hook has no callbacks, it shows "Orphaned: nothing handles this event", with a "Remove" button that asks for confirmation and lists exactly what will be removed.
+- Given an event whose hook has no callbacks, it shows "Orphaned: nothing handles this event", with a "Remove" button that asks for confirmation and lists exactly what will be removed. (hook, the stored arguments, next run, recurrence; a repeating event says its future runs go too). "No callbacks" means none were added in the request that draws the screen, so a plugin that adds its callback only while cron runs looks orphaned too (#37): the confirmation says so, and Remove goes through `EventActions` (`POST /events/delete`), logged as `deleted`.
 - Given a closure callback (no name), the owner is still resolved from the closure's file, and nothing fatals (a known crash in Query Monitor integrations).
 
 **F3 Run now (safe).**
