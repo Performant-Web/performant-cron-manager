@@ -65,3 +65,30 @@
 .perfcron-error {
 	word-break: break-word;
 }
+
+/* Run now (F3): the result sits under the button, in the row. */
+.perfcron-actions {
+	white-space: nowrap;
+}
+
+.perfcron-run-result {
+	display: block;
+	margin-top: 4px;
+	white-space: normal;
+}
+
+.perfcron-run-failed {
+	color: #b32d2e; /* WordPress's darker error red: 4.5:1 on striped rows too. */
+	word-break: break-word;
+}
+
+.perfcron-confirm {
+	max-width: 420px;
+	padding: 16px 24px;
+	border: 1px solid #c3c4c7;
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.perfcron-confirm::backdrop {
+	background: rgba(0, 0, 0, 0.35);
+}

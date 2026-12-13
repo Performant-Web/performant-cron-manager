@@ -1,0 +1,168 @@
+import { test, expect, type Page } from '@wordpress/e2e-test-utils-playwright';
+import { clearDebugLog, e2eEvents, e2eLog, e2eRunNow, ourLogLines, readDebugLog } from './utils/debug-log';
+
+// SPEC §8 F3, §12 P1: Run now on the Events tab runs the hook in a background request (or
+// directly when the site can't call itself), shows the result in the row, asks first for core
+// hooks, and never touches the schedule.
+const SLUG = 'performant-cron-manager';
+const SCREEN = `tools.php?page=${ SLUG }`;
+
+/** The hook's row, found through the search so paging can't hide it. */
+async function rowFor( page: Page, hook: string ) {
+	await page.getByLabel( 'Search hooks' ).fill( hook );
+	await page.getByRole( 'button', { name: 'Filter' } ).click();
+	const rows = page.locator( '#perfcron-events tbody tr' );
+	await expect( rows ).toHaveCount( 1 );
+	await expect( rows.first() ).toContainText( hook );
+	return rows.first();
+}
+
+type Run = { hook: string; context: string; status: string };
+
+async function runsOf( requestUtils: { rest: ( options: object ) => Promise< unknown > }, hook: string ): Promise< Run[] > {
+	const result = ( await requestUtils.rest( { path: '/performant-cron/v1/log', params: { hook } } ) ) as { runs: Run[] };
+	return result.runs.filter( ( run ) => run.hook === hook );
+}
+
+test.describe( 'Run now', () => {
+	let nextRun = 0;
+
+	test.beforeAll( async ( { requestUtils } ) => {
+		await requestUtils.activatePlugin( SLUG );
+		e2eEvents( 'add' );
+	} );
+
+	test.beforeEach( () => {
+		clearDebugLog();
+		e2eLog( 'remove' );
+		nextRun = Number( e2eRunNow( 'add' ).trim() );
+	} );
+
+	test.afterEach( () => {
+		e2eRunNow( 'remove' );
+		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
+	} );
+
+	test.afterAll( () => e2eEvents( 'remove' ) );
+
+	test( 'runs in a background request, logs it, and leaves the schedule alone', async ( { admin, page, requestUtils } ) => {
+		await admin.visitAdminPage( SCREEN );
+		await expect( page.getByRole( 'columnheader', { name: 'Actions' } ) ).toBeVisible();
+		const row = await rowFor( page, 'perfcron_e2e_run_ok' );
+		const nextRunCell = await row.locator( 'td' ).nth( 3 ).textContent();
+
+		await row.getByRole( 'button', { name: 'Run now' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveText( /^Ran in [\d.,]+ s\.$/ );
+		await expect( row.getByRole( 'button', { name: 'Run now' } ) ).toBeEnabled();
+		await expect( row.locator( 'td' ).nth( 3 ) ).toHaveText( nextRunCell ?? '' );
+		await test.info().attach( 'row-after-run', { body: await row.screenshot(), contentType: 'image/png' } );
+
+		const runs = await runsOf( requestUtils, 'perfcron_e2e_run_ok' );
+		expect( runs.map( ( run ) => run.context ) ).toEqual( [ 'run_now_loopback' ] );
+		await admin.visitAdminPage( `${ SCREEN }&tab=log` );
+		await expect( page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_run_ok' } ) ).toHaveCount( 1 );
+
+		expect( JSON.parse( e2eRunNow( 'list' ) ) ).toEqual( [ { next_run: nextRun, schedule: 'hourly' } ] );
+	} );
+
+	test( 'runs directly when the site cannot call itself, and says so', async ( { admin, page, requestUtils } ) => {
+		e2eRunNow( 'block' );
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'perfcron_e2e_run_ok' );
+
+		await row.getByRole( 'button', { name: 'Run now' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveText(
+			/^Ran in [\d.,]+ s\. Ran directly because this site can't call itself; see Diagnosis\.$/
+		);
+		const runs = await runsOf( requestUtils, 'perfcron_e2e_run_ok' );
+		expect( runs.map( ( run ) => run.context ) ).toEqual( [ 'run_now_inline' ] );
+		expect( JSON.parse( e2eRunNow( 'list' ) ) ).toEqual( [ { next_run: nextRun, schedule: 'hourly' } ] );
+	} );
+
+	test( 'shows Failed with the message and file:line when the hook throws', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'perfcron_e2e_run_throws' );
+
+		await row.getByRole( 'button', { name: 'Run now' } ).click();
+		const result = row.getByRole( 'status' );
+		await expect( result ).toHaveText( /^Failed: RuntimeException: perfcron e2e boom \(run-now-hooks\.php:\d+\)$/ );
+		await expect( result ).toHaveClass( /perfcron-run-failed/ );
+
+		// The page keeps working: the filters still reload the table.
+		await rowFor( page, 'perfcron_e2e_run_ok' );
+	} );
+
+	test( 'asks before running a core hook; Cancel sends nothing more', async ( { admin, page, requestUtils } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'wp_version_check' );
+		const button = row.getByRole( 'button', { name: 'Run now' } );
+		const dialog = page.getByRole( 'dialog' );
+		let runRequests = 0;
+		page.on( 'request', ( request ) => {
+			if ( request.method() === 'POST' && /events(%2F|\/)run/.test( request.url() ) ) {
+				runRequests++;
+			}
+		} );
+
+		await button.click();
+		await expect( dialog ).toBeVisible();
+		await expect( dialog ).toContainText( 'This event belongs to WordPress core. Run it now anyway?' );
+		await expect( dialog.getByRole( 'button', { name: 'Cancel' } ) ).toBeFocused();
+		await test.info().attach( 'core-dialog', { body: await page.screenshot(), contentType: 'image/png' } );
+		await dialog.getByRole( 'button', { name: 'Cancel' } ).click();
+		await expect( dialog ).toBeHidden();
+		await expect( button ).toBeFocused();
+		await expect( row.getByRole( 'status' ) ).toHaveText( '' );
+		expect( runRequests ).toBe( 1 );
+		expect( await runsOf( requestUtils, 'wp_version_check' ) ).toEqual( [] );
+
+		await button.click();
+		await dialog.getByRole( 'button', { name: 'Run now' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveText( /^Ran in [\d.,]+ s\./ );
+		expect( runRequests ).toBe( 3 );
+		expect( ( await runsOf( requestUtils, 'wp_version_check' ) ).length ).toBe( 1 );
+	} );
+
+	test( 'has no Run now button for an orphaned event', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'perfcron_e2e_orphan' );
+		await expect( row.getByRole( 'button' ) ).toHaveCount( 0 );
+	} );
+
+	test( 'works from the keyboard, and axe-core finds nothing serious', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'wp_version_check' );
+		const button = row.getByRole( 'button', { name: 'Run now' } );
+		const dialog = page.getByRole( 'dialog' );
+
+		await button.focus();
+		await page.keyboard.press( 'Enter' );
+		await expect( dialog.getByRole( 'button', { name: 'Cancel' } ) ).toBeFocused();
+		await page.keyboard.press( 'Escape' );
+		await expect( dialog ).toBeHidden();
+		await expect( button ).toBeFocused();
+
+		await page.keyboard.press( 'Enter' );
+		await expect( dialog ).toBeVisible();
+		// axe on the open dialog too.
+		await page.addScriptTag( { path: require.resolve( 'axe-core/axe.min.js' ) } );
+		expect( await seriousViolations( page ) ).toEqual( [] );
+
+		await page.keyboard.press( 'Shift+Tab' );
+		await expect( dialog.getByRole( 'button', { name: 'Run now' } ) ).toBeFocused();
+		await page.keyboard.press( 'Enter' );
+		await expect( row.getByRole( 'status' ) ).toHaveText( /^Ran in / );
+		await expect( button ).toBeFocused();
+		expect( await seriousViolations( page ) ).toEqual( [] );
+	} );
+} );
+
+async function seriousViolations( page: Page ): Promise< string[] > {
+	return page.evaluate( async () => {
+		// @ts-expect-error axe is injected by the test.
+		const result = await window.axe.run( '.perfcron' );
+		return result.violations
+			.filter( ( v: { impact: string } ) => v.impact === 'serious' || v.impact === 'critical' )
+			.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
+	} );
+}
