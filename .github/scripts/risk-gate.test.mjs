@@ -410,7 +410,7 @@ test( 'addedByReviewer: the app slug and its bot actor, on the last add only', (
 	assert.equal( addedByReviewer( [ byReviewer( 'lead-approved' ) ], 'lead-approved' ), true );
 	const otherApp = { ...labeled( 'lead-approved', 'performant-reviewer[bot]' ), performed_via_github_app: { slug: 'performant-agent' } };
 	assert.equal( addedByReviewer( [ otherApp ], 'lead-approved' ), false, 'another app' );
-	assert.equal( addedByReviewer( [ labeled( 'lead-approved', 'performant-reviewer[bot]' ) ], 'lead-approved' ), false, 'no app on the event' );
+	assert.equal( addedByReviewer( [ labeled( 'lead-approved', 'performant-reviewer[bot]' ) ], 'lead-approved' ), true, 'no app on the event: GitHub omits it for installation tokens; the bot actor is the proof' );
 	const viaAppAsUser = { ...labeled( 'lead-approved', 'Mike-pw' ), performed_via_github_app: { slug: 'performant-reviewer' } };
 	assert.equal( addedByReviewer( [ viaAppAsUser ], 'lead-approved' ), false, 'the app acting for a user' );
 	assert.equal( addedByReviewer( [ byReviewer( 'lead-approved', '2026-12-07T09:00:00Z' ), labeled( 'lead-approved', 'Mike-pw' ) ], 'lead-approved' ), false, 'a later add by someone else' );

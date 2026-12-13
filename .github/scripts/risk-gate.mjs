@@ -60,14 +60,20 @@ function lastAdder( events, name ) {
 
 // `lead-approved` counts only when the performant-reviewer GitHub App added it
 // (review.yml, factory#305): never a label from Mike's account on an agent's
-// behalf. GitHub sets performed_via_github_app on the label event; an app's
-// slug is unique on GitHub, and only the app's own token makes its bot the
-// actor. Mike approves anything himself with mike-approved.
+// behalf. The proof is the actor: only the app's own installation token makes
+// `performant-reviewer[bot]` the actor of an event, and a bot login is unique
+// on GitHub. performed_via_github_app is null on label events made with an
+// installation token (seen 12-12), so it is checked only when GitHub sets it.
+// Mike approves anything himself with mike-approved.
 export const REVIEWER_APP = 'performant-reviewer';
 export function addedByReviewer( events, name ) {
 	const adds = events.filter( ( e ) => e.event === 'labeled' && e.label?.name === name );
 	const last = adds[ adds.length - 1 ];
-	return !! last && last.performed_via_github_app?.slug === REVIEWER_APP && last.actor?.login === `${ REVIEWER_APP }[bot]`;
+	if ( ! last || last.actor?.login !== `${ REVIEWER_APP }[bot]` ) {
+		return false;
+	}
+	const app = last.performed_via_github_app;
+	return ! app || app.slug === REVIEWER_APP;
 }
 
 // Who last removed `name`, if that was someone who isn't an approver; else null.

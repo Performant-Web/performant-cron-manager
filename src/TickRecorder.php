@@ -81,7 +81,15 @@ final class TickRecorder {
 	 * Store the time of this tick (autoloaded: F8 reads it on admin loads without a query).
 	 */
 	public function record_tick(): void {
-		update_option( self::LAST_TICK_OPTION, time(), true );
+		$now = time();
+		update_option( self::LAST_TICK_OPTION, $now, true );
+
+		/**
+		 * Fires when a cron tick has been recorded (StoppedAlert ends an outage here).
+		 *
+		 * @param int $now Time of the tick.
+		 */
+		do_action( 'perfcron_tick_recorded', $now );
 	}
 
 	/**

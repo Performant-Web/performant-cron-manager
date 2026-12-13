@@ -156,7 +156,8 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - "Publish now" publishes each one through `wp_publish_post` (so normal hooks fire), and logs it.
 
 **F8 Free alert: cron stopped.**
-- If no cron tick has been recorded for 2 h (configurable 1–24 h), email the admin address once, then again only after recovery and a new failure.
+- If no cron tick has been recorded for 2 h (configurable 1–24 h), email the alert address once per outage (no repeats while still down), then again only after recovery and a new failure. When a tick is recorded after an alert went out, one "running again" email follows. The address defaults to `admin_email` and can be changed (setting `alert_email`). Plain text like core's emails: the subject is prefixed with the site name; the body says when cron last ran, what is waiting, the top cause and fix from the quick diagnosis, a link to our screen, and one line on how to turn the email off. No links off-site, no marketing.
+- If `wp_mail` fails, the failure is logged in the run log (context `alert`) and the outage is not retried until cron recovers. No alert is sent before a first tick has been recorded (no baseline).
 - Because cron itself may be down, detection also happens outside cron, within the limits of §6.4 and §10: on any admin page load, compare the autoloaded `perfcron_last_tick` with `time()` (no query, no HTTP). If stale and no alert is pending, set a flag (one option write, at most once per hour) and send the email at `shutdown` after the response is flushed (`fastcgi_finish_request` where available), or on the next visit to our own screen. No email is ever sent before the page is delivered. Our own screen shows the stopped state immediately.
 - On by default; can be turned off in settings (DECISIONS.md row 26).
 - "Send test email" button; delivery result shown (`wp_mail` true/false and the error if available).
@@ -192,7 +193,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 
 **Data:**
 - Table `{prefix}perfcron_log`: `id` BIGINT PK, `run_id` CHAR(16), `hook` VARCHAR(191), `owner` VARCHAR(191), `started_at` DATETIME (UTC), `duration_ms` INT, `peak_mem_kb` INT, `status` ENUM-like VARCHAR(16), `error` TEXT NULL, `context` VARCHAR(24) (cron|run_now_loopback|run_now_inline|cli). Indexes: (`started_at`), (`hook`, `started_at`), (`status`, `started_at`).
-- Options (autoload off except the tiny status option): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
+- Options (autoload off except the tiny status options): `perfcron_settings`, `perfcron_last_tick` (autoload on: it's read on admin loads), `perfcron_alert_state` (autoload on: F8's outage state, `pending|sent|failed` with when, plus a copy of `stopped_alert` and `stopped_after_hours` so admin loads never read `perfcron_settings`), `perfcron_paused_hooks` (hook + args hash), `perfcron_db_version`.
 - Our own scheduled events: `perfcron_prune_log` (daily), `perfcron_check_stopped` (hourly).
 
 **REST** (namespace `performant-cron/v1`, all `manage_options` (network: `manage_network_options`), nonce, JSON schema validation): `GET /events`, `POST /events/run`, `POST /events/delete`, `POST /events/pause`, `GET /as/summary`, `POST /as/cleanup`, `POST /diagnose`, `GET /log`, `POST /alerts/test`.
@@ -202,7 +203,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 - `wp performant-cron events [--status=<scheduled|overdue|paused|orphaned>] [--owner=<plugin|theme|mu-plugin|core|unknown|orphaned>] [--search=<text>]`: every matching event, soonest first, no paging (the shell pages). Default fields `hook, owner, status, next_run, next_run_relative, recurrence, args`; also `owner_type, owner_slug, timestamp, schedule, interval, key`. `recurrence` is the schedule name or `Non-repeating` (WP-CLI's `wp cron event list` wording). `--format=count` too. Always exits 0 (an empty list is not an error).
 - `log` and `diagnose` are not built yet; `diagnose` will include the spawn test.
 
-**Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_overdue_grace` (seconds past due before an event shows as overdue; default 600), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting).
+**Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_overdue_grace` (seconds past due before an event shows as overdue; default 600), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting), `perfcron_tick_recorded` (action, with the tick time).
 
 **Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 

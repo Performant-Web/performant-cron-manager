@@ -22,6 +22,7 @@ class PluginSettingsTest extends WP_UnitTestCase {
 			array(
 				'stopped_alert'          => true,  // F8: on by default (row 26).
 				'stopped_after_hours'    => 2,     // F8: 2 h, configurable 1–24.
+				'alert_email'            => '',    // F8: empty sends to admin_email (#128).
 				'dashboard_widget'       => false, // §7: opt-in, off by default.
 				'keep_data_on_uninstall' => false, // §14.
 			),

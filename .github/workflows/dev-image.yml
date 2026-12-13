@@ -98,6 +98,7 @@ jobs:
             wp --allow-root package list --fields=name,version
             wp --allow-root help profile >/dev/null && wp --allow-root help doctor >/dev/null && echo "wp profile and wp doctor: OK"
             composer --version
+            pdftotext -v 2>&1 | head -1
             node --version
             test -f "$WP_TESTS_DIR/includes/bootstrap.php" && echo "WordPress test suite: $WP_TESTS_DIR"
             phpunit --version
