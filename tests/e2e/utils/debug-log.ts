@@ -75,3 +75,8 @@ export function wpCli( command: string ): string {
 export function e2eActionScheduler( action: 'add' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/action-scheduler.php ${ action }` );
 }
+
+/** Test-only events and run counter for the Pause spec (tests/e2e/fixtures/pause.php). Returns what it prints. */
+export function e2ePause( action: 'add' | 'remove' | 'state' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/pause.php ${ action }` );
+}

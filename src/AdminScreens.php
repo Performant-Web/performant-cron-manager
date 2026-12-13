@@ -156,11 +156,13 @@ final class AdminScreens {
 			'path'         => '/performant-cron/v1/events',
 			'runPath'      => '/performant-cron/v1/events/run',
 			'deletePath'   => '/performant-cron/v1/events/delete',
+			'pausePath'    => '/performant-cron/v1/events/pause',
+			'overdueGrace' => CronReader::overdue_grace(),
 			'diagnosisUrl' => array_key_exists( 'diagnosis', $this->tabs() ) ? $this->tab_url( 'diagnosis' ) : '',
 			'perPage'      => 50,
 			'schedules'    => $schedules,
 			'statuses'     => $this->statuses(),
-			'text'         => array_merge( $this->text(), $this->run_text(), $this->remove_text() ),
+			'text'         => array_merge( $this->text(), $this->run_text(), $this->remove_text(), $this->pause_text() ),
 		);
 	}
 
@@ -328,6 +330,26 @@ final class AdminScreens {
 			'arguments'     => __( 'Arguments', 'performant-cron-manager' ),
 			'nextRun'       => __( 'Next run', 'performant-cron-manager' ),
 			'recurrence'    => __( 'Recurrence', 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * Pause / Resume's sentences (#169).
+	 *
+	 * @return array<string, string>
+	 */
+	private function pause_text(): array {
+		return array(
+			'pause'       => __( 'Pause', 'performant-cron-manager' ),
+			'resume'      => __( 'Resume', 'performant-cron-manager' ),
+			/* translators: %s: the event's hook name. */
+			'paused'      => __( 'Paused %s.', 'performant-cron-manager' ),
+			/* translators: %s: the event's hook name. */
+			'resumed'     => __( 'Resumed %s.', 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			'pauseError'  => __( "Couldn't pause the event: %s", 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			'resumeError' => __( "Couldn't resume the event: %s", 'performant-cron-manager' ),
 		);
 	}
 

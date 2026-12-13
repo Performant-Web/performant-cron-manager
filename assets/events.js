@@ -3,6 +3,8 @@
  * error states come from table.js. Each row's Run now button (F3) calls POST /events/run and shows
  * the result in the row; it never reloads the table, since Run now leaves the schedule alone.
  * An orphaned row's Remove button confirms, calls POST /events/delete, then reloads the table.
+ * A repeating event's Pause / Resume button calls POST /events/pause and updates its row in place:
+ * pausing never moves the schedule, so nothing else in the row changes.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from AdminScreens::screen_data().
  */
 ( function () {
@@ -54,13 +56,18 @@
 			el( 'td', recurrence( event ) ),
 			timeCell( event.next_run, event.next_run_relative, event.next_run_local ),
 			args( event ),
-			el( 'td', el( 'span', data.statuses[ event.status ] || event.status, 'perfcron-status perfcron-status-' + event.status ) ),
+			el( 'td', badge( event.status ) ),
 			actions( event )
 		);
 		return tr;
 	}
 
+	function badge( status ) {
+		return el( 'span', data.statuses[ status ] || status, 'perfcron-status perfcron-status-' + status );
+	}
+
 	// Orphaned events get Remove instead of Run now: nothing handles them, so running would do nothing.
+	// Only repeating events can be paused: WordPress drops a single event before it runs (#51).
 	function actions( event ) {
 		const cell = el( 'td', null, 'perfcron-actions' );
 		const orphaned = event.status === 'orphaned';
@@ -70,8 +77,59 @@
 		result.setAttribute( 'role', 'status' );
 		result.setAttribute( 'aria-live', 'polite' );
 		button.addEventListener( 'click', () => ( orphaned ? askRemove( event, button, result ) : runNow( event, button, result, false ) ) );
-		cell.append( button, result );
+		cell.append( button );
+		if ( ! orphaned && ( event.schedule || event.status === 'paused' ) ) {
+			const paused = event.status === 'paused';
+			const toggle = el( 'button', paused ? text.resume : text.pause, 'button button-small perfcron-pause' );
+			toggle.type = 'button';
+			toggle.addEventListener( 'click', () => setPaused( event, toggle, result, ! paused, false ) );
+			cell.append( ' ', toggle );
+		}
+		cell.append( result );
 		return cell;
+	}
+
+	// The route answers with the new state only, so the row works out its unpaused status the way
+	// GET /events does: orphaned, then overdue past the grace period, else scheduled.
+	function unpausedStatus( event ) {
+		if ( event.owner && event.owner.type === 'orphaned' ) {
+			return 'orphaned';
+		}
+		return event.next_run < Date.now() / 1000 - data.overdueGrace ? 'overdue' : 'scheduled';
+	}
+
+	function setPaused( event, toggle, result, paused, confirmed ) {
+		const hadFocus = document.activeElement === toggle;
+		toggle.disabled = true;
+		result.className = 'perfcron-run-result';
+		result.replaceChildren();
+		return window.wp
+			.apiFetch( { path: data.pausePath, method: 'POST', data: { key: event.key, paused, confirmed } } )
+			.then( () => {
+				const updated = Object.assign( {}, event, { status: paused ? 'paused' : unpausedStatus( event ) } );
+				const tr = toggle.closest( 'tr' );
+				tr.dataset.status = updated.status;
+				tr.querySelector( '.perfcron-status' ).replaceWith( badge( updated.status ) );
+				// A new cell, so the buttons' handlers see the new status (a resumed orphan gets Remove).
+				const cell = actions( updated );
+				toggle.closest( 'td' ).replaceWith( cell );
+				const message = format( paused ? text.paused : text.resumed, event.hook );
+				cell.querySelector( '.perfcron-run-result' ).append( message );
+				window.wp.a11y.speak( message, 'polite' );
+				if ( hadFocus || document.activeElement === document.body ) {
+					( cell.querySelector( '.perfcron-pause' ) || cell.querySelector( 'button' ) ).focus();
+				}
+			} )
+			.catch( ( error ) => {
+				toggle.disabled = false;
+				if ( error && error.code === 'perfcron_confirm_required' && ! confirmed ) {
+					return ask( toggle, error.message, [], toggle.textContent ).then( ( yes ) => yes && setPaused( event, toggle, result, paused, true ) );
+				}
+				if ( hadFocus ) {
+					toggle.focus();
+				}
+				showFailure( result, format( paused ? text.pauseError : text.resumeError, ( error && error.message ) || error ) );
+			} );
 	}
 
 	function runNow( event, button, result, confirmed ) {
