@@ -20,8 +20,8 @@ on:
   # Re-saved 2026-12-12 so GitHub re-registers the schedule, which never fired
   # after the workflow was enabled (factory#305). No behaviour change.
   schedule:
-    # Every 30 minutes (factory#305, DECISIONS row 83). Back to hourly if more
-    # than half the runs find nothing to do (the weekly scorecard says).
+    # Every 30 minutes (factory#305, DECISIONS row 94: the cadence stays
+    # whatever the idle rate; an idle run is a script and costs nothing).
     - cron: "11,41 * * * *"
   workflow_dispatch:
     inputs:
@@ -93,7 +93,6 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           ONLY_REPO: ${{ github.repository }}
           WORKFLOW: developer.yml
-          QUEUE: Performant-Web/factory#275
           # Whose `ready` label counts (factory#83); the accounts risk-gate trusts.
           APPROVERS: Mike-pw
           AGENT_BOT: ${{ steps.app.outputs.app-slug }}[bot]
