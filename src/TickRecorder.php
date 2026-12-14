@@ -268,10 +268,7 @@ final class TickRecorder {
 		if ( ! $this->rows ) {
 			return;
 		}
-		$written = 0;
-		foreach ( $this->rows as $row ) {
-			$written += $this->log->record( $row ) ? 1 : 0;
-		}
+		$written    = $this->log->record_many( $this->rows );
 		$this->rows = array();
 		if ( $written ) {
 			$this->log->prune();

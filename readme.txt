@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Lighter cron requests: the run log is written in one database query at the end of each cron request (up to 100 rows per query), not one query per hook.
 * Action Scheduler tab: lists of past-due actions and failed actions (with each one's last log message), filtered by group and hook, from the new `GET /as/actions` route.
 * Delete, edit (recurrence and next run) and pause/resume events through the plugin's REST API; each change is written to the log. Pause is for repeating events: the event stays scheduled and its callbacks are skipped during cron, logged as "Skipped (paused)". Deactivating the plugin resumes every paused event.
 * Pause / Resume: each repeating event in Tools → Cron Manager has a Pause button (Resume once paused). The row's status changes in place; the next run and recurrence never change. Events that belong to WordPress core ask first; non-repeating and orphaned events have no Pause button.

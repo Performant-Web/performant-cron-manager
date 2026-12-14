@@ -103,6 +103,7 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 			sprintf( 'The recorder added %d queries for %d hooks.', $extra, self::DUE_HOOKS )
 		);
 		$this->assertCount( self::DUE_HOOKS, $this->log->recent(), 'Every due hook was logged.' );
+		$this->assertSame( 1, $recorded['inserts'], 'The log write is a single INSERT.' );
 	}
 
 	/**
@@ -134,10 +135,16 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 	 * write and prune at shutdown). Rescheduling is left out: it is the same in both variants.
 	 *
 	 * @param string|null $context `cron` or `cli` to record the run that way; null for no recorder.
-	 * @return array{ms: float, queries: int}
+	 * @return array{ms: float, queries: int, inserts: int}
 	 */
 	private function measure( ?string $context ): array {
 		global $wpdb;
+		$inserts = 0;
+		$count   = static function ( string $sql ) use ( &$inserts ): string {
+			$inserts += str_starts_with( ltrim( $sql ), 'INSERT INTO' ) && str_contains( $sql, 'perfcron_log' ) ? 1 : 0;
+			return $sql;
+		};
+		add_filter( 'query', $count );
 		// An older tick, so update_option() really writes, as it does once per real cron request.
 		update_option( TickRecorder::LAST_TICK_OPTION, time() - 60, true );
 		$recorder = $context ? new TickRecorder( $this->log, new OwnerResolver() ) : null;
@@ -166,7 +173,9 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 		$result = array(
 			'ms'      => ( hrtime( true ) - $start ) / 1e6,
 			'queries' => $wpdb->num_queries - $queries,
+			'inserts' => $inserts,
 		);
+		remove_filter( 'query', $count );
 		if ( $recorder ) {
 			remove_filter( 'wp_doing_cron', '__return_true' );
 			$this->unwatch( $recorder );
