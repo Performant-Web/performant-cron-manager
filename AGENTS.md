@@ -14,23 +14,21 @@ Read first: `SPEC.md` (what to build), `ROADMAP.md` (what's next), and the facto
 
 ## How to run things
 
+The dev stack is Docker only, on the shared dev image (factory#292): no wp-env, Composer or npm install needed.
+
 ```bash
-npx @wordpress/env start                 # http://localhost:8888 (admin / password)
-# Action Scheduler isn't in .wp-env.json: CI adds the right version per WordPress version
-# (ci.yml companions). Locally, put it in .wp-env.override.json:
-#   {"plugins": ["https://downloads.wordpress.org/plugin/action-scheduler.4.2.0.zip"]}
-composer install && npm ci
-composer lint                            # PHPCS (WordPress Coding Standards) + PHPStan
-npx wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager vendor/bin/phpunit
-npx playwright test                      # e2e, includes the org pain suite
-npm run fixtures:large                   # 10k cron events, 200k Action Scheduler rows (slow; nightly)
+bin/dev up                 # WordPress on http://localhost:8888 with this plugin active (settings: .dev.env)
+bin/check                  # the checks for what changed against origin/main
+bin/check --full           # everything CI's dev-check runs: PHPCS, PHPStan, PHPUnit (single and multisite),
+                           # the front-end query budget, Plugin Check, every Playwright spec, debug.log
+bin/dev wp <args>          # WP-CLI; bin/dev shell for a shell; bin/dev down to stop
 ```
 
 ## Before opening a PR (the agent and humans alike)
 
 1. A failing test that reproduces the issue was written first, and it now passes.
-2. `composer lint`, PHPUnit and the full Playwright suite pass locally in wp-env.
-3. `wp-content/debug.log` is empty after the run (no notices, warnings or deprecations from our files). CI checks both sites' logs (`.github/scripts/debug-log.mjs`).
+2. `bin/check --full` passes (it is the required `dev-check`).
+3. `wp-content/debug.log` has no notices, warnings or deprecations from our files (bin/check and CI check it).
 4. Performance budgets in SPEC §10 still hold (the CI perf job will check; run it locally if you touched cron-time code).
 5. If behaviour changed: SPEC.md, readme.txt (and its changelog) are updated in the same PR.
 6. PR description: what changed, why, the tests added, screenshots of any UI change, and anything you're unsure about.
@@ -65,7 +63,7 @@ This repo is the free plugin: GPL and public. **Pro** means the private repo [`P
 performant-cron-manager.php       bootstrap: constants, autoload, requirement checks, hooks
 src/Core/              shared core (until extracted)
 src/                   product components, one per file (SPEC §9)
-tests/phpunit/         unit + integration (wp-env tests-cli)
+tests/phpunit/         unit + integration (bin/check runs them on the dev image)
 tests/e2e/             Playwright specs; tests/e2e/org/ is the shared pain suite
 tests/fixtures/        WP-CLI scripts that build the small and large fixtures
 ```
