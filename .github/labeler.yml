@@ -25,4 +25,9 @@ risk:high:
 # Low only when EVERY changed file is docs or tests.
 risk:low:
   - changed-files:
-      - any-glob-to-all-files: "{**/*.md,tests/**,docs/**}"
+      # Low is docs that change nothing a user or a test sees: docs/ and READMEs.
+      # SPEC.md, ROADMAP.md, readme.txt and tests/** are medium (the gate's default
+      # for anything neither all-low nor high): the reviewer reads them. Before
+      # 2026-12-14 every *.md and tests-only PR was low and merged unreviewed
+      # (factory#402 round 6: a tests-only PR turned a failing case into a skip).
+      - any-glob-to-all-files: "{docs/**,README.md,**/README.md,CONTRIBUTING.md,SECURITY.md}"
