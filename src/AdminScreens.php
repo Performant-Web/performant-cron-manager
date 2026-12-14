@@ -92,6 +92,10 @@ final class AdminScreens {
 		)[ $handle ] ?? array( self::TABLE_SCRIPT );
 		wp_enqueue_script( $handle, $base . $file, $deps, PERFCRON_VERSION, true );
 		wp_add_inline_script( $handle, 'window.' . $global . ' = ' . wp_json_encode( $screen->screen_data() ) . ';', 'before' );
+		if ( DiagnosisScreen::SCRIPT === $handle ) {
+			// Copy diagnostics (#156): its messages are in the button's data-* attributes.
+			wp_enqueue_script( CopyDiagnosticsSection::SCRIPT, $base . 'copy-diagnostics.js', array( 'wp-a11y' ), PERFCRON_VERSION, true );
+		}
 	}
 
 	/**

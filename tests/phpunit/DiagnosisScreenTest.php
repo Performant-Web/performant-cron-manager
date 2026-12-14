@@ -9,7 +9,9 @@
 
 namespace Performant\CronManager\Tests;
 
+use Performant\CronManager\CopyDiagnosticsSection;
 use Performant\CronManager\DiagnosisScreen;
+use Performant\CronManager\Plugin;
 use WP_UnitTestCase;
 
 /**
@@ -27,7 +29,7 @@ class DiagnosisScreenTest extends WP_UnitTestCase {
 	 */
 	private function render(): string {
 		ob_start();
-		( new DiagnosisScreen() )->render();
+		( new DiagnosisScreen( new CopyDiagnosticsSection( Plugin::diagnostics() ) ) )->render();
 		return (string) ob_get_clean();
 	}
 
@@ -48,7 +50,7 @@ class DiagnosisScreenTest extends WP_UnitTestCase {
 		add_filter( 'pre_http_request', $count );
 
 		$this->render();
-		( new DiagnosisScreen() )->screen_data();
+		( new DiagnosisScreen( new CopyDiagnosticsSection( Plugin::diagnostics() ) ) )->screen_data();
 		remove_filter( 'pre_http_request', $count );
 
 		$this->assertSame( 0, $requests );
@@ -60,7 +62,7 @@ class DiagnosisScreenTest extends WP_UnitTestCase {
 	}
 
 	public function test_screen_data_has_the_route_status_words_and_states(): void {
-		$data = ( new DiagnosisScreen() )->screen_data();
+		$data = ( new DiagnosisScreen( new CopyDiagnosticsSection( Plugin::diagnostics() ) ) )->screen_data();
 
 		$this->assertSame( '/performant-cron/v1/diagnose', $data['path'] );
 		$this->assertSame(

@@ -52,6 +52,16 @@ final class Plugin {
 	}
 
 	/**
+	 * The Copy diagnostics block builder (SPEC §9 component 16). Building it costs nothing: the
+	 * block is read only when text() is called.
+	 */
+	public static function diagnostics(): Diagnostics {
+		global $wpdb;
+		$log = new RunLog( $wpdb );
+		return new Diagnostics( new StatusReport( new CronReader(), new OwnerResolver(), $log ), new ActionSchedulerAdapter(), $log, self::settings() );
+	}
+
+	/**
 	 * Activation: create and verify the run log table (SPEC §12 P7), schedule its daily prune and the hourly stopped check. Network-wide activation is F9.
 	 */
 	public static function activate(): void {
@@ -95,7 +105,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue );
 			$settings = new SettingsScreen( self::settings(), $alert );
-			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen() ) )->hook();
+			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen( new CopyDiagnosticsSection( self::diagnostics() ) ) ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
 		}
 

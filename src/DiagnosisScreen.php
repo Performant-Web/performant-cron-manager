@@ -10,11 +10,19 @@ namespace Performant\CronManager;
 /**
  * Tools → Cron Manager → Diagnosis. Prints one "Run diagnosis" button and an empty results
  * region; assets/diagnosis.js calls POST /diagnose only when the button is pressed, so opening
- * the tab runs no check and makes no HTTP request.
+ * the tab runs no check and makes no HTTP request. Below the results is the Copy diagnostics
+ * section (#156), which builds its block without any HTTP request.
  */
 final class DiagnosisScreen {
 
 	public const SCRIPT = 'perfcron-diagnosis';
+
+	/**
+	 * Create the tab.
+	 *
+	 * @param CopyDiagnosticsSection $copy_diagnostics The Copy diagnostics section.
+	 */
+	public function __construct( private CopyDiagnosticsSection $copy_diagnostics ) {}
 
 	/**
 	 * What the script needs: the route, the status words and translated text.
@@ -44,7 +52,8 @@ final class DiagnosisScreen {
 	}
 
 	/**
-	 * Print the Diagnosis tab: what it does, the button, a live region and the results region.
+	 * Print the Diagnosis tab: what it does, the button, a live region, the results region, then
+	 * the Copy diagnostics section.
 	 */
 	public function render(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
@@ -58,5 +67,6 @@ final class DiagnosisScreen {
 		<div id="perfcron-diagnosis-results" class="perfcron-diagnosis"></div>
 		<noscript><p><?php esc_html_e( 'This screen needs JavaScript to run the diagnosis.', 'performant-cron-manager' ); ?></p></noscript>
 		<?php
+		$this->copy_diagnostics->render();
 	}
 }
