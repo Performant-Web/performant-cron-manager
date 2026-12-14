@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: 4eb3260cad2ee117a9546496dc931689078f6d9c # review-guard: team by login (ci#8)
+          ref: dd594360db645fb9b636e0d16ab87b06c6196e72 # review-guard admits Dependabot (ci#34)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
@@ -207,7 +207,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: 4eb3260cad2ee117a9546496dc931689078f6d9c # review-guard: team by login (ci#8)
+          ref: dd594360db645fb9b636e0d16ab87b06c6196e72 # review-guard admits Dependabot (ci#34)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
