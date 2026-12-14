@@ -14,7 +14,7 @@ use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4), GET /as/summary and /as/actions (F5), GET /log (F6).
+ * GET /events (F2), POST /diagnose (F4), GET /as/summary and /as/actions (F5), GET /log and POST /log/repair (F6).
  */
 final class RestController {
 
@@ -100,6 +100,7 @@ final class RestController {
 				),
 			) + self::paging()
 		);
+		$rest->route( '/log/repair', 'POST', 'manage_options', array( $this, 'repair_log' ) );
 	}
 
 	/**
@@ -164,6 +165,19 @@ final class RestController {
 			/* translators: %s: time span such as "5 minutes". */
 			'scheduled_relative' => null === $scheduled ? '' : ( $scheduled <= $now ? sprintf( __( '%s ago', 'performant-cron-manager' ), $distance ) : sprintf( __( 'in %s', 'performant-cron-manager' ), $distance ) ),
 		);
+	}
+
+	/**
+	 * Create the run-log table again when it is missing (F6 Repair). dbDelta keeps an existing
+	 * table and its rows, so a second click is harmless.
+	 *
+	 * @return array{available: true}|WP_Error
+	 */
+	public function repair_log(): array|WP_Error {
+		if ( ! $this->log->create_table() ) {
+			return new WP_Error( 'perfcron_log_repair_failed', __( 'The run log table could not be created. Check that the database user can create tables.', 'performant-cron-manager' ), array( 'status' => 500 ) );
+		}
+		return array( 'available' => true );
 	}
 
 	/**

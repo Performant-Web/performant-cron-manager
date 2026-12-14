@@ -1,6 +1,7 @@
 /**
  * Log tab (SPEC §8 F6): fills the table from GET /log, newest first. Paging and the loading,
- * empty and error states come from table.js; a missing table is an error, never an empty log.
+ * empty and error states come from table.js; a missing table is an error, never an empty log,
+ * with a Repair button that recreates the table (POST /log/repair).
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from LogScreen::screen_data();
  * durations and sizes come formatted for the site's locale from the route.
  */
@@ -45,5 +46,11 @@
 		items: 'runs',
 		filterKeys: [ 'hook', 'status' ],
 		failure: ( result ) => ( result.available === false ? text.unavailable : '' ),
+		fix: {
+			label: text.repair,
+			working: text.repairing,
+			failed: text.repairFailed,
+			run: () => window.wp.apiFetch( { path: data.repairPath, method: 'POST' } ),
+		},
 	} );
 } )();
