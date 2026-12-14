@@ -40,15 +40,34 @@ final class Diagnostics {
 	 */
 	public function text(): string {
 		$report = $this->status->build();
-		$block  = new DiagnosticsBlock( 'Performant Cron Manager', PERFCRON_VERSION );
+		return $this->block( $report )
+			->add_section( 'Last 20 log rows', $this->log_lines( $report['fields']['run_log'] ?? '' ) )
+			->text();
+	}
+
+	/**
+	 * The Settings, Cron, Action Scheduler and Problems sections, without the log rows, with each
+	 * line sanitised exactly as text() prints it (for Site Health → Info).
+	 *
+	 * @return array<int, array{0: string, 1: array<int, array{0: string|null, 1: string}>}>
+	 */
+	public function sections(): array {
+		return $this->block( $this->status->build() )->sections();
+	}
+
+	/**
+	 * The block with every section but the log rows.
+	 *
+	 * @param array{fields: array<string, mixed>, problems: array<int, array<string, mixed>>} $report The status report.
+	 */
+	private function block( array $report ): DiagnosticsBlock {
+		$block = new DiagnosticsBlock( 'Performant Cron Manager', PERFCRON_VERSION );
 		// Titles stay untranslated, like the frame, so support reads the same block in any language.
 		return $block
 			->add_section( 'Settings', $this->settings_lines() )
 			->add_section( 'Cron', $this->cron_lines( $report['fields'] ) )
 			->add_section( 'Action Scheduler', $this->action_scheduler_lines() )
-			->add_section( 'Problems', $this->problem_lines( $report['problems'] ) )
-			->add_section( 'Last 20 log rows', $this->log_lines( $report['fields']['run_log'] ?? '' ) )
-			->text();
+			->add_section( 'Problems', $this->problem_lines( $report['problems'] ) );
 	}
 
 	/**
