@@ -206,3 +206,8 @@
 	margin: 0;
 	word-break: break-word;
 }
+
+/* WordPress's .button sets display, which would show a [hidden] button: Copy diagnostics stays hidden without JavaScript (#156). */
+#perfcron-copy-diagnostics[hidden] {
+	display: none;
+}

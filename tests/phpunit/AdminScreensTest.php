@@ -12,6 +12,7 @@ namespace Performant\CronManager\Tests;
 use Performant\CronManager\ActionSchedulerAdapter;
 use Performant\CronManager\ActionSchedulerScreen;
 use Performant\CronManager\AdminScreens;
+use Performant\CronManager\CopyDiagnosticsSection;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\CronReader;
 use Performant\CronManager\DiagnosisScreen;
@@ -59,12 +60,12 @@ class AdminScreensTest extends WP_UnitTestCase {
 			new ActionSchedulerScreen( new ActionSchedulerAdapter( static fn(): bool => $action_scheduler ) ),
 			new OverviewScreen( new CronReader(), new OwnerResolver(), $log, new ActionSchedulerAdapter( static fn(): bool => false ) ),
 			new SettingsScreen( Plugin::settings(), new StoppedAlert( $log ) ),
-			new DiagnosisScreen()
+			new DiagnosisScreen( new CopyDiagnosticsSection( Plugin::diagnostics() ) )
 		);
 	}
 
 	public function tear_down() {
-		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
+		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, CopyDiagnosticsSection::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
 			wp_dequeue_script( $handle );
 			wp_deregister_script( $handle );
 		}
@@ -352,5 +353,23 @@ class AdminScreensTest extends WP_UnitTestCase {
 			$this->assertContains( $dep, $deps );
 		}
 		$this->assertStringContainsString( 'perfcronDiagnosis', implode( '', wp_scripts()->get_data( DiagnosisScreen::SCRIPT, 'before' ) ) );
+	}
+
+	public function test_copy_diagnostics_script_loads_on_the_diagnosis_tab_only(): void {
+		$this->screens->add_menu();
+		$suffix = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );
+
+		foreach ( array( '', 'events', 'log', 'as', 'settings' ) as $tab ) {
+			$_GET['tab'] = $tab;
+			$this->screens->enqueue( $suffix );
+			$this->assertFalse( wp_script_is( CopyDiagnosticsSection::SCRIPT, 'enqueued' ), "Tab: {$tab}" );
+		}
+
+		$_GET['tab'] = 'diagnosis';
+		$this->screens->enqueue( $suffix );
+		$this->assertTrue( wp_script_is( CopyDiagnosticsSection::SCRIPT, 'enqueued' ) );
+		$script = wp_scripts()->registered[ CopyDiagnosticsSection::SCRIPT ];
+		$this->assertStringEndsWith( 'assets/copy-diagnostics.js', $script->src );
+		$this->assertSame( array( 'wp-a11y' ), $script->deps );
 	}
 }
