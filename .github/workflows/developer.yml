@@ -19,10 +19,9 @@ name: developer
 on:
   # Re-saved 2026-12-12 so GitHub re-registers the schedule, which never fired
   # after the workflow was enabled (factory#305). No behaviour change.
-  schedule:
-    # Every 30 minutes (factory#305, DECISIONS row 94: the cadence stays
-    # whatever the idle rate; an idle run is a script and costs nothing).
-    - cron: "11,41 * * * *"
+  # No GitHub cron: the scheduler Worker is the clock (factory DECISIONS row 88;
+  # the other three plugin repos never had one). GitHub's cron fired 4 of ~90
+  # slots here this weekend, outside the Worker's guard (factory#402 round 7).
   workflow_dispatch:
     inputs:
       issue:
