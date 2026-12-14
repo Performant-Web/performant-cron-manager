@@ -81,6 +81,11 @@ export function e2eLeftovers( action: 'scan' | 'state' | 'add-leftover' | 'remov
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/leftovers.php ${ action }` );
 }
 
+/** Test-only cron outage and deliberate notice for the no-nags spec (tests/e2e/fixtures/no-nags.php). */
+export function e2eNoNags( action: 'outage' | 'healthy' | 'nag-on' | 'nag-off' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/no-nags.php ${ action }` );
+}
+
 /** Test-only events and run counter for the Pause spec (tests/e2e/fixtures/pause.php). Returns what it prints. */
 export function e2ePause( action: 'add' | 'remove' | 'state' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/pause.php ${ action }` );
