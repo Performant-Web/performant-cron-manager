@@ -17,7 +17,17 @@ test( 'queue.yml: merged PR, ready label and a change request dispatch developer
 	assert.match( yml, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/, 'fork PRs left out' );
 	assert.match( yml, /github\.event\.label\.name == 'ready'/ );
 	assert.match( yml, /github\.event\.label\.name == 'changes-requested'/, 'the label is the event: the reviewer posts COMMENT reviews' );
-	assert.match( yml, /run: gh workflow run developer\.yml -R "\$GITHUB_REPOSITORY"\n/, 'dispatches with no inputs' );
+	assert.match( yml, /run: gh workflow run developer\.yml -R "\$GITHUB_REPOSITORY" -f cause="\$CAUSE"\n/, 'dispatches with the cause only' );
 	assert.equal( ( yml.match( /gh workflow run/g ) ?? [] ).length, 1 );
-	assert.doesNotMatch( yml, /-f /, 'no event data passed through' );
+	assert.equal( ( yml.match( /-f /g ) ?? [] ).length, 1, 'no other input' );
+} );
+
+// ci#43 §2: the cause is one of three fixed words chosen by the event's kind,
+// so no text an outsider writes reaches the dispatch.
+test( 'queue.yml: cause is merge, ready or changes, from the event kind only', () => {
+	const line = /^ {10}CAUSE: \$\{\{ (.*) \}\}$/m.exec( yml );
+	assert.ok( line, 'CAUSE is set from one expression' );
+	const expr = line[ 1 ];
+	assert.deepEqual( [ ...expr.matchAll( /'([^']*)'/g ) ].map( ( m ) => m[ 1 ] ).sort(), [ 'changes', 'closed', 'issues', 'merge', 'ready' ] );
+	assert.deepEqual( [ ...new Set( expr.match( /github\.[\w.]+/g ) ) ].sort(), [ 'github.event.action', 'github.event_name' ], 'the event kind, never its text' );
 } );
