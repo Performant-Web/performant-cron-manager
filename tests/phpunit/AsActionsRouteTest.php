@@ -16,6 +16,7 @@ use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\CronReader;
 use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\RestController;
+use Performant\CronManager\StoppedAlert;
 use WP_REST_Request;
 use WP_REST_Server;
 use WP_UnitTestCase;
@@ -230,7 +231,8 @@ class AsActionsRouteTest extends WP_UnitTestCase {
 		global $wpdb;
 		$rest = new Rest( 'perfcron-test/v1' );
 		$none = new ActionSchedulerAdapter( static fn(): bool => false );
-		( new RestController( new CronReader(), new OwnerResolver(), new RunLog( $wpdb ), $none ) )->add_to( $rest );
+		$log  = new RunLog( $wpdb );
+		( new RestController( new CronReader(), new OwnerResolver(), $log, $none, new StoppedAlert( $log ) ) )->add_to( $rest );
 		$rest->register_routes();
 
 		$response = $this->get( array( 'status' => 'failed' ), true, 'perfcron-test/v1' );

@@ -17,6 +17,9 @@ use Performant\CronManager\CronReader;
 use Performant\CronManager\LogScreen;
 use Performant\CronManager\OverviewScreen;
 use Performant\CronManager\OwnerResolver;
+use Performant\CronManager\Plugin;
+use Performant\CronManager\SettingsScreen;
+use Performant\CronManager\StoppedAlert;
 use WP_UnitTestCase;
 
 /**
@@ -53,7 +56,8 @@ class AdminScreensTest extends WP_UnitTestCase {
 		return new AdminScreens(
 			new LogScreen( $log ),
 			new ActionSchedulerScreen( new ActionSchedulerAdapter( static fn(): bool => $action_scheduler ) ),
-			new OverviewScreen( new CronReader(), new OwnerResolver(), $log, new ActionSchedulerAdapter( static fn(): bool => false ) )
+			new OverviewScreen( new CronReader(), new OwnerResolver(), $log, new ActionSchedulerAdapter( static fn(): bool => false ) ),
+			new SettingsScreen( Plugin::settings(), new StoppedAlert( $log ) )
 		);
 	}
 

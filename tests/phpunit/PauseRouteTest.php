@@ -17,6 +17,7 @@ use Performant\CronManager\CronReader;
 use Performant\CronManager\EventActions;
 use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\RestController;
+use Performant\CronManager\StoppedAlert;
 use WP_REST_Request;
 use WP_REST_Server;
 use WP_UnitTestCase;
@@ -48,7 +49,7 @@ class PauseRouteTest extends WP_UnitTestCase {
 		$wp_rest_server = new WP_REST_Server();
 		$rest           = new Rest( 'perfcron-test/v1' );
 		$owners         = new OwnerResolver();
-		( new RestController( new CronReader(), $owners, $this->log, new ActionSchedulerAdapter() ) )->add_to( $rest );
+		( new RestController( new CronReader(), $owners, $this->log, new ActionSchedulerAdapter(), new StoppedAlert( $this->log ) ) )->add_to( $rest );
 		( new EventActions( $this->log, $owners ) )->add_to( $rest );
 		$rest->hook();
 		do_action( 'rest_api_init' );
