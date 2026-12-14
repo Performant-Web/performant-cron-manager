@@ -82,7 +82,7 @@ export function e2eLeftovers( action: 'scan' | 'state' | 'add-leftover' | 'remov
 }
 
 /** Test-only cron outage and deliberate notice for the no-nags spec (tests/e2e/fixtures/no-nags.php). */
-export function e2eNoNags( action: 'outage' | 'healthy' | 'nag-on' | 'nag-off' ): void {
+export function e2eNoNags( action: 'outage' | 'fresh' | 'healthy' | 'nag-on' | 'nag-off' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/no-nags.php ${ action }` );
 }
 
