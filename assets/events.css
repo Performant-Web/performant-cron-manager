@@ -155,3 +155,54 @@
 	margin: 4px 0 0;
 	font-size: 1.5em;
 }
+
+/* Diagnosis tab (SPEC §8 F4): the status is a word and an icon; colour only repeats it. */
+.perfcron-checks {
+	max-width: 960px;
+	margin: 0;
+}
+
+.perfcron-check {
+	margin: 0 0 12px;
+	padding: 8px 16px;
+	border: 1px solid #c3c4c7;
+	background: #fff;
+}
+
+.perfcron-check-label {
+	display: inline-block;
+	margin: 8px 12px 8px 0;
+	font-size: 14px;
+}
+
+.perfcron-check p {
+	margin: 4px 0;
+}
+
+.perfcron-check-pass {
+	background: #edfaef;
+	color: #005c12;
+}
+
+.perfcron-check-warn {
+	background: #fcf9e8;
+	color: #614200;
+}
+
+.perfcron-check-fail,
+.perfcron-check-error {
+	background: #fcf0f1;
+	color: #8a2424;
+}
+
+.perfcron-check-details {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 4px 12px;
+	margin: 8px 0;
+}
+
+.perfcron-check-details dd {
+	margin: 0;
+	word-break: break-word;
+}
