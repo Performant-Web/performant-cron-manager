@@ -7,7 +7,7 @@ The shared end-to-end tests every Performant plugin runs. They encode the factor
 | `lifecycle.spec.ts` | activate → every screen → main flow → deactivate → uninstall with a clean `debug.log` and nothing left behind (QUALITY §3.1) |
 | `no-nags.spec.ts` | no notices from us outside our own screens |
 | `menus.spec.ts` | only the menu entries SPEC §9 declares (one Tools submenu) |
-| `no-outbound.spec.ts` | no outbound requests with default settings and consent declined |
+| `no-outbound.spec.ts` | no request of ours to any host but the site itself, on every screen and main flow with default settings |
 | `consent.spec.ts` | nothing sent before opt-in or after opt-out |
 | `security.spec.ts` | every REST route and AJAX action refuses anonymous users, subscribers and missing nonces |
 | `textdomain.spec.ts` | no early text-domain loading notices; strings translatable |

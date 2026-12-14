@@ -90,3 +90,8 @@ export function e2eNoNags( action: 'outage' | 'healthy' | 'nag-on' | 'nag-off' )
 export function e2ePause( action: 'add' | 'remove' | 'state' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/pause.php ${ action }` );
 }
+
+/** Test-only outgoing-request recorder for the no-outbound spec (tests/e2e/fixtures/outbound.php). Returns what it prints. */
+export function e2eOutbound( action: 'install' | 'read' | 'probe' | 'leftovers' | 'remove' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/outbound.php ${ action }` );
+}
