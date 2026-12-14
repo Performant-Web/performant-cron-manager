@@ -54,6 +54,7 @@ class SiteHealthInfoTest extends WP_UnitTestCase {
 	public function tear_down() {
 		remove_all_filters( 'pre_http_request' );
 		remove_all_filters( 'debug_information' );
+		set_current_screen( 'front' );
 		parent::tear_down();
 		global $wpdb;
 		( new RunLog( $wpdb ) )->drop_table();
@@ -163,9 +164,29 @@ class SiteHealthInfoTest extends WP_UnitTestCase {
 		$this->assertSame( array(), apply_filters( 'debug_information', array() ) );
 	}
 
-	public function test_not_hooked_on_front_end_or_rest_requests(): void {
+	public function test_boot_hooks_the_section_on_admin_requests_only(): void {
+		// A front-end request; REST requests are not admin requests either.
 		$this->assertFalse( is_admin() );
-		// The suite boots the plugin as a front-end request; REST requests are not admin requests either.
-		$this->assertFalse( has_filter( 'debug_information' ) );
+		$this->boot_again();
+		$this->assertFalse( has_filter( 'debug_information' ), 'Hooked on a front-end request' );
+
+		set_current_screen( 'site-health' );
+		$this->assertTrue( is_admin() );
+		$this->boot_again();
+		$info = apply_filters( 'debug_information', array() );
+		$this->assertArrayHasKey( SiteHealthInfo::KEY, $info, 'Not hooked on an admin request' );
+		$this->assertArrayHasKey( 'cron_last_tick', $info[ SiteHealthInfo::KEY ]['fields'] );
+	}
+
+	/**
+	 * Run Plugin::boot() again, as the request now looks, with nothing on debug_information.
+	 * The test case restores every hook in tear_down, so the second boot's hooks don't leak.
+	 */
+	private function boot_again(): void {
+		remove_all_filters( 'debug_information' );
+		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
+		$booted->setAccessible( true );
+		$booted->setValue( null, false );
+		Plugin::boot();
 	}
 }
