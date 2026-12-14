@@ -64,16 +64,34 @@ final class DiagnosticsBlock {
 		foreach ( $shared as list( $title, $lines ) ) {
 			array_push( $out, '', '-- ' . $this->sanitise( $title ) . ' --', ...$lines );
 		}
-		foreach ( $this->sections as list( $title, $lines ) ) {
-			array_push( $out, '', '-- ' . $this->sanitise( $title ) . ' --' );
-			foreach ( $lines as $label => $value ) {
-				$out[] = is_int( $label ) ? $this->sanitise( $value ) : $this->line( $label, $value );
+		foreach ( $this->sections() as list( $title, $lines ) ) {
+			array_push( $out, '', '-- ' . $title . ' --' );
+			foreach ( $lines as list( $label, $value ) ) {
+				$out[] = null === $label ? $value : $label . ': ' . $value;
 			}
 		}
 
 		$out[] = '';
 		$out[] = '=== End of diagnostics ===';
 		return implode( "\n", $out ) . "\n";
+	}
+
+	/**
+	 * The sections the plugin added, sanitised as text() prints them: the title, then each line as
+	 * a label (null for a plain line) and a value. For other screens that list the same facts.
+	 *
+	 * @return array<int, array{0: string, 1: array<int, array{0: string|null, 1: string}>}>
+	 */
+	public function sections(): array {
+		$sections = array();
+		foreach ( $this->sections as list( $title, $lines ) ) {
+			$rendered = array();
+			foreach ( $lines as $label => $value ) {
+				$rendered[] = array( is_int( $label ) ? null : $this->sanitise( $label ), $this->sanitise( $value ) );
+			}
+			$sections[] = array( $this->sanitise( $title ), $rendered );
+		}
+		return $sections;
 	}
 
 	/**
