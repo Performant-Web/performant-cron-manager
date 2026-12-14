@@ -11,7 +11,8 @@ name: queue
 #     are free, its dependency may be closed).
 #   - An issue labelled `ready`: there is new work (the picker still checks who
 #     added the label).
-#   - A review submitted on a PR: `changes-requested` is a follow-up.
+#   - A PR labelled `changes-requested` (the reviewer app posts COMMENT reviews
+#     and sets the label, so the label is the event): a follow-up.
 #
 # The scheduler Worker keeps a sparse clock as the fallback for a missed event
 # and for red checks and conflicts the picker resumes. developer.yml's
@@ -25,25 +26,26 @@ name: queue
 
 on:
   pull_request:
-    types: [closed]
+    types: [closed, labeled]
     branches: [main]
   issues:
     types: [labeled]
-  pull_request_review:
-    types: [submitted]
 
 permissions: {}
 
+# No cancel-in-progress: the planner labels ready, priority and size within a
+# second, and cancelling the earlier runs would drop most ready bursts (Fable
+# as Operator, 12-14). Extra dispatches collapse in developer.yml's own queue.
 concurrency:
   group: queue
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   dispatch:
     if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository)
       || (github.event_name == 'issues' && github.event.label.name == 'ready')
-      || (github.event_name == 'pull_request_review' && github.event.review.state == 'changes_requested' && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'changes-requested' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
