@@ -1,0 +1,193 @@
+import { request, type APIRequestContext } from '@playwright/test';
+import { test, expect } from '@wordpress/e2e-test-utils-playwright';
+import { clearDebugLog, e2eNoNags, e2ePerf, ourLogLines, readDebugLog, wpCli } from '../utils/debug-log';
+
+// Org pain suite (factory QUALITY §3 frontend-zero.spec, §5 performance harness). SPEC §6.4, §10
+// rows 1–2, §12 P11: our plugin adds no queries and no measurable time to front-end pages, no
+// queries to admin pages other than ours, and during a cron outage at most one write of its
+// alert state (F8). Each URL is requested with the plugin inactive, then active, after a warm-up,
+// and the medians the harness logged (tests/e2e/fixtures/perf-harness.php) are compared.
+const SLUG = 'performant-cron-manager';
+const FRONT_RUNS = 50;
+const ADMIN_RUNS = 10;
+const TIME_BUDGET_MS = 2;
+const ADMIN_PAGES = [ 'index.php', 'edit.php', 'plugins.php', 'options-general.php', 'tools.php' ];
+
+type Sample = { label: string; url: string; queries: number; query_time: number; memory: number; time: number; writes: string[] };
+type Side = { queries: number; queryTime: number; time: number; memory: number };
+type Row = { url: string; inactive: Side; active: Side };
+
+function median( values: number[] ): number {
+	const sorted = [ ...values ].sort( ( a, b ) => a - b );
+	const mid = Math.floor( sorted.length / 2 );
+	return sorted.length % 2 ? sorted[ mid ] : ( sorted[ mid - 1 ] + sorted[ mid ] ) / 2;
+}
+
+function side( samples: Sample[] ): Side {
+	return {
+		queries: median( samples.map( ( s ) => s.queries ) ),
+		queryTime: median( samples.map( ( s ) => s.query_time ) ),
+		time: median( samples.map( ( s ) => s.time ) ),
+		memory: median( samples.map( ( s ) => s.memory ) ),
+	};
+}
+
+/** The URL's path and query: the URL WordPress prints may name a host the test runner reaches differently. */
+function local( url: string ): string {
+	const { pathname, search } = new URL( url, 'http://site.invalid' );
+	return pathname + search;
+}
+
+function samples(): Sample[] {
+	return JSON.parse( e2ePerf( 'read' ) ) as Sample[];
+}
+
+/** Medians per URL, inactive against active, from the harness log. */
+function rows( paths: string[], logged: Sample[] ): Row[] {
+	return paths.map( ( path ) => {
+		const of = ( label: string ) => logged.filter( ( s ) => s.label === label && s.url === path );
+		const inactive = of( 'inactive' );
+		const active = of( 'active' );
+		expect( inactive.length, `logged inactive requests for ${ path }` ).toBeGreaterThan( 0 );
+		expect( active.length, `logged active requests for ${ path }` ).toBeGreaterThan( 0 );
+		return { url: path, inactive: side( inactive ), active: side( active ) };
+	} );
+}
+
+/** What breaks the budget: added queries, and, when a time budget is given, added median time. */
+function overBudget( table: Row[], timeBudget?: number ): string[] {
+	const failures: string[] = [];
+	for ( const row of table ) {
+		if ( row.active.queries !== row.inactive.queries ) {
+			failures.push( `${ row.url }: ${ row.inactive.queries } → ${ row.active.queries } queries` );
+		}
+		const added = row.active.time - row.inactive.time;
+		if ( timeBudget !== undefined && added > timeBudget ) {
+			failures.push( `${ row.url }: +${ added.toFixed( 2 ) } ms median (budget ${ timeBudget } ms)` );
+		}
+	}
+	return failures;
+}
+
+function table( title: string, data: Row[] ): string {
+	const lines = [
+		`### ${ title }`,
+		'',
+		'| URL | Queries inactive | Queries active | Time inactive (ms) | Time active (ms) | Δ time (ms) | Query time inactive / active (ms) | Peak memory inactive / active (MB) |',
+		'| --- | --: | --: | --: | --: | --: | --: | --: |',
+	];
+	const mb = ( bytes: number ) => ( bytes / 1048576 ).toFixed( 1 );
+	for ( const r of data ) {
+		lines.push(
+			`| \`${ r.url }\` | ${ r.inactive.queries } | ${ r.active.queries } | ${ r.inactive.time.toFixed( 2 ) } | ${ r.active.time.toFixed( 2 ) } | ${ ( r.active.time - r.inactive.time ).toFixed( 2 ) } | ${ r.inactive.queryTime.toFixed( 2 ) } / ${ r.active.queryTime.toFixed( 2 ) } | ${ mb( r.inactive.memory ) } / ${ mb( r.active.memory ) } |`
+		);
+	}
+	return lines.join( '\n' );
+}
+
+async function report( title: string, data: Row[] ): Promise< void > {
+	const body = table( title, data );
+	console.log( body );
+	await test.info().attach( `${ title }.md`, { body, contentType: 'text/markdown' } );
+}
+
+/** One warm-up per path (not logged as a run), then `runs` requests each, labelled for the harness. */
+async function load( context: APIRequestContext, paths: string[], label: string, runs: number ): Promise< void > {
+	for ( const path of paths ) {
+		await context.get( path, { headers: { 'X-Perfcron-Perf': 'warm-up' } } );
+		for ( let i = 0; i < runs; i++ ) {
+			const response = await context.get( path, { headers: { 'X-Perfcron-Perf': label } } );
+			expect( response.status(), `${ label } ${ path }` ).toBe( 200 );
+			expect( response.url(), `${ path } did not redirect (to the login screen)` ).not.toContain( 'wp-login.php' );
+		}
+	}
+}
+
+/** The same paths inactive, then active; returns the medians. The plugin is active afterwards. */
+async function compare( context: APIRequestContext, paths: string[], runs: number ): Promise< Row[] > {
+	e2ePerf( 'reset' );
+	wpCli( `plugin deactivate ${ SLUG }` );
+	await load( context, paths, 'inactive', runs );
+	wpCli( `plugin activate ${ SLUG }` );
+	await load( context, paths, 'active', runs );
+	return rows( paths, samples() );
+}
+
+test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
+	let anonymous: APIRequestContext;
+	let administrator: APIRequestContext;
+	let frontPaths: string[];
+	const adminPaths = ADMIN_PAGES.map( ( page ) => `/wp-admin/${ page }` );
+
+	test.beforeAll( async ( { baseURL } ) => {
+		wpCli( `plugin activate ${ SLUG }` );
+		// Category archives 404 when the stored rewrite rules predate the category taxonomy's.
+		wpCli( 'rewrite flush' );
+		e2ePerf( 'install' );
+		frontPaths = ( JSON.parse( e2ePerf( 'urls' ) ) as string[] ).map( local );
+		anonymous = await request.newContext( { baseURL } );
+		administrator = await request.newContext( { baseURL, storageState: process.env.STORAGE_STATE_PATH } );
+	} );
+
+	test.beforeEach( () => {
+		clearDebugLog();
+	} );
+
+	test.afterEach( () => {
+		e2ePerf( 'probe-off' );
+		e2eNoNags( 'healthy' );
+		wpCli( `plugin activate ${ SLUG }` );
+		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
+	} );
+
+	test.afterAll( async () => {
+		await anonymous?.dispose();
+		await administrator?.dispose();
+		e2ePerf( 'remove' );
+		// The harness, the probe and the log are gone: no perfcron- file in mu-plugins, no log folder.
+		expect( wpCli( 'eval "echo wp_json_encode( glob( WPMU_PLUGIN_DIR . \'/perfcron-e2e-perf*\' ) );"' ).trim() ).toBe( '[]' );
+		expect( wpCli( 'eval "echo is_dir( wp_upload_dir( null, false )[\'basedir\'] . \'/perfcron-perf\' ) ? \'left\' : \'gone\';"' ).trim() ).toBe( 'gone' );
+	} );
+
+	test( `front end: +0 queries and at most ${ TIME_BUDGET_MS } ms median over ${ FRONT_RUNS } requests`, async () => {
+		test.setTimeout( 600_000 );
+		expect( frontPaths ).toHaveLength( 5 );
+		const result = await compare( anonymous, frontPaths, FRONT_RUNS );
+		await report( 'Front end', result );
+		expect( samples().filter( ( s ) => s.label === 'active' && s.writes.length > 0 ) ).toEqual( [] );
+		expect( overBudget( result, TIME_BUDGET_MS ) ).toEqual( [] );
+	} );
+
+	test( 'admin pages other than ours, healthy cron: +0 queries', async () => {
+		test.setTimeout( 300_000 );
+		e2eNoNags( 'fresh' );
+		const result = await compare( administrator, adminPaths, ADMIN_RUNS );
+		await report( 'Admin pages, healthy cron', result );
+		// Nothing of ours is written on these loads either.
+		expect( samples().filter( ( s ) => s.label === 'active' && s.writes.length > 0 ) ).toEqual( [] );
+		expect( overBudget( result ) ).toEqual( [] );
+	} );
+
+	test( 'admin pages during a cron outage: at most one write of the alert state', async () => {
+		test.setTimeout( 300_000 );
+		// Flagging needs a baseline state (created on the first admin load after activation).
+		await load( administrator, [ '/wp-admin/index.php' ], 'warm-up', 1 );
+		e2eNoNags( 'outage' );
+		e2ePerf( 'reset' );
+		await load( administrator, adminPaths, 'outage', ADMIN_RUNS );
+		const writes = samples().flatMap( ( s ) => s.writes.map( ( option ) => `${ s.label } ${ s.url }: ${ option }` ) );
+		console.log( `Writes of ours during the outage:\n${ writes.join( '\n' ) || '(none)' }` );
+		expect( writes.length ).toBeLessThanOrEqual( 1 );
+		expect( writes.every( ( write ) => write.endsWith( ': perfcron_alert_state' ) ) ).toBe( true );
+		// The check did run: the outage is flagged.
+		expect( e2ePerf( 'alert-status' ).trim() ).toBe( 'pending' );
+	} );
+
+	test( 'self-check: one extra get_posts() on init while active fails the query comparison', async () => {
+		test.setTimeout( 120_000 );
+		e2ePerf( 'probe-on' );
+		const result = await compare( anonymous, [ '/' ], 5 );
+		await report( 'Self-check (probe on)', result );
+		expect( overBudget( result ) ).toEqual( [ expect.stringMatching( /^\/: \d+ → \d+ queries$/ ) ] );
+	} );
+} );
