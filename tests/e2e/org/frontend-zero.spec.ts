@@ -6,7 +6,8 @@ import { clearDebugLog, e2eNoNags, e2ePerf, ourLogLines, readDebugLog, wpCli } f
 // rows 1–2, §12 P11: our plugin adds no queries and no measurable time to front-end pages, no
 // queries to admin pages other than ours, and during a cron outage at most one write of its
 // alert state (F8). Each URL is requested with the plugin inactive, then active, after a warm-up,
-// and the medians the harness logged (tests/e2e/fixtures/perf-harness.php) are compared.
+// and the medians the harness logged (tests/e2e/fixtures/perf-harness.php) are compared. The two
+// sides alternate in blocks of 10 requests (see compare()).
 const SLUG = 'performant-cron-manager';
 const FRONT_RUNS = 50;
 const ADMIN_RUNS = 10;
@@ -103,13 +104,20 @@ async function load( context: APIRequestContext, paths: string[], label: string,
 	}
 }
 
-/** The same paths inactive, then active; returns the medians. The plugin is active afterwards. */
+/**
+ * The same paths inactive, then active, in blocks of up to 10 requests per side, so a machine that
+ * slows down during the run (the full suite runs before and after) weighs on both sides alike,
+ * not only on the second. Returns the medians. The plugin is active afterwards.
+ */
 async function compare( context: APIRequestContext, paths: string[], runs: number ): Promise< Row[] > {
 	e2ePerf( 'reset' );
-	wpCli( `plugin deactivate ${ SLUG }` );
-	await load( context, paths, 'inactive', runs );
-	wpCli( `plugin activate ${ SLUG }` );
-	await load( context, paths, 'active', runs );
+	const block = Math.min( runs, 10 );
+	for ( let done = 0; done < runs; done += block ) {
+		wpCli( `plugin deactivate ${ SLUG }` );
+		await load( context, paths, 'inactive', block );
+		wpCli( `plugin activate ${ SLUG }` );
+		await load( context, paths, 'active', block );
+	}
 	return rows( paths, samples() );
 }
 
