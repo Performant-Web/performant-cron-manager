@@ -1,4 +1,9 @@
 name: developer
+# The run's title says why it was dispatched (ci#43 §2): queue.yml
+# passes merge, ready or changes, the scheduler Worker clock, a person hand.
+# Alarms count a clock run that finds work no event dispatched as a missed
+# event; nothing else reads this.
+run-name: developer · ${{ inputs.cause || 'hand' }}
 
 # The developer agent (factory#305 and #301): every 30 minutes, it takes this repo's
 # next issue (the factory#275 queue first, then the oldest `ready`; never
@@ -28,6 +33,10 @@ on:
         description: "Work on this issue instead of the next one: Performant-Web/performant-cron-manager#<number>"
         type: string
         default: ""
+      cause:
+        description: "Why this run: merge, ready, changes (queue.yml), clock (the scheduler Worker) or hand"
+        type: string
+        default: hand
 
 permissions: {}
 
@@ -245,6 +254,11 @@ jobs:
           [ -f /opt/agent-post/agent-report.mjs ] && [ -f artifacts/transcript.jsonl ] || exit 0
           node /opt/agent-post/agent-report.mjs artifacts/transcript.jsonl "$RUN_URL" > "$RUNNER_TEMP/run-report.md"
           cat "$RUNNER_TEMP/run-report.md" >> "$GITHUB_STEP_SUMMARY"
+          # Why the model stopped, as an annotation alarms and heal read by job
+          # (ci#43 §1). None means the model never started. JSON only: a
+          # factory copy older than --stop prints the report instead.
+          stop="$(node /opt/agent-post/agent-report.mjs --stop artifacts/transcript.jsonl | head -n 1 || true)"
+          case "$stop" in '{"stop":'*) echo "::notice title=agent-stop::$stop" ;; esac
 
       - name: Run report on the PR
         if: always()
