@@ -95,3 +95,8 @@ export function e2ePause( action: 'add' | 'remove' | 'state' ): string {
 export function e2eOutbound( action: 'install' | 'read' | 'probe' | 'leftovers' | 'remove' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/outbound.php ${ action }` );
 }
+
+/** Test-only German locale, test translation and early-load switch for the textdomain spec (tests/e2e/fixtures/textdomain.php). Returns what it prints. */
+export function e2eTextdomain( action: 'locale-on' | 'locale-off' | 'early-on' | 'early-off' | 'state' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/textdomain.php ${ action }` );
+}
