@@ -255,7 +255,8 @@ final class RestController {
 	 * Action Scheduler clean-up (F5): one batch per call, so the browser calls again until
 	 * `remaining` is 0 and stopping just means not calling again. The first call fixes `cutoff`;
 	 * later calls send it back, so the set being deleted doesn't grow while it runs. `dry_run`
-	 * only counts, for the confirmation step.
+	 * only counts, for the confirmation step. A sent `cutoff` is clamped to at least one day ago,
+	 * the floor `older_than_days` has, so a client can't reach newer actions through it.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return array<string, mixed>|WP_Error
@@ -266,7 +267,7 @@ final class RestController {
 		}
 		$statuses = (array) $request->get_param( 'statuses' );
 		$days     = (int) ( $request->get_param( 'older_than_days' ) ?? self::CLEANUP_DAYS );
-		$cutoff   = (int) ( $request->get_param( 'cutoff' ) ?? time() - $days * DAY_IN_SECONDS );
+		$cutoff   = min( (int) ( $request->get_param( 'cutoff' ) ?? time() - $days * DAY_IN_SECONDS ), time() - DAY_IN_SECONDS );
 		$deleted  = 0;
 		if ( ! $request->get_param( 'dry_run' ) ) {
 			if ( $this->queue->is_locked() ) {
@@ -274,7 +275,7 @@ final class RestController {
 			}
 			$started = microtime( true );
 			$deleted = $this->queue->cleanup_batch( $statuses, $cutoff );
-			$this->log_cleanup( $started, $deleted );
+			$this->log_cleanup( $started );
 		}
 		return array(
 			'available' => true,
@@ -286,11 +287,12 @@ final class RestController {
 
 	/**
 	 * One run-log row per clean-up batch: every write we make is logged (SPEC §6.1 spirit).
+	 * `error` stays null: a row with it set reads as a failure on the Log tab and in Copy
+	 * diagnostics. The run log has no message column, so the count is in the response only.
 	 *
 	 * @param float $started Start time.
-	 * @param int   $deleted Actions deleted.
 	 */
-	private function log_cleanup( float $started, int $deleted ): void {
+	private function log_cleanup( float $started ): void {
 		$this->log->record(
 			array(
 				'run_id'      => bin2hex( random_bytes( 8 ) ),
@@ -299,8 +301,6 @@ final class RestController {
 				'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
 				'peak_mem_kb' => (int) ( memory_get_peak_usage() / 1024 ),
 				'status'      => 'ok',
-				/* translators: %d: number of Action Scheduler actions. */
-				'error'       => sprintf( _n( 'Deleted %d action', 'Deleted %d actions', $deleted, 'performant-cron-manager' ), $deleted ),
 				'context'     => 'as_cleanup',
 			)
 		);

@@ -207,7 +207,51 @@ class AsCleanupTest extends WP_UnitTestCase {
 		$this->assertNotNull( $row );
 		$this->assertSame( 'action_scheduler_cleanup', $row['hook'] );
 		$this->assertSame( 'ok', $row['status'] );
-		$this->assertMatchesRegularExpression( '/Deleted \d+ action/', $row['error'] );
+		// A row with `error` set reads as a failure on the Log tab and in Copy diagnostics.
+		$this->assertNull( $row['error'] );
+	}
+
+	public function test_a_cutoff_newer_than_one_day_is_clamped(): void {
+		$hour   = $this->action( 'complete', 0 );
+		$twelve = $this->action( 'failed', 0 );
+		global $wpdb;
+		$wpdb->update( $wpdb->prefix . 'actionscheduler_actions', array( 'last_attempt_gmt' => gmdate( 'Y-m-d H:i:s', time() - 12 * HOUR_IN_SECONDS ) ), array( 'action_id' => $twelve ) );
+		$old = $this->action( 'complete', 2 );
+
+		foreach ( array( time() + DAY_IN_SECONDS, time(), time() - HOUR_IN_SECONDS ) as $cutoff ) {
+			$data = $this->post(
+				array(
+					'statuses' => self::FINISHED,
+					'cutoff'   => $cutoff,
+				)
+			)->get_data();
+			$this->assertLessThanOrEqual( time() - DAY_IN_SECONDS, $data['cutoff'] );
+		}
+
+		$this->assertTrue( $this->exists( $hour ), 'an action finished now is kept' );
+		$this->assertTrue( $this->exists( $twelve ), 'an action finished 12 hours ago is kept' );
+		$this->assertFalse( $this->exists( $old ), 'an action finished 2 days ago is deleted' );
+	}
+
+	public function test_resending_the_cutoff_does_not_grow_the_set(): void {
+		$this->action( 'complete', 10 );
+		$first = $this->post(
+			array(
+				'statuses' => array( 'complete' ),
+				'dry_run'  => true,
+			)
+		)->get_data();
+		$this->action( 'complete', 6 );
+
+		$again = $this->post(
+			array(
+				'statuses' => array( 'complete' ),
+				'cutoff'   => $first['cutoff'],
+				'dry_run'  => true,
+			)
+		)->get_data();
+
+		$this->assertSame( $first['remaining'], $again['remaining'] );
 	}
 
 	public function test_refuses_while_a_queue_runner_holds_the_lock(): void {
