@@ -14,8 +14,8 @@ use WP_Error;
 use WP_REST_Request;
 
 /**
- * GET /events (F2), POST /diagnose (F4), GET /as/summary and /as/actions (F5), GET /log and POST /log/repair (F6),
- * POST /alerts/test (F8).
+ * GET /events (F2), POST /diagnose (F4), GET /as/summary, GET /as/actions and POST /as/cleanup (F5),
+ * GET /log and POST /log/repair (F6), POST /alerts/test (F8).
  */
 final class RestController {
 
@@ -28,6 +28,9 @@ final class RestController {
 
 	// GET /as/actions lists (F5).
 	private const AS_LISTS = array( 'past-due', 'failed' );
+
+	// Default clean-up age in days (SPEC §8 F5; Action Scheduler itself keeps 31).
+	private const CLEANUP_DAYS = 7;
 
 	/**
 	 * Create the controller.
@@ -86,6 +89,33 @@ final class RestController {
 					'maxLength' => 191,
 				),
 			) + self::paging()
+		);
+		$rest->route(
+			'/as/cleanup',
+			'POST',
+			'manage_options',
+			array( $this, 'cleanup_actions' ),
+			array(
+				'statuses'        => array(
+					'type'        => 'array',
+					'required'    => true,
+					'minItems'    => 1,
+					'uniqueItems' => true,
+					'items'       => array(
+						'type' => 'string',
+						'enum' => ActionSchedulerAdapter::CLEANUP_STATUSES,
+					),
+				),
+				'older_than_days' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'cutoff'          => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'dry_run'         => array( 'type' => 'boolean' ),
+			)
 		);
 		$rest->route(
 			'/log',
@@ -218,6 +248,61 @@ final class RestController {
 			'per_page'  => $per_page,
 			'pages'     => (int) ceil( $result['total'] / $per_page ),
 			'runs'      => array_map( fn( array $row ): array => $this->present_run( $row, $now ), $result['rows'] ),
+		);
+	}
+
+	/**
+	 * Action Scheduler clean-up (F5): one batch per call, so the browser calls again until
+	 * `remaining` is 0 and stopping just means not calling again. The first call fixes `cutoff`;
+	 * later calls send it back, so the set being deleted doesn't grow while it runs. `dry_run`
+	 * only counts, for the confirmation step. A sent `cutoff` is clamped to at least one day ago,
+	 * the floor `older_than_days` has, so a client can't reach newer actions through it.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public function cleanup_actions( WP_REST_Request $request ): array|WP_Error {
+		if ( ! $this->queue->is_available() ) {
+			return array( 'available' => false );
+		}
+		$statuses = (array) $request->get_param( 'statuses' );
+		$days     = (int) ( $request->get_param( 'older_than_days' ) ?? self::CLEANUP_DAYS );
+		$cutoff   = min( (int) ( $request->get_param( 'cutoff' ) ?? time() - $days * DAY_IN_SECONDS ), time() - DAY_IN_SECONDS );
+		$deleted  = 0;
+		if ( ! $request->get_param( 'dry_run' ) ) {
+			if ( $this->queue->is_locked() ) {
+				return new WP_Error( 'perfcron_as_locked', __( 'Action Scheduler is running its queue right now. Wait a minute, then continue.', 'performant-cron-manager' ), array( 'status' => 409 ) );
+			}
+			$started = microtime( true );
+			$deleted = $this->queue->cleanup_batch( $statuses, $cutoff );
+			$this->log_cleanup( $started );
+		}
+		return array(
+			'available' => true,
+			'deleted'   => $deleted,
+			'remaining' => $this->queue->cleanup_count( $statuses, $cutoff ),
+			'cutoff'    => $cutoff,
+		);
+	}
+
+	/**
+	 * One run-log row per clean-up batch: every write we make is logged (SPEC §6.1 spirit).
+	 * `error` stays null: a row with it set reads as a failure on the Log tab and in Copy
+	 * diagnostics. The run log has no message column, so the count is in the response only.
+	 *
+	 * @param float $started Start time.
+	 */
+	private function log_cleanup( float $started ): void {
+		$this->log->record(
+			array(
+				'run_id'      => bin2hex( random_bytes( 8 ) ),
+				'hook'        => 'action_scheduler_cleanup',
+				'started_at'  => gmdate( 'Y-m-d H:i:s', (int) $started ),
+				'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
+				'peak_mem_kb' => (int) ( memory_get_peak_usage() / 1024 ),
+				'status'      => 'ok',
+				'context'     => 'as_cleanup',
+			)
 		);
 	}
 
