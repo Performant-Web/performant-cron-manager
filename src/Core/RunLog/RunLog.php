@@ -18,13 +18,14 @@ final class RunLog {
 	public const DEFAULT_MAX_AGE_DAYS = 7;
 	public const DEFAULT_MAX_ROWS     = 5000;
 	private const BATCH               = 500;
+	private const INSERT_BATCH        = 100; // Rows per INSERT, so long errors can't pass max_allowed_packet (STANDARDS §4.4).
 	private const VERSION_OPTION      = 'perfcron_db_version';
 
 	// SPEC §9: our own daily event. TickRecorder prunes after each tick; this catches sites where cron rarely runs a hook.
 	public const PRUNE_HOOK = 'perfcron_prune_log';
 
 	/**
-	 * The columns record() accepts.
+	 * The columns record() and record_many() accept, in INSERT order.
 	 *
 	 * @var string[]
 	 */
@@ -118,6 +119,50 @@ final class RunLog {
 		$result   = $this->db->insert( $this->table, $data );
 		$this->db->suppress_errors( $suppress );
 		return 1 === $result;
+	}
+
+	/**
+	 * Store many runs in multi-row INSERTs, at most INSERT_BATCH rows each (SPEC §10: one write per cron
+	 * request). Returns the rows the database reports written: 0 when the table is missing.
+	 *
+	 * @param array<int, array<string, mixed>> $rows Rows as for record().
+	 */
+	public function record_many( array $rows ): int {
+		$columns  = implode( ', ', self::COLUMNS );
+		$written  = 0;
+		$suppress = $this->db->suppress_errors( true );
+		foreach ( array_chunk( $rows, self::INSERT_BATCH ) as $chunk ) {
+			$values = array_filter( array_map( array( $this, 'values_sql' ), $chunk ) );
+			if ( $values ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- each tuple is prepared in values_sql().
+				$written += (int) $this->db->query( "INSERT INTO {$this->table} ({$columns}) VALUES " . implode( ', ', $values ) );
+			}
+		}
+		$this->db->suppress_errors( $suppress );
+		return $written;
+	}
+
+	/**
+	 * One prepared `(…)` tuple in COLUMNS order. A missing key takes the column's DEFAULT, as with
+	 * record(); null is NULL (prepare() would make it ''). Empty when the row has no known key.
+	 *
+	 * @param array<string, mixed> $row A row.
+	 */
+	private function values_sql( array $row ): string {
+		if ( ! array_intersect_key( $row, array_flip( self::COLUMNS ) ) ) {
+			return '';
+		}
+		$sql = array();
+		foreach ( self::COLUMNS as $column ) {
+			if ( ! array_key_exists( $column, $row ) ) {
+				$sql[] = 'DEFAULT';
+			} elseif ( null === $row[ $column ] ) {
+				$sql[] = 'NULL';
+			} else {
+				$sql[] = (string) $this->db->prepare( '%s', $row[ $column ] );
+			}
+		}
+		return '(' . implode( ', ', $sql ) . ')';
 	}
 
 	/**

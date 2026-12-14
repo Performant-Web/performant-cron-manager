@@ -371,6 +371,63 @@ class TickRecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * SPEC §10: 20 hooks, the last ending in a fatal, give the same 20 rows (hook, status, error,
+	 * context) as one record() each did, written in a single INSERT.
+	 */
+	public function test_twenty_hooks_with_a_fatal_are_logged_in_one_insert(): void {
+		$recorder = $this->recorder;
+		$hooks    = array();
+		for ( $i = 0; $i < 20; $i++ ) {
+			$hooks[] = 'perfcron_test_many_' . $i;
+		}
+		add_action(
+			$hooks[19],
+			static function () use ( $recorder ) {
+				$recorder->write(
+					array(
+						'type'    => E_ERROR,
+						'message' => "Call to undefined function it's_gone()",
+						'file'    => '/var/www/wp-content/plugins/demo/demo.php',
+						'line'    => 7,
+					)
+				);
+			}
+		);
+		$this->recorder->watch( $hooks );
+
+		$inserts = array();
+		$count   = static function ( string $sql ) use ( &$inserts ): string {
+			if ( str_starts_with( ltrim( $sql ), 'INSERT INTO' ) && str_contains( $sql, 'perfcron_log' ) ) {
+				$inserts[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		foreach ( $hooks as $hook ) {
+			do_action( $hook ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- test hooks.
+		}
+		remove_filter( 'query', $count );
+
+		$this->assertCount( 1, $inserts, 'The log write is a single INSERT.' );
+		$expected = array();
+		foreach ( $hooks as $i => $hook ) {
+			$expected[ $hook ] = array(
+				'hook'    => $hook,
+				'status'  => 19 === $i ? 'failed' : 'ok',
+				'error'   => 19 === $i ? "Call to undefined function it's_gone() (demo.php:7)" : null,
+				'context' => 'cron',
+			);
+		}
+		$logged = array();
+		foreach ( $this->log->recent( 100 ) as $row ) {
+			$logged[ $row['hook'] ] = array_intersect_key( $row, array_flip( array( 'hook', 'status', 'error', 'context' ) ) );
+		}
+		ksort( $expected );
+		ksort( $logged );
+		$this->assertSame( $expected, $logged );
+	}
+
+	/**
 	 * A hook that exits without a fatal is still logged, as failed, with a plain reason.
 	 */
 	public function test_unfinished_hook_without_a_fatal_is_logged(): void {

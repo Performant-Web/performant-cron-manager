@@ -149,6 +149,123 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Run a callback and return the INSERT statements it sent.
+	 *
+	 * @param callable $run Code to run.
+	 * @return string[]
+	 */
+	private function inserts( callable $run ): array {
+		$seen  = array();
+		$count = static function ( string $sql ) use ( &$seen ): string {
+			if ( str_starts_with( ltrim( $sql ), 'INSERT INTO' ) && str_contains( $sql, 'perfcron_log' ) ) {
+				$seen[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$run();
+		remove_filter( 'query', $count );
+		return $seen;
+	}
+
+	/**
+	 * SPEC §10: a request's rows are written in one statement.
+	 */
+	public function test_record_many_writes_rows_in_one_query(): void {
+		$rows    = array( $this->row( array( 'hook' => 'a' ) ), $this->row( array( 'hook' => 'b' ) ), $this->row( array( 'hook' => 'c' ) ) );
+		$written = null;
+		$sql     = $this->inserts(
+			function () use ( $rows, &$written ) {
+				$written = $this->log->record_many( $rows );
+			}
+		);
+		$this->assertSame( 3, $written );
+		$this->assertCount( 1, $sql );
+		$this->assertEqualsCanonicalizing( array( 'a', 'b', 'c' ), array_column( $this->log->recent( 10 ), 'hook' ) );
+	}
+
+	/**
+	 * At most 100 rows per statement (STANDARDS §4.4), so one statement stays under max_allowed_packet.
+	 */
+	public function test_record_many_writes_at_most_100_rows_per_query(): void {
+		$rows    = array_map( fn( int $i ): array => $this->row( array( 'hook' => "h$i" ) ), range( 1, 250 ) );
+		$written = null;
+		$sql     = $this->inserts(
+			function () use ( $rows, &$written ) {
+				$written = $this->log->record_many( $rows );
+			}
+		);
+		$this->assertSame( 250, $written );
+		$this->assertCount( 3, $sql );
+		$this->assertCount( 250, $this->log->recent( 500 ) );
+	}
+
+	/**
+	 * Values are data: quotes, backslashes and multibyte text come back as written; null stays NULL.
+	 */
+	public function test_record_many_stores_values_exactly(): void {
+		$errors = array( "It's \"quoted\"", 'C:\\path\\to\\file.php \\\' %s %d', 'Échec : 失敗しました 🙈', null );
+		$rows   = array();
+		$now    = time();
+		foreach ( $errors as $i => $error ) {
+			$rows[] = $this->row(
+				array(
+					'hook'       => "h$i",
+					'error'      => $error,
+					'started_at' => gmdate( 'Y-m-d H:i:s', $now - $i ),
+				)
+			);
+		}
+		$this->assertSame( 4, $this->log->record_many( $rows ) );
+		$this->assertSame( $errors, array_column( $this->log->recent( 10 ), 'error' ) );
+	}
+
+	/**
+	 * Missing keys get the table's defaults, as record() gives them; unknown keys are ignored.
+	 */
+	public function test_record_many_fills_missing_keys_with_defaults(): void {
+		$this->assertSame(
+			1,
+			$this->log->record_many(
+				array(
+					array(
+						'hook'       => 'sparse',
+						'started_at' => gmdate( 'Y-m-d H:i:s' ),
+						'unknown'    => 'x',
+					),
+				)
+			)
+		);
+		$row = $this->log->recent( 1 )[0];
+		$this->assertSame( 'sparse', $row['hook'] );
+		$this->assertSame( '', $row['owner'] );
+		$this->assertNull( $row['error'] );
+	}
+
+	/**
+	 * No rows, no query.
+	 */
+	public function test_record_many_with_no_rows_sends_nothing(): void {
+		$written = null;
+		$sql     = $this->inserts(
+			function () use ( &$written ) {
+				$written = $this->log->record_many( array() );
+			}
+		);
+		$this->assertSame( 0, $written );
+		$this->assertSame( array(), $sql );
+	}
+
+	/**
+	 * Cron must not break when the table is gone: 0 rows, and no PHP warning or database error printed.
+	 */
+	public function test_record_many_returns_zero_when_table_missing(): void {
+		$this->log->drop_table();
+		$this->expectOutputString( '' );
+		$this->assertSame( 0, $this->log->record_many( array( $this->row(), $this->row() ) ) );
+	}
+
+	/**
 	 * Old rows go first, then the cap keeps the newest.
 	 */
 	public function test_prune_by_age_then_cap(): void {
