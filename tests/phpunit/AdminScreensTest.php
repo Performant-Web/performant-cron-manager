@@ -14,6 +14,7 @@ use Performant\CronManager\ActionSchedulerScreen;
 use Performant\CronManager\AdminScreens;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\CronReader;
+use Performant\CronManager\DiagnosisScreen;
 use Performant\CronManager\LogScreen;
 use Performant\CronManager\OverviewScreen;
 use Performant\CronManager\OwnerResolver;
@@ -57,12 +58,13 @@ class AdminScreensTest extends WP_UnitTestCase {
 			new LogScreen( $log ),
 			new ActionSchedulerScreen( new ActionSchedulerAdapter( static fn(): bool => $action_scheduler ) ),
 			new OverviewScreen( new CronReader(), new OwnerResolver(), $log, new ActionSchedulerAdapter( static fn(): bool => false ) ),
-			new SettingsScreen( Plugin::settings(), new StoppedAlert( $log ) )
+			new SettingsScreen( Plugin::settings(), new StoppedAlert( $log ) ),
+			new DiagnosisScreen()
 		);
 	}
 
 	public function tear_down() {
-		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
+		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
 			wp_dequeue_script( $handle );
 			wp_deregister_script( $handle );
 		}
@@ -257,7 +259,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 		remove_filter( 'gettext', $translate );
 
 		$this->assertSame( '/performant-cron/v1/events/run', $data['runPath'] );
-		$this->assertSame( '', $data['diagnosisUrl'], 'No Diagnosis tab yet, so no link (#7).' );
+		$this->assertStringEndsWith( 'tools.php?page=performant-cron-manager&tab=diagnosis', $data['diagnosisUrl'], 'Run now\'s fallback links to the Diagnosis tab.' );
 		$keys = array( 'runNow', 'running', 'ranIn', 'failed', 'runError', 'confirm', 'cancel', 'diagnosis' );
 		foreach ( $keys as $key ) {
 			$this->assertArrayHasKey( $key, $data['text'] );
@@ -315,5 +317,40 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->screens->add_menu();
 		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
 		$this->assertContains( 'wp-a11y', wp_scripts()->registered[ AdminScreens::SCRIPT ]->deps );
+	}
+
+	/**
+	 * #182: the Diagnosis tab comes after the list tabs and before Settings (SPEC §9 component 12).
+	 */
+	public function test_diagnosis_tab_is_listed_before_settings(): void {
+		$_GET['tab'] = 'diagnosis';
+		$this->assertSame( 'diagnosis', $this->screens->current_tab() );
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+
+		$this->assertMatchesRegularExpression( '/tab=as"[^>]*>Action Scheduler<\/a><a href="[^"]*tab=diagnosis"[^>]*nav-tab-active[^>]*aria-current="page"[^>]*>Diagnosis<\/a><a href="[^"]*tab=settings"/', $html );
+		$this->assertStringContainsString( 'id="perfcron-diagnose"', $html );
+		$this->assertStringNotContainsString( 'id="perfcron-events"', $html );
+	}
+
+	public function test_diagnosis_script_loads_on_its_tab_only(): void {
+		$this->screens->add_menu();
+		$suffix = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );
+
+		foreach ( array( 'events', 'log', 'as', 'settings' ) as $tab ) {
+			$_GET['tab'] = $tab;
+			$this->screens->enqueue( $suffix );
+			$this->assertFalse( wp_script_is( DiagnosisScreen::SCRIPT, 'enqueued' ), $tab );
+		}
+
+		$_GET['tab'] = 'diagnosis';
+		$this->screens->enqueue( $suffix );
+		$this->assertTrue( wp_script_is( DiagnosisScreen::SCRIPT, 'enqueued' ) );
+		$deps = wp_scripts()->registered[ DiagnosisScreen::SCRIPT ]->deps;
+		foreach ( array( AdminScreens::TABLE_SCRIPT, 'wp-a11y' ) as $dep ) {
+			$this->assertContains( $dep, $deps );
+		}
+		$this->assertStringContainsString( 'perfcronDiagnosis', implode( '', wp_scripts()->get_data( DiagnosisScreen::SCRIPT, 'before' ) ) );
 	}
 }

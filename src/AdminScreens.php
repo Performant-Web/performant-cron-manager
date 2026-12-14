@@ -11,7 +11,7 @@ namespace Performant\CronManager;
  * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Overview (F1, OverviewScreen,
  * server-rendered, the default), Events (F2), filled by assets/events.js from GET /events, Log
  * (F6, LogScreen), only when Action Scheduler is loaded, Action Scheduler (F5,
- * ActionSchedulerScreen), and Settings (F8, SettingsScreen). Only the open tab's script loads;
+ * ActionSchedulerScreen), Diagnosis (F4, DiagnosisScreen) and Settings (F8, SettingsScreen). Only the open tab's script loads;
  * the list tabs load it on top of assets/table.js, the helpers they share.
  */
 final class AdminScreens {
@@ -34,8 +34,9 @@ final class AdminScreens {
 	 * @param ActionSchedulerScreen $as_screen       The Action Scheduler tab.
 	 * @param OverviewScreen        $overview        The Overview tab.
 	 * @param SettingsScreen        $settings_screen The Settings tab.
+	 * @param DiagnosisScreen       $diagnosis       The Diagnosis tab.
 	 */
-	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen, private OverviewScreen $overview, private SettingsScreen $settings_screen ) {}
+	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen, private OverviewScreen $overview, private SettingsScreen $settings_screen, private DiagnosisScreen $diagnosis ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -75,17 +76,19 @@ final class AdminScreens {
 		}
 		wp_register_script( self::TABLE_SCRIPT, $base . 'table.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		$scripts = array(
-			'events'   => array( self::SCRIPT, 'events.js', 'perfcronEvents', $this ),
-			'log'      => array( LogScreen::SCRIPT, 'log.js', 'perfcronLog', $this->log_screen ),
-			'as'       => array( ActionSchedulerScreen::SCRIPT, 'as.js', 'perfcronAs', $this->as_screen ),
-			'settings' => array( SettingsScreen::SCRIPT, 'settings.js', 'perfcronSettings', $this->settings_screen ),
+			'events'    => array( self::SCRIPT, 'events.js', 'perfcronEvents', $this ),
+			'log'       => array( LogScreen::SCRIPT, 'log.js', 'perfcronLog', $this->log_screen ),
+			'as'        => array( ActionSchedulerScreen::SCRIPT, 'as.js', 'perfcronAs', $this->as_screen ),
+			'diagnosis' => array( DiagnosisScreen::SCRIPT, 'diagnosis.js', 'perfcronDiagnosis', $this->diagnosis ),
+			'settings'  => array( SettingsScreen::SCRIPT, 'settings.js', 'perfcronSettings', $this->settings_screen ),
 		);
 
 		list( $handle, $file, $global, $screen ) = $scripts[ $this->current_tab() ];
-		// Events announces a Run now result through wp.a11y.speak(); Settings is a form, not a list.
+		// Events and Diagnosis announce results through wp.a11y.speak(); Settings is a form, not a list.
 		$deps = array(
-			self::SCRIPT           => array( self::TABLE_SCRIPT, 'wp-a11y' ),
-			SettingsScreen::SCRIPT => array( 'wp-api-fetch' ),
+			self::SCRIPT            => array( self::TABLE_SCRIPT, 'wp-a11y' ),
+			DiagnosisScreen::SCRIPT => array( self::TABLE_SCRIPT, 'wp-a11y' ),
+			SettingsScreen::SCRIPT  => array( 'wp-api-fetch' ),
 		)[ $handle ] ?? array( self::TABLE_SCRIPT );
 		wp_enqueue_script( $handle, $base . $file, $deps, PERFCRON_VERSION, true );
 		wp_add_inline_script( $handle, 'window.' . $global . ' = ' . wp_json_encode( $screen->screen_data() ) . ';', 'before' );
@@ -115,7 +118,8 @@ final class AdminScreens {
 		if ( $this->as_screen->is_available() ) {
 			$tabs['as'] = __( 'Action Scheduler', 'performant-cron-manager' );
 		}
-		$tabs['settings'] = __( 'Settings', 'performant-cron-manager' );
+		$tabs['diagnosis'] = __( 'Diagnosis', 'performant-cron-manager' );
+		$tabs['settings']  = __( 'Settings', 'performant-cron-manager' );
 		return $tabs;
 	}
 
@@ -149,7 +153,7 @@ final class AdminScreens {
 
 	/**
 	 * What the script needs: the routes, translated labels and schedule names. `diagnosisUrl` is
-	 * empty until there is a Diagnosis tab (#7) to link Run now's fallback message to.
+	 * the Diagnosis tab, which Run now's fallback message links to.
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -164,7 +168,7 @@ final class AdminScreens {
 			'deletePath'   => '/performant-cron/v1/events/delete',
 			'pausePath'    => '/performant-cron/v1/events/pause',
 			'overdueGrace' => CronReader::overdue_grace(),
-			'diagnosisUrl' => array_key_exists( 'diagnosis', $this->tabs() ) ? $this->tab_url( 'diagnosis' ) : '',
+			'diagnosisUrl' => $this->tab_url( 'diagnosis' ),
 			'perPage'      => 50,
 			'schedules'    => $schedules,
 			'statuses'     => $this->statuses(),
@@ -189,6 +193,8 @@ final class AdminScreens {
 			$this->log_screen->render();
 		} elseif ( 'as' === $tab ) {
 			$this->as_screen->render();
+		} elseif ( 'diagnosis' === $tab ) {
+			$this->diagnosis->render();
 		} elseif ( 'settings' === $tab ) {
 			$this->settings_screen->render();
 		} else {

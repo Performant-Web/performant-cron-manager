@@ -95,7 +95,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue );
 			$settings = new SettingsScreen( self::settings(), $alert );
-			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings ) )->hook();
+			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen() ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
 		}
 
