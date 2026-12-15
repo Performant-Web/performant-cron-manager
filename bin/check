@@ -193,6 +193,7 @@ check_phpunit() {
 # assertion that failed (factory#328). There the failures are printed after the
 # summary, and a test that passed only on its retry is named in a warning, so
 # it gets a `flaky` issue instead of a red run. Locally: one line per check.
+# awk, not sed | head: a closed pipe under pipefail would end the script here.
 e2e_ci_details() {
 	[ -n "${CI:-}" ] || return 0
 	local log="$LOGS/playwright.log" flaky name
@@ -203,7 +204,7 @@ e2e_ci_details() {
 		done <<<"$flaky"
 	fi
 	if [ "$STATUS" != 0 ]; then
-		DETAILS+=("--- Playwright failures, from ${log#"$ROOT"/} (first 150 lines) ---" "$(sed -n '/^ *1) /,$p' "$log" | head -n 150)")
+		DETAILS+=("--- Playwright failures, from ${log#"$ROOT"/} (first 150 lines) ---" "$(awk '/^ *1\) / { f = 1 } f && n < 150 { print; n++ }' "$log" || true)")
 	fi
 }
 
