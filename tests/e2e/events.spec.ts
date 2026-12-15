@@ -77,6 +77,23 @@ test.describe( 'Events screen', () => {
 		await expect( page.getByRole( 'status' ) ).toHaveText( 'No events match these filters.' );
 	} );
 
+	// #226: a core hook a plugin also hooks stays core's, so it keeps the core confirmation.
+	test( 'a core event another plugin also hooks is core, with the other owner as "Also"', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		await page.getByLabel( 'Owner' ).selectOption( 'core' );
+		const row = page.locator( '#perfcron-events tbody tr', { hasText: 'wp_scheduled_delete' } );
+		const owner = row.locator( 'td' ).nth( 1 );
+		await expect( owner ).toContainText( 'WordPress core' );
+		await expect( owner.locator( '.perfcron-muted' ) ).toHaveText( 'Also: Must-use plugin: perfcron-e2e-events.php' );
+
+		await row.getByRole( 'button', { name: 'Pause' } ).click();
+		const dialog = page.getByRole( 'dialog' );
+		await expect( dialog ).toContainText( 'This event belongs to WordPress core.' );
+		await dialog.getByRole( 'button', { name: 'Cancel' } ).click();
+		await expect( dialog ).toHaveCount( 0 );
+		await expect( row ).not.toHaveAttribute( 'data-status', 'paused' );
+	} );
+
 	test( 'shows loading, then an error with a retry when the request fails', async ( { admin, page } ) => {
 		let fail = true;
 		// Plain permalinks put the route in ?rest_route=, encoded; match either form.

@@ -147,15 +147,16 @@ class SafeRunnerRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 'wp_scheduled_delete', $this->log->recent( 1 )[0]['hook'] );
 	}
 
-	public function test_core_hook_with_a_plugin_callback_is_the_plugins(): void {
-		// OwnerResolver: a plugin beats core when both handle the hook, so no confirmation is asked.
+	public function test_core_hook_with_a_plugin_callback_still_needs_confirming(): void {
+		// #226: a hook with a core callback is core's whoever else hooks it, so Run now asks first.
 		add_action( 'wp_scheduled_delete', array( $this, 'record_call' ) );
 
 		$response = $this->run_route( array( 'hook' => 'wp_scheduled_delete' ) );
 
 		remove_action( 'wp_scheduled_delete', array( $this, 'record_call' ) );
-		$this->assertSame( 200, $response->get_status() );
-		$this->assertCount( 1, $this->calls );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'perfcron_confirm_required', $response->get_data()['code'] );
+		$this->assertCount( 0, $this->calls );
 	}
 
 	/**

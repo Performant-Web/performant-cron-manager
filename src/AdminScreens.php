@@ -313,6 +313,8 @@ final class AdminScreens {
 			/* translators: %d: number of seconds. */
 			'every'           => __( 'Every %d seconds', 'performant-cron-manager' ),
 			'noArgs'          => __( 'None', 'performant-cron-manager' ),
+			/* translators: %s: other owners of the hook, such as "Plugin: WooCommerce". */
+			'also'            => __( 'Also: %s', 'performant-cron-manager' ),
 			'oneArg'          => __( '1 argument', 'performant-cron-manager' ),
 			/* translators: %d: number of arguments, 2 or more. */
 			'args'            => __( '%d arguments', 'performant-cron-manager' ),

@@ -217,6 +217,24 @@ class EventsRouteTest extends WP_UnitTestCase {
 		$this->assertSame( array_column( $utc, 'next_run_relative' ), array_column( $events, 'next_run_relative' ), 'Relative phrases come from UTC timestamps.' );
 	}
 
+	/**
+	 * #226: a core hook a plugin also hooks is core's, under the core filter, with the plugin in `also`.
+	 */
+	public function test_a_core_hook_a_plugin_also_hooks_is_listed_under_core_with_also(): void {
+		$plugin = static function (): void {};
+		add_action( 'wp_scheduled_delete', $plugin );
+		wp_schedule_event( time() + 60, 'daily', 'wp_scheduled_delete' );
+		wp_schedule_single_event( time() + 61, 'perfcron_test_handled' );
+
+		$core = $this->get( array( 'owner' => 'core' ) )->get_data();
+		remove_action( 'wp_scheduled_delete', $plugin );
+
+		$this->assertSame( 1, $core['total'] );
+		$this->assertSame( 'wp_scheduled_delete', $core['events'][0]['hook'] );
+		$this->assertSame( 'WordPress core', $core['events'][0]['owner']['label'] );
+		$this->assertSame( array( 'Plugin: Performant Cron Manager' ), $core['events'][0]['owner']['also'] );
+	}
+
 	public function test_a_deactivated_plugins_past_event_is_found_only_under_orphaned(): void {
 		// Its plugin is gone, so nothing handles the hook; it was due an hour ago.
 		wp_schedule_event( time() - HOUR_IN_SECONDS, 'hourly', 'perfcron_test_deactivated' );

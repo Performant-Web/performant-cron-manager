@@ -198,4 +198,25 @@ class PauseRouteTest extends WP_UnitTestCase {
 		$this->assertSame( array(), (array) get_option( EventActions::PAUSED_OPTION, array() ) );
 		$this->assertSame( array(), $this->log->recent( 5 ) );
 	}
+	/**
+	 * #226: pausing a core event a plugin also hooks still needs confirming, as for any core event.
+	 */
+	public function test_pausing_a_core_hook_a_plugin_also_hooks_needs_confirming(): void {
+		$plugin = static function (): void {};
+		add_action( 'wp_scheduled_delete', $plugin );
+		wp_schedule_event( time() + 60, 'daily', 'wp_scheduled_delete' );
+		$request = new WP_REST_Request( 'GET', self::NS . '/events' );
+		$request->set_header( 'X-WP-Nonce', wp_create_nonce( 'wp_rest' ) );
+		$request->set_param( 'search', 'wp_scheduled_delete' );
+		$key = rest_do_request( $request )->get_data()['events'][0]['key'];
+
+		$response = $this->pause( array( 'paused' => true ) + compact( 'key' ) );
+		$paused   = (array) get_option( EventActions::PAUSED_OPTION, array() );
+		remove_action( 'wp_scheduled_delete', $plugin );
+		wp_clear_scheduled_hook( 'wp_scheduled_delete' );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'perfcron_confirm_required', $response->get_data()['code'] );
+		$this->assertSame( array(), $paused );
+	}
 }
