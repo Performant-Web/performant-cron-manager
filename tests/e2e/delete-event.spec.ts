@@ -137,6 +137,19 @@ test.describe( 'Delete an event', () => {
 		} );
 	}
 
+	test( 'the last row: with no next row, focus goes to the caption and the other rows stay', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const rows = await rowsFor( page, 'perfcron_e2e_delete_scalar', 2 );
+
+		await deleteButton( rows.last() ).click();
+		await page.getByRole( 'dialog' ).getByRole( 'button', { name: 'Delete event' } ).click();
+
+		await expect( page.locator( '#perfcron-events-notice' ) ).toHaveText( 'Deleted perfcron_e2e_delete_scalar.' );
+		await expect( rows ).toHaveCount( 1 );
+		await expect( rows.first() ).not.toContainText( 'sibling' );
+		await expect( page.locator( '#perfcron-events caption' ) ).toBeFocused();
+	} );
+
 	test( 'an event that is already gone: the error shows in its row and the row stays', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const rows = await rowsFor( page, 'perfcron_e2e_delete_scalar', 2 );

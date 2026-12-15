@@ -260,17 +260,12 @@
 	}
 
 	// Only this row goes; the rest of the page stays as it is. Focus moves to the next row's first
-	// button (the previous row's on the last), or to the caption once the page is empty.
+	// button, or to the table's caption when there is no next row (#176).
 	function dropRow( tr, message ) {
-		const next = tr.nextElementSibling || tr.previousElementSibling;
+		const next = tr.nextElementSibling;
 		tr.remove();
 		showNotice( message, false );
-		if ( next ) {
-			next.querySelector( 'button' ).focus();
-			return;
-		}
-		table.caption.focus();
-		list.reload();
+		( next ? next.querySelector( 'button' ) : table.caption ).focus();
 	}
 
 	function remove( event, button, result ) {
