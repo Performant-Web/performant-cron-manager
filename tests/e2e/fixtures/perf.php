@@ -6,6 +6,8 @@
  * - install: copy the harness (perf-harness.php) into mu-plugins, with an empty log.
  * - urls: print the five front-end URLs as JSON (home, a post, a page, the post's category, a search).
  * - read: print the logged requests as JSON. reset: empty the log.
+ * - sql <label> <path> [queries]: print the queries of a request logged with that label and path,
+ *   the one whose query count is closest to [queries] when given.
  * - probe-on / probe-off: the self-check's must-use plugin, one get_posts() call on `init`, only
  *   while our plugin is active.
  * - alert-status: print the F8 alert status (perfcron_alert_state's `status`).
@@ -53,9 +55,19 @@ if ( 'urls' === $perfcron_e2e_action ) {
 	return;
 }
 
+$perfcron_e2e_rows = file_exists( $perfcron_e2e_log ) ? array_map( static fn ( $row ) => json_decode( $row, true ), (array) file( $perfcron_e2e_log, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) ) : array();
+
 if ( 'read' === $perfcron_e2e_action ) {
-	$perfcron_e2e_rows = file_exists( $perfcron_e2e_log ) ? file( $perfcron_e2e_log, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) : array();
-	echo wp_json_encode( array_map( static fn ( $row ) => json_decode( $row, true ), (array) $perfcron_e2e_rows ) );
+	// Without the queries themselves, which `sql` prints for one request at a time.
+	echo wp_json_encode( array_map( static fn ( $row ) => array_diff_key( (array) $row, array( 'sql' => true ) ), $perfcron_e2e_rows ) );
+	return;
+}
+
+if ( 'sql' === $perfcron_e2e_action ) {
+	$perfcron_e2e_match = array_filter( $perfcron_e2e_rows, static fn ( $row ) => ( $row['label'] ?? '' ) === ( $args[1] ?? '' ) && ( $row['url'] ?? '' ) === ( $args[2] ?? '' ) );
+	// The request whose query count is closest to the one asked for (the median), else the first.
+	usort( $perfcron_e2e_match, static fn ( $a, $b ) => abs( (int) $a['queries'] - (int) ( $args[3] ?? $a['queries'] ) ) <=> abs( (int) $b['queries'] - (int) ( $args[3] ?? $b['queries'] ) ) );
+	echo wp_json_encode( $perfcron_e2e_match[0]['sql'] ?? array() );
 	return;
 }
 

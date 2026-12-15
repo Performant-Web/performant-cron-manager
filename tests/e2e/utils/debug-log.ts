@@ -124,6 +124,7 @@ export function e2eDelete( action: 'add' | 'remove' | 'list' | 'drop' ): string 
 }
 
 /** Test-only performance harness for the frontend-zero spec (tests/e2e/fixtures/perf.php). Returns what it prints. */
-export function e2ePerf( action: 'install' | 'urls' | 'read' | 'reset' | 'probe-on' | 'probe-off' | 'alert-status' | 'remove' ): string {
-	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/perf.php ${ action }` );
+export function e2ePerf( action: 'install' | 'urls' | 'read' | 'sql' | 'reset' | 'probe-on' | 'probe-off' | 'alert-status' | 'remove', ...args: string[] ): string {
+	const quoted = args.map( ( arg ) => ` '${ arg.replace( /'/g, `'\\''` ) }'` ).join( '' );
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/perf.php ${ action }${ quoted }` );
 }

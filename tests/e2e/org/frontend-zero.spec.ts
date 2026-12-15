@@ -55,11 +55,14 @@ function rows( paths: string[], logged: Sample[] ): Row[] {
 	} );
 }
 
-/** What breaks the budget: added queries, and, when a time budget is given, added median time. */
+/**
+ * What breaks the budget: added queries, and, when a time budget is given, added median time. Fewer
+ * queries while active is not over budget (SPEC §10: nothing *added*); report() shows which ones.
+ */
 function overBudget( table: Row[], timeBudget?: number ): string[] {
 	const failures: string[] = [];
 	for ( const row of table ) {
-		if ( row.active.queries !== row.inactive.queries ) {
+		if ( row.active.queries > row.inactive.queries ) {
 			failures.push( `${ row.url }: ${ row.inactive.queries } → ${ row.active.queries } queries` );
 		}
 		const added = row.active.time - row.inactive.time;
@@ -86,8 +89,31 @@ function table( title: string, data: Row[] ): string {
 	return lines.join( '\n' );
 }
 
+/** The queries one side ran and the other didn't, from a request near each side's median: `+` active only, `-` inactive only. */
+function queryDiff( row: Row ): string[] {
+	const of = ( label: string, side: Side ) =>
+		JSON.parse( e2ePerf( 'sql', label, row.url, String( Math.round( side.queries ) ) ) ) as string[];
+	// Queries in `from` not matched one for one in `other` (a query can run more than once).
+	const minus = ( from: string[], other: string[] ) => {
+		const left = [ ...other ];
+		return from.filter( ( query ) => {
+			const at = left.indexOf( query );
+			if ( at === -1 ) {
+				return true;
+			}
+			left.splice( at, 1 );
+			return false;
+		} );
+	};
+	const inactive = of( 'inactive', row.inactive );
+	const active = of( 'active', row.active );
+	return [ ...minus( active, inactive ).map( ( q ) => `+ ${ q }` ), ...minus( inactive, active ).map( ( q ) => `- ${ q }` ) ];
+}
+
 async function report( title: string, data: Row[] ): Promise< void > {
-	const body = table( title, data );
+	const differ = data.filter( ( row ) => row.active.queries !== row.inactive.queries );
+	const diffs = differ.map( ( row ) => [ '', `#### ${ row.url }: queries that differ`, '', '```', ...queryDiff( row ), '```' ].join( '\n' ) );
+	const body = table( title, data ) + diffs.join( '\n' );
 	console.log( body );
 	await test.info().attach( `${ title }.md`, { body, contentType: 'text/markdown' } );
 }
@@ -197,5 +223,7 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		const result = await compare( anonymous, [ '/' ], 5 );
 		await report( 'Self-check (probe on)', result );
 		expect( overBudget( result ) ).toEqual( [ expect.stringMatching( /^\/: \d+ → \d+ queries$/ ) ] );
+		// The report names the added query.
+		expect( queryDiff( result[ 0 ] ) ).toContainEqual( expect.stringMatching( /^\+ SELECT .*wp_posts/ ) );
 	} );
 } );

@@ -59,8 +59,11 @@ add_action(
 			return;
 		}
 		$query_time = 0.0;
+		$sql        = array();
 		foreach ( (array) $wpdb->queries as $query ) {
 			$query_time += (float) ( $query[1] ?? 0 );
+			// The start of each query, so the spec can show which ones differ when the counts do.
+			$sql[] = substr( (string) preg_replace( '/\s+/', ' ', (string) ( $query[0] ?? '' ) ), 0, 120 );
 		}
 		$entry = array(
 			'label'      => $label,
@@ -70,6 +73,7 @@ add_action(
 			'memory'     => memory_get_peak_usage(),
 			'time'       => round( $time, 3 ),
 			'writes'     => $writes,
+			'sql'        => $sql,
 		);
 		$uploads = wp_upload_dir( null, false );
 		$folder  = trailingslashit( $uploads['basedir'] ) . 'perfcron-perf';
