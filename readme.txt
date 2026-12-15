@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Site links point to performantweb.com.
 * Overview: when it needs attention, it lists why, one line each (each warning with its cause and fix, then each non-zero count). Each non-zero count links to the list behind it, already filtered.
 * Events tab: a new Last run column shows whether each event's latest run failed (with the error's first line), succeeded, was skipped while paused, or had no handler.
 * Log: a run of an event that nothing handles (orphaned) is logged as "No handler", with the reason, no longer as a 0 ms success. The Log's status filter lists it, and it is not counted as a failure. Run now of such an event says the same.
