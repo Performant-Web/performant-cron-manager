@@ -12,6 +12,7 @@ use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_Error;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * GET /events (F2), POST /diagnose (F4), GET /as/summary, GET /as/actions and POST /as/cleanup (F5),
@@ -318,10 +319,11 @@ final class RestController {
 	/**
 	 * List events with owner and status, filtered, one page at a time. `total` counts every match.
 	 *
+	 * The totals are also sent as WordPress's own X-WP-Total and X-WP-TotalPages headers.
+	 *
 	 * @param WP_REST_Request $request Request.
-	 * @return array{total: int, page: int, per_page: int, pages: int, events: array<int, array<string, mixed>>}
 	 */
-	public function list_events( WP_REST_Request $request ): array {
+	public function list_events( WP_REST_Request $request ): WP_REST_Response {
 		$status   = (string) $request->get_param( 'status' );
 		$owner    = (string) $request->get_param( 'owner' );
 		$search   = (string) $request->get_param( 'search' );
@@ -336,13 +338,20 @@ final class RestController {
 			$rows[] = $this->present( $event, $now );
 		}
 
-		return array(
-			'total'    => count( $matches ),
-			'page'     => $page,
-			'per_page' => $per_page,
-			'pages'    => (int) ceil( count( $matches ) / $per_page ),
-			'events'   => $rows,
+		$total    = count( $matches );
+		$pages    = (int) ceil( $total / $per_page );
+		$response = new WP_REST_Response(
+			array(
+				'total'    => $total,
+				'page'     => $page,
+				'per_page' => $per_page,
+				'pages'    => $pages,
+				'events'   => $rows,
+			)
 		);
+		$response->header( 'X-WP-Total', (string) $total );
+		$response->header( 'X-WP-TotalPages', (string) $pages );
+		return $response;
 	}
 
 	/**

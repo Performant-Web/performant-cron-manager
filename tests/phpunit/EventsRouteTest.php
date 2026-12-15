@@ -9,14 +9,22 @@
 
 namespace Performant\CronManager\Tests;
 
+use Performant\CronManager\CronReader;
+use Performant\CronManager\Tests\Fixtures\Builder;
 use WP_REST_Request;
 use WP_REST_Server;
 use WP_UnitTestCase;
+
+require_once dirname( __DIR__ ) . '/fixtures/Builder.php';
 
 /**
  * Covers GET performant-cron/v1/events.
  */
 class EventsRouteTest extends WP_UnitTestCase {
+
+	// Either side of Europe/Berlin's 2027 spring change at 01:00 UTC, as in CronReaderEdgeCasesTest.
+	private const BEFORE_DST = 1806193800; // 2027-03-28 00:30 UTC.
+	private const AFTER_DST  = 1806197400; // 2027-03-28 01:30 UTC.
 
 	public function set_up() {
 		parent::set_up();
@@ -189,6 +197,71 @@ class EventsRouteTest extends WP_UnitTestCase {
 
 	public function test_a_bad_filter_value_is_rejected(): void {
 		$this->assertSame( 400, $this->get( array( 'status' => 'nonsense' ) )->get_status() );
+	}
+
+	/**
+	 * Europe/Berlin moves from CET to CEST at 01:00 UTC on 2027-03-28 (#171, SPEC §12).
+	 */
+	public function test_local_times_follow_the_site_timezone_across_a_dst_change(): void {
+		update_option( 'timezone_string', 'Europe/Berlin' );
+		wp_schedule_single_event( self::BEFORE_DST, 'perfcron_test_handled', array( 'before' ) );
+		wp_schedule_single_event( self::AFTER_DST, 'perfcron_test_handled', array( 'after' ) );
+
+		$events = $this->get()->get_data()['events'];
+		$this->assertSame( '2027-03-28 01:30:00 CET', $events[0]['next_run_local'] );
+		$this->assertSame( '2027-03-28 03:30:00 CEST', $events[1]['next_run_local'] );
+		$this->assertSame( self::AFTER_DST - self::BEFORE_DST, $events[1]['next_run'] - $events[0]['next_run'] );
+
+		update_option( 'timezone_string', 'UTC' );
+		$utc = $this->get()->get_data()['events'];
+		$this->assertSame( array_column( $utc, 'next_run_relative' ), array_column( $events, 'next_run_relative' ), 'Relative phrases come from UTC timestamps.' );
+	}
+
+	public function test_a_deactivated_plugins_past_event_is_found_only_under_orphaned(): void {
+		// Its plugin is gone, so nothing handles the hook; it was due an hour ago.
+		wp_schedule_event( time() - HOUR_IN_SECONDS, 'hourly', 'perfcron_test_deactivated' );
+
+		$event = $this->get()->get_data()['events'][0];
+		$this->assertSame( 'orphaned', $event['status'] );
+		$this->assertSame( 'orphaned', $event['owner']['type'] );
+		$this->assertSame( 1, $this->get( array( 'status' => 'orphaned' ) )->get_data()['total'] );
+		$this->assertSame( 0, $this->get( array( 'status' => 'overdue' ) )->get_data()['total'] );
+		$this->assertSame( 0, $this->get( array( 'status' => 'scheduled' ) )->get_data()['total'] );
+	}
+
+	/**
+	 * SPEC §10, §12: 10,000 events page correctly, well inside the 256 MB admin memory limit.
+	 */
+	public function test_ten_thousand_events_page_correctly_within_memory(): void {
+		$builder = new Builder();
+		$this->assertSame( 10000, $builder->cron_events( 10000 ) );
+		$expected = array_slice( array_column( ( new CronReader() )->events(), 'key' ), 150, 50 );
+		gc_collect_cycles();
+
+		$before = memory_get_usage();
+		if ( function_exists( 'memory_reset_peak_usage' ) ) {
+			memory_reset_peak_usage(); // PHP 8.2+; on 8.0 and 8.1 the peak so far is counted too, which only overstates.
+		}
+		$start    = hrtime( true );
+		$response = $this->get(
+			array(
+				'per_page' => '50',
+				'page'     => '4',
+			)
+		);
+		$ms       = ( hrtime( true ) - $start ) / 1e6;
+		$added    = memory_get_peak_usage() - $before;
+		$builder->reset();
+		fwrite( STDERR, sprintf( "\n[#171] GET /events?per_page=50 on 10,000 events: %.0f ms, %.1f MB peak added\n", $ms, $added / MB_IN_BYTES ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- the PR reports the measurement.
+
+		$data = $response->get_data();
+		$this->assertSame( 10000, $data['total'] );
+		$this->assertSame( '10000', (string) $response->get_headers()['X-WP-Total'] );
+		$this->assertSame( '200', (string) $response->get_headers()['X-WP-TotalPages'] );
+		$this->assertSame( 4, $data['page'] );
+		$this->assertSame( 200, $data['pages'] );
+		$this->assertSame( $expected, array_column( $data['events'], 'key' ) );
+		$this->assertLessThan( 64 * MB_IN_BYTES, $added, sprintf( 'The route added %.1f MB.', $added / MB_IN_BYTES ) );
 	}
 
 	public function test_requires_manage_options(): void {
