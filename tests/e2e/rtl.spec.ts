@@ -107,7 +107,11 @@ for ( const dir of [ 'rtl', 'ltr' ] as const ) {
 			const problems: string[] = [];
 			for ( const tab of found ) {
 				await page.goto( tab.url );
-				await page.waitForLoadState( 'networkidle' );
+				// Web-first waits (QUALITY §8.1 item 4): the screen and this tab's current link are shown.
+				await expect( page.locator( '.wrap.perfcron' ) ).toBeVisible();
+				await expect(
+					page.getByRole( 'navigation', { name: 'Cron Manager screens' } ).getByRole( 'link', { name: tab.label, exact: true } )
+				).toHaveAttribute( 'aria-current', 'page' );
 				expect( ( await direction( page ) ).computed, tab.label ).toBe( dir );
 				const overflow = await page.evaluate( () => document.documentElement.scrollWidth - document.documentElement.clientWidth );
 				if ( overflow > 0 ) {
@@ -118,7 +122,10 @@ for ( const dir of [ 'rtl', 'ltr' ] as const ) {
 				}
 				await test.info().attach( `${ tab.label }-${ dir }`, { body: await page.screenshot( { fullPage: true } ), contentType: 'image/png' } );
 			}
-			test.info().annotations.push( { type: 'checked', description: found.map( ( tab ) => tab.label ).join( ', ' ) } );
+			const checked = found.map( ( tab ) => tab.label ).join( ', ' );
+			test.info().annotations.push( { type: 'checked', description: checked } );
+			// The run log names the tabs, so a missing one (Action Scheduler where it isn't installed) shows.
+			console.log( `rtl.spec checked (${ dir }): ${ checked }` ); // eslint-disable-line no-console
 			expect( problems ).toEqual( [] );
 		} );
 	} );
