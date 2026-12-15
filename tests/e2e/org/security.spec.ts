@@ -167,7 +167,8 @@ test.describe( 'Security', () => {
 		const token = fixture( 'token' );
 		expect( token ).toMatch( /^[0-9a-f]{16}\.[0-9a-f]{64}$/ );
 		const first = state();
-		expect( ( await loopback( token ) ).status ).toBe( 'ok' );
+		// The probe has no handler, so the run is logged as no_handler (#232).
+		expect( ( await loopback( token ) ).status ).toBe( 'no_handler' );
 		const used = state();
 		expect( used.log_rows ).toBe( first.log_rows + 1 );
 

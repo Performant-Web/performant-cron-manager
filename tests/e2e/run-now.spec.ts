@@ -92,9 +92,11 @@ test.describe( 'Run now', () => {
 		await rowFor( page, 'perfcron_e2e_run_ok' );
 	} );
 
+	// wp_scheduled_delete, not wp_version_check: core adds its update hooks' callbacks only outside
+	// admin-ajax, so in the Run now loopback wp_version_check has no handler (#232).
 	test( 'asks before running a core hook; Cancel sends nothing more', async ( { admin, page, requestUtils } ) => {
 		await admin.visitAdminPage( SCREEN );
-		const row = await rowFor( page, 'wp_version_check' );
+		const row = await rowFor( page, 'wp_scheduled_delete' );
 		const button = row.getByRole( 'button', { name: 'Run now' } );
 		const dialog = page.getByRole( 'dialog' );
 		let runRequests = 0;
@@ -114,13 +116,13 @@ test.describe( 'Run now', () => {
 		await expect( button ).toBeFocused();
 		await expect( row.getByRole( 'status' ) ).toHaveText( '' );
 		expect( runRequests ).toBe( 1 );
-		expect( await runsOf( requestUtils, 'wp_version_check' ) ).toEqual( [] );
+		expect( await runsOf( requestUtils, 'wp_scheduled_delete' ) ).toEqual( [] );
 
 		await button.click();
 		await dialog.getByRole( 'button', { name: 'Run now' } ).click();
 		await expect( row.getByRole( 'status' ) ).toHaveText( /^Ran in [\d.,]+ s\./ );
 		expect( runRequests ).toBe( 3 );
-		expect( ( await runsOf( requestUtils, 'wp_version_check' ) ).length ).toBe( 1 );
+		expect( ( await runsOf( requestUtils, 'wp_scheduled_delete' ) ).length ).toBe( 1 );
 	} );
 
 	test( 'has no Run now button for an orphaned event', async ( { admin, page } ) => {
@@ -131,7 +133,7 @@ test.describe( 'Run now', () => {
 
 	test( 'works from the keyboard, and axe-core finds nothing serious', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
-		const row = await rowFor( page, 'wp_version_check' );
+		const row = await rowFor( page, 'wp_scheduled_delete' );
 		const button = row.getByRole( 'button', { name: 'Run now' } );
 		const dialog = page.getByRole( 'dialog' );
 

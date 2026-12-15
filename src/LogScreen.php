@@ -86,13 +86,14 @@ final class LogScreen {
 	 */
 	private function statuses(): array {
 		return array(
-			'ok'      => __( 'Succeeded', 'performant-cron-manager' ),
-			'failed'  => __( 'Failed', 'performant-cron-manager' ),
-			'skipped' => __( 'Skipped (paused)', 'performant-cron-manager' ),
-			'deleted' => __( 'Deleted', 'performant-cron-manager' ),
-			'edited'  => __( 'Edited', 'performant-cron-manager' ),
-			'paused'  => __( 'Paused', 'performant-cron-manager' ),
-			'resumed' => __( 'Resumed', 'performant-cron-manager' ),
+			'ok'         => __( 'Succeeded', 'performant-cron-manager' ),
+			'failed'     => __( 'Failed', 'performant-cron-manager' ),
+			'no_handler' => __( 'No handler', 'performant-cron-manager' ),
+			'skipped'    => __( 'Skipped (paused)', 'performant-cron-manager' ),
+			'deleted'    => __( 'Deleted', 'performant-cron-manager' ),
+			'edited'     => __( 'Edited', 'performant-cron-manager' ),
+			'paused'     => __( 'Paused', 'performant-cron-manager' ),
+			'resumed'    => __( 'Resumed', 'performant-cron-manager' ),
 		);
 	}
 

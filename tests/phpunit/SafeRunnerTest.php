@@ -166,6 +166,22 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->calls );
 	}
 
+	/**
+	 * #232: Run now of a hook nothing handles says so, in the answer and the log, and isn't a failure.
+	 */
+	public function test_run_now_of_an_orphaned_hook_is_no_handler(): void {
+		$this->serve_loopback();
+
+		$result = $this->runner->run( 'perfcron_test_orphan_run', array() );
+
+		$this->assertSame( 'no_handler', $result['status'] );
+		$this->assertSame( 'Nothing handles this event: no plugin or theme added a callback.', $result['error'] );
+		$row = $this->log->recent( 1 )[0];
+		$this->assertSame( 'perfcron_test_orphan_run', $row['hook'] );
+		$this->assertSame( 'no_handler', $row['status'] );
+		$this->assertSame( $result['error'], $row['error'] );
+	}
+
 	public function test_consumed_token_with_no_response_does_not_run_twice(): void {
 		// The loopback started the hook (token consumed) but the response never came back.
 		add_filter(
