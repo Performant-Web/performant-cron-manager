@@ -243,7 +243,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$report = Diagnosis::for_site()->run();
 		$by_id  = array_column( $report['checks'], null, 'id' );
 
-		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick', 'spawn' ), array_keys( $by_id ) );
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick', 'traffic', 'spawn' ), array_keys( $by_id ) );
 		$this->assertSame( 'fail', $by_id['last_tick']['status'] );
 	}
 
@@ -259,7 +259,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 
 		$report = Diagnosis::for_site( false )->run();
 
-		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick' ), array_column( $report['checks'], 'id' ) );
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick', 'traffic' ), array_column( $report['checks'], 'id' ) );
 		$this->assertSame( 0, $requests );
 	}
 
