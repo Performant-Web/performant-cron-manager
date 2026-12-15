@@ -182,8 +182,9 @@
 			if ( answer.context === 'run_now_inline' ) {
 				result.append( ' ', withDiagnosisLink( answer.message ) );
 			}
-		} else if ( answer.status === 'unknown' ) {
-			result.append( answer.message );
+		} else if ( answer.status === 'unknown' || answer.status === 'no_handler' ) {
+			// No handler is not a failure (#232): its error says nothing handles the event.
+			result.append( answer.error || answer.message );
 		} else {
 			showFailure( result, format( text.failed, answer.error || answer.message ) );
 			return;

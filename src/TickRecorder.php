@@ -229,18 +229,46 @@ final class TickRecorder {
 	}
 
 	/**
-	 * Last callback on a watched hook: the run succeeded, or was skipped because it is paused.
+	 * Last callback on a watched hook: the run succeeded, was skipped because it is paused, or had no handler.
 	 */
 	public function finish(): void {
 		$hook    = (string) current_filter();
 		$skipped = $this->guard->release( $hook );
 		for ( $i = count( $this->running ) - 1; $i >= 0; $i-- ) {
 			if ( $this->running[ $i ][0] === $hook ) {
-				$this->add_row( $hook, $this->running[ $i ][1], $skipped ? 'skipped' : 'ok', $skipped ? __( 'Paused: its callbacks did not run.', 'performant-cron-manager' ) : null );
+				if ( $skipped ) {
+					$this->add_row( $hook, $this->running[ $i ][1], 'skipped', __( 'Paused: its callbacks did not run.', 'performant-cron-manager' ) );
+				} elseif ( $this->has_no_handler( $hook ) ) {
+					$this->add_row( $hook, $this->running[ $i ][1], 'no_handler', self::no_handler_error() );
+				} else {
+					$this->add_row( $hook, $this->running[ $i ][1], 'ok', null );
+				}
 				array_splice( $this->running, $i, 1 );
 				return;
 			}
 		}
+	}
+
+	/**
+	 * Whether nothing but our bookends ran on the hook (SPEC §8 F2, F6). The owner was resolved during
+	 * this cron request, so a callback added only in cron counts; one added after watch() counts too.
+	 *
+	 * @param string $hook Hook that finished.
+	 */
+	private function has_no_handler( string $hook ): bool {
+		if ( 'orphaned' !== ( $this->owner_of[ $hook ]['type'] ?? '' ) ) {
+			return false;
+		}
+		$callbacks = isset( $GLOBALS['wp_filter'][ $hook ] ) ? $GLOBALS['wp_filter'][ $hook ]->callbacks : array();
+		// Our start and finish are the only two left when nothing else was added.
+		return array_sum( array_map( 'count', $callbacks ) ) <= 2;
+	}
+
+	/**
+	 * The error stored with a no_handler row; SafeRunner uses it too.
+	 */
+	public static function no_handler_error(): string {
+		return __( 'Nothing handles this event: no plugin or theme added a callback.', 'performant-cron-manager' );
 	}
 
 	/**
@@ -297,7 +325,7 @@ final class TickRecorder {
 	 *
 	 * @param string      $hook    Hook name.
 	 * @param float       $started Start time.
-	 * @param string      $status  ok, skipped or failed.
+	 * @param string      $status  ok, no_handler, skipped or failed.
 	 * @param string|null $error   Error message.
 	 */
 	private function add_row( string $hook, float $started, string $status, ?string $error ): void {

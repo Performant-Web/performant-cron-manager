@@ -205,6 +205,7 @@ final class SafeRunner {
 			'error' => '',
 		);
 		$this->log_fatal_on_shutdown( $hook, $context, $started, $state );
+		$orphaned = 'orphaned' === $this->owners->resolve( $hook )['type'];
 
 		try {
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Running a cron hook is the point.
@@ -213,9 +214,15 @@ final class SafeRunner {
 			$state['error'] = sprintf( '%s: %s (%s:%d)', get_class( $e ), $e->getMessage(), basename( $e->getFile() ), $e->getLine() );
 		}
 		$state['done'] = true;
+		$status        = '' === $state['error'] ? 'ok' : 'failed';
+		// Nothing handled it (#232): say so rather than report a 0 ms success.
+		if ( $orphaned && 'ok' === $status && ! has_action( $hook ) ) {
+			$status         = 'no_handler';
+			$state['error'] = TickRecorder::no_handler_error();
+		}
 
 		$result = array(
-			'status'      => '' === $state['error'] ? 'ok' : 'failed',
+			'status'      => $status,
 			'context'     => $context,
 			'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			'error'       => $state['error'],

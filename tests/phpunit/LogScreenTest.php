@@ -96,6 +96,7 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertSame( '/performant-cron/v1/log', $data['path'] );
 		$this->assertSame( 'Failed', $data['statuses']['failed'] );
 		$this->assertSame( 'Skipped (paused)', $data['statuses']['skipped'] );
+		$this->assertSame( 'No handler', $data['statuses']['no_handler'] );
 		foreach ( array( 'loading', 'error', 'unavailable', 'empty', 'noMatch', 'notRecorded' ) as $key ) {
 			$this->assertArrayHasKey( $key, $data['text'] );
 		}

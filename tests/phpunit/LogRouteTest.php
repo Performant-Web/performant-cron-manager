@@ -136,6 +136,20 @@ class LogRouteTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'a_hook' ), array_column( $data['runs'], 'hook' ) );
 	}
 
+	/**
+	 * #232: a no-handler run can be filtered for, and is not counted as a failure.
+	 */
+	public function test_filters_by_no_handler_which_is_not_a_failure(): void {
+		$this->add( 'orphan_hook', 'no_handler', 60 );
+		$this->add( 'a_hook', 'ok', 120 );
+
+		$data = $this->get( array( 'status' => 'no_handler' ) )->get_data();
+
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame( array( 'orphan_hook' ), array_column( $data['runs'], 'hook' ) );
+		$this->assertSame( 0, $this->log->failures_since( time() - HOUR_IN_SECONDS ) );
+	}
+
 	public function test_missing_table_says_unavailable(): void {
 		$this->log->drop_table();
 
