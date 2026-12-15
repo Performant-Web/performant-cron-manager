@@ -3,10 +3,11 @@ import { clearDebugLog, e2eCliCron, ourLogLines, readDebugLog, wpCli } from './u
 
 // SPEC §8 F6, §12: a server cron that runs `wp cron event run --due-now` (with DISABLE_WP_CRON) is
 // recorded like a cron request, with context `cli`, and counts as a tick, so the site shows green.
-// Running one hook by hand is logged but is not a tick.
+// Running one hook by hand is logged but is not a tick. An exception is logged with its class and
+// file:line, as cron and Run now log it (#231).
 const SLUG = 'performant-cron-manager';
 
-type State = { last_tick: number; rows: { hook: string; context: string; status: string }[] };
+type State = { last_tick: number; rows: { hook: string; context: string; status: string; error: string | null }[] };
 
 const state = (): State => JSON.parse( e2eCliCron( 'state' ) ) as State;
 
@@ -54,8 +55,20 @@ test.describe( 'wp cron event run', () => {
 		expect( wpCli( 'cron event run perfcron_e2e_cli_one' ) ).toContain( 'Executed a total of 1 cron event.' );
 
 		const after = state();
-		expect( after.rows ).toEqual( [ { hook: 'perfcron_e2e_cli_one', context: 'cli', status: 'ok' } ] );
+		expect( after.rows ).toEqual( [ { hook: 'perfcron_e2e_cli_one', context: 'cli', status: 'ok', error: null } ] );
 		expect( after.last_tick ).toBe( before.last_tick );
 		expect( status().problems ).toContain( 'last_tick' );
+	} );
+
+	test( 'an exception thrown by the hook is logged with its class, message and file:line', () => {
+		wpCli( 'cron event run perfcron_e2e_cli_throws' );
+		// PHP or WP-CLI reports the uncaught exception too; that line is the test's, not a plugin notice.
+		clearDebugLog();
+
+		const rows = state().rows;
+		expect( rows ).toEqual( [ expect.objectContaining( { hook: 'perfcron_e2e_cli_throws', context: 'cli', status: 'failed' } ) ] );
+		const [ first ] = ( rows[ 0 ].error ?? '' ).split( '\n' );
+		expect( first ).toMatch( /^RuntimeException: perfcron e2e sync failed \(perfcron-e2e-cli-cron\.php:\d+\)$/ );
+		expect( rows[ 0 ].error ).not.toContain( 'The request ended' );
 	} );
 } );

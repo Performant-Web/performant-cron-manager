@@ -7,7 +7,9 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Core\RunLog\ErrorFormat;
 use Performant\CronManager\Core\RunLog\RunLog;
+use Throwable;
 
 /**
  * Does nothing outside cron requests and WP-CLI (SPEC §6.4). In a cron request, it stores the tick
@@ -18,13 +20,6 @@ use Performant\CronManager\Core\RunLog\RunLog;
 final class TickRecorder {
 
 	public const LAST_TICK_OPTION = 'perfcron_last_tick';
-
-	/**
-	 * Error types that end the request.
-	 *
-	 * @var int[]
-	 */
-	private const FATAL_TYPES = array( E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_PARSE, E_RECOVERABLE_ERROR );
 
 	/**
 	 * Hooks still running, innermost last: each is [hook, start time].
@@ -67,6 +62,20 @@ final class TickRecorder {
 	 * @var bool
 	 */
 	private bool $recording = false;
+
+	/**
+	 * Under WP-CLI: the exception that left a running hook.
+	 *
+	 * @var Throwable|null
+	 */
+	private ?Throwable $uncaught = null;
+
+	/**
+	 * The exception handler set before ours, called after we keep the exception.
+	 *
+	 * @var callable|null
+	 */
+	private $previous_handler = null;
 
 	/**
 	 * Holds paused events' callbacks back during their run (SPEC §9 component 3).
@@ -130,6 +139,8 @@ final class TickRecorder {
 		$all           = ! empty( $flags['all'] );
 		$this->context = 'cli';
 		$this->start_recording( ! $hooks && ( $due_now || $all ) );
+		// WP-CLI handles an uncaught exception itself, so error_get_last() is empty at shutdown: keep it here.
+		$this->previous_handler = set_exception_handler( array( $this, 'keep_uncaught' ) );
 
 		// The hooks it will run: the due ones for --due-now (only those named, if any), all for --all, else the named ones.
 		$watch = ( $due_now || $all ) ? $this->scheduled_hooks( $due_now ) : array_map( 'strval', $hooks );
@@ -138,6 +149,23 @@ final class TickRecorder {
 		}
 		$exclude = explode( ',', (string) ( $flags['exclude'] ?? '' ) );
 		$this->watch( array_values( array_diff( $watch, $exclude ) ) );
+	}
+
+	/**
+	 * Exception handler during a `wp cron event run`: keep the exception for the running hook, then
+	 * pass it to the previous handler, or rethrow it so PHP reports it as it would have.
+	 *
+	 * @param Throwable $error The uncaught exception.
+	 * @throws Throwable When no other handler was set.
+	 */
+	public function keep_uncaught( Throwable $error ): void {
+		if ( $this->running ) {
+			$this->uncaught = $error;
+		}
+		if ( null === $this->previous_handler ) {
+			throw $error;
+		}
+		( $this->previous_handler )( $error );
 	}
 
 	/**
@@ -272,8 +300,10 @@ final class TickRecorder {
 	 */
 	public function write( ?array $last_error ): void {
 		$error = __( 'The request ended before this hook finished (exit, die or a timeout).', 'performant-cron-manager' );
-		if ( null !== $last_error && in_array( $last_error['type'], self::FATAL_TYPES, true ) ) {
-			$error = sprintf( '%s (%s:%d)', $last_error['message'], basename( $last_error['file'] ), $last_error['line'] );
+		if ( null !== $this->uncaught ) {
+			$error = ErrorFormat::from_throwable( $this->uncaught );
+		} elseif ( ErrorFormat::is_fatal( $last_error ) ) {
+			$error = ErrorFormat::from_last_error( $last_error );
 		}
 		$this->close_emptied();
 		// The innermost hook gets the fatal; any outer hook was interrupted by it.

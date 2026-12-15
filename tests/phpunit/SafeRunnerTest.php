@@ -10,6 +10,7 @@ namespace Performant\CronManager\Tests;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\SafeRunner;
+use Performant\CronManager\TickRecorder;
 use WP_UnitTestCase;
 
 /**
@@ -155,6 +156,42 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$row = $this->log->recent( 1 )[0];
 		$this->assertSame( 'failed', $row['status'] );
 		$this->assertStringContainsString( 'boom', $row['error'] );
+	}
+
+	/**
+	 * The same throwing hook stores the same first line from Run now as from cron, where PHP's
+	 * "Uncaught …" fatal reaches the shutdown handler (#231).
+	 */
+	public function test_run_now_and_cron_log_an_exception_alike(): void {
+		add_action(
+			self::HOOK,
+			static function () {
+				throw new \RuntimeException( 'boom' );
+			}
+		);
+		$this->block_loopback();
+		$this->runner->run( self::HOOK, array() );
+		$run_now = (string) $this->log->recent( 1 )[0]['error'];
+
+		$recorder = new TickRecorder( $this->log, new OwnerResolver() );
+		$recorder->watch( array( self::HOOK ) );
+		try {
+			do_action( self::HOOK ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- The test hook, perfcron_test_hook.
+		} catch ( \RuntimeException $e ) {
+			$recorder->write(
+				array(
+					'type'    => E_ERROR,
+					'message' => 'Uncaught ' . $e . "\n  thrown",
+					'file'    => $e->getFile(),
+					'line'    => $e->getLine(),
+				)
+			);
+		}
+		$cron = (string) $this->log->recent( 1 )[0]['error'];
+
+		$this->assertMatchesRegularExpression( '/^RuntimeException: boom \(SafeRunnerTest\.php:\d+\)$/', strtok( $run_now, "\n" ) );
+		$this->assertSame( strtok( $run_now, "\n" ), strtok( $cron, "\n" ) );
+		$this->assertStringContainsString( "\nStack trace:\n", $run_now );
 	}
 
 	public function test_token_is_one_time_and_signed(): void {

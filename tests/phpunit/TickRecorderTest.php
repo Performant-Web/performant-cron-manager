@@ -234,6 +234,45 @@ class TickRecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Under WP-CLI an exception thrown by a hook reaches the exception handler, not error_get_last():
+	 * the recorder keeps it for the running hook and logs it, then hands it to the previous handler (#231).
+	 */
+	public function test_cli_uncaught_exception_is_logged_and_passed_on(): void {
+		$passed_on = array();
+		set_exception_handler(
+			static function ( \Throwable $e ) use ( &$passed_on ) {
+				$passed_on[] = $e;
+			}
+		);
+		$recorder = $this->recorder;
+		$thrown   = new \RuntimeException( 'sync failed' );
+		add_action(
+			'perfcron_test_throws',
+			static function () use ( $recorder, $thrown ) {
+				// What PHP does when the throw leaves the command: call the handler, then shut down.
+				$handler = set_exception_handler( null );
+				restore_exception_handler();
+				$handler( $thrown );
+				$recorder->write( null );
+			}
+		);
+		try {
+			$this->recorder->start_cli_run( array( 'perfcron_test_throws' ), array() );
+			do_action( 'perfcron_test_throws' );
+		} finally {
+			restore_exception_handler();
+			restore_exception_handler();
+		}
+
+		$this->assertSame( array( $thrown ), $passed_on );
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'failed', $rows[0]['status'] );
+		$this->assertSame( sprintf( 'RuntimeException: sync failed (TickRecorderTest.php:%d)', $thrown->getLine() ), strtok( (string) $rows[0]['error'], "\n" ) );
+		$this->assertStringContainsString( "\nStack trace:\n", (string) $rows[0]['error'] );
+	}
+
+	/**
 	 * A due hook is bookended; a hook that isn't due yet is left alone.
 	 */
 	public function test_watches_only_due_hooks(): void {

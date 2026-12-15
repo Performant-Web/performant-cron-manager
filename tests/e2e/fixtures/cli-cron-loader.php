@@ -2,7 +2,8 @@
 /**
  * Must-use plugin for tests/e2e/cli-cron.spec.ts (test-only). Copied into the tests site's
  * wp-content/mu-plugins by tests/e2e/fixtures/cli-cron.php: the site runs cron only from
- * `wp cron event run`, as on a host with a server cron, and the spec's two hooks do a little work.
+ * `wp cron event run`, as on a host with a server cron, and the spec's two hooks do a little work;
+ * a third throws, as a plugin's sync might.
  *
  * @package Performant\CronManager
  */
@@ -20,3 +21,9 @@ if ( wp_doing_cron() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
 
 add_action( 'perfcron_e2e_cli_one', static fn() => usleep( 1000 ) );
 add_action( 'perfcron_e2e_cli_two', static fn() => usleep( 1000 ) );
+add_action(
+	'perfcron_e2e_cli_throws',
+	static function () {
+		throw new RuntimeException( 'perfcron e2e sync failed' );
+	}
+);

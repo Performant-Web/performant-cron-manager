@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Log: an exception is logged the same way whether cron, a WP-CLI server cron or Run now ran the hook: its class, message and file:line, then the stack trace. `wp cron event run` now logs the real exception instead of "The request ended before this hook finished".
 * Events tab: a WordPress core event that a plugin also hooks (such as `wp_scheduled_delete` with WooCommerce) is shown as WordPress core, with the plugin on an "Also:" line, is listed under the core owner filter, and asks for confirmation before Pause, Run now, Edit or Delete, like every core event.
 * Every error our screens show links to Copy diagnostics: the Overview header when it needs attention or cron is not working, and the error state of the Events, Log and Action Scheduler lists.
 * Events tab: every event that still has a handler has a Delete button. The confirmation lists exactly what goes (hook, arguments, next run, recurrence) and says when the plugin, theme or WordPress core may schedule it again; the deletion is written to the log.
