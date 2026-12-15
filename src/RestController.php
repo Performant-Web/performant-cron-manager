@@ -61,8 +61,9 @@ final class RestController {
 					'enum' => self::STATUSES,
 				),
 				'owner'  => array(
-					'type' => 'string',
-					'enum' => self::OWNERS,
+					'type'    => 'string',
+					// A type, or one plugin, theme or mu-plugin as `<type>:<slug>` (#233).
+					'pattern' => '^(?:' . implode( '|', self::OWNERS ) . '|(?:' . implode( '|', CronReader::OWNER_TYPES ) . '):[^:/\\\\]+)$',
 				),
 				'search' => array( 'type' => 'string' ),
 			) + self::paging()
@@ -330,7 +331,8 @@ final class RestController {
 		$page     = max( 1, (int) ( $request->get_param( 'page' ) ?? 1 ) );
 		$per_page = (int) ( $request->get_param( 'per_page' ) ?? self::PER_PAGE );
 		$now      = time();
-		$matches  = $this->reader->matching( $this->resolver, $now, $status, $owner, $search );
+		$all      = $this->reader->described( $this->resolver, $now );
+		$matches  = CronReader::filter( $all, $status, $owner, $search );
 
 		// Only the requested page is formatted: dates and relative phrases are the costly part.
 		$slice = array_slice( $matches, ( $page - 1 ) * $per_page, $per_page );
@@ -349,6 +351,14 @@ final class RestController {
 				'per_page' => $per_page,
 				'pages'    => $pages,
 				'events'   => $rows,
+				'owners'   => array_map(
+					static fn( array $owner ) => array(
+						'value' => $owner['value'],
+						'label' => $owner['label'],
+						'count' => $owner['count'],
+					),
+					CronReader::owners( $all )
+				),
 			)
 		);
 		$response->header( 'X-WP-Total', (string) $total );

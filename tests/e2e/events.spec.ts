@@ -77,6 +77,27 @@ test.describe( 'Events screen', () => {
 		await expect( page.getByRole( 'status' ) ).toHaveText( 'No events match these filters.' );
 	} );
 
+	// #233: the Owner filter offers each plugin with events, and search covers the owner's name.
+	test( 'filters by one plugin, and finds a plugin\'s events by its name', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const rows = page.locator( '#perfcron-events tbody tr' );
+		const owner = page.getByLabel( 'Owner' );
+		const ours = owner.locator( 'optgroup[label="Plugins"] option[value="plugin:performant-cron-manager"]' );
+		await expect( ours ).toHaveText( /^Plugin: Performant Cron Manager \(\d+\)$/ );
+
+		await owner.selectOption( 'plugin:performant-cron-manager' );
+		await expect( rows.filter( { hasText: 'perfcron_prune_log' } ) ).toBeVisible();
+		await expect( rows.filter( { hasNotText: 'Plugin: Performant Cron Manager' } ) ).toHaveCount( 0 );
+		await expect( rows.filter( { hasText: 'wp_version_check' } ) ).toHaveCount( 0 );
+		await expect( owner ).toHaveValue( 'plugin:performant-cron-manager' );
+
+		await owner.selectOption( '' );
+		await page.getByLabel( 'Search hooks' ).fill( 'performant cron' );
+		await page.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows.filter( { hasText: 'perfcron_check_stopped' } ) ).toBeVisible();
+		await expect( rows.filter( { hasNotText: 'Plugin: Performant Cron Manager' } ) ).toHaveCount( 0 );
+	} );
+
 	// #226: a core hook a plugin also hooks stays core's, so it keeps the core confirmation.
 	test( 'a core event another plugin also hooks is core, with the other owner as "Also"', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );

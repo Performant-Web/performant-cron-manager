@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Events tab: the Owner filter lists each plugin, theme and must-use plugin that has events, with its count, so you can see one plugin's events. Search finds events by their owner's name too ("WooCommerce" finds all of its events), on the screen and in `wp performant-cron events --search`.
 * Site links point to performantweb.com.
 * Overview: when it needs attention, it lists why, one line each (each warning with its cause and fix, then each non-zero count). Each non-zero count links to the list behind it, already filtered.
 * Events tab: a new Last run column shows whether each event's latest run failed (with the error's first line), succeeded, was skipped while paused, or had no handler.
