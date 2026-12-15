@@ -100,3 +100,10 @@ export function e2eOutbound( action: 'install' | 'read' | 'probe' | 'leftovers' 
 export function e2eTextdomain( action: 'locale-on' | 'locale-off' | 'early-on' | 'early-off' | 'state' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/textdomain.php ${ action }` );
 }
+
+/** Test-only pain P5 scenarios for the diagnosis causes spec (tests/e2e/fixtures/diagnosis.php). Returns what it prints. */
+export function e2eDiagnosis( action: DiagnosisScenario | 'reset' | 'leftovers' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/diagnosis.php ${ action }` );
+}
+
+export type DiagnosisScenario = 'loopback-blocked' | 'http-auth' | 'firewall' | 'cloudflare' | 'disabled-stopped' | 'disabled-server-cron' | 'alternate';
