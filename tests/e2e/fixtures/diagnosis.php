@@ -10,7 +10,7 @@
  *   scenario also moves failed runs other specs logged in the last 24 hours two days back, so the
  *   Overview's green state depends only on cron (SPEC §8 F1).
  * - reset: remove the loader and the option, and put the last tick and the moved runs back.
- * - leftovers: print the files of ours in mu-plugins as JSON.
+ * - leftovers: print this spec's files in mu-plugins as JSON (other specs check their own).
  *
  * @package Performant\CronManager
  */
@@ -34,7 +34,7 @@ $perfcron_e2e_ticks  = array(
 $perfcron_e2e_all    = array( 'loopback-blocked', 'http-auth', 'firewall', 'cloudflare', 'disabled-stopped', 'disabled-server-cron', 'alternate' );
 
 if ( 'leftovers' === $perfcron_e2e_action ) {
-	$perfcron_e2e_files = glob( WPMU_PLUGIN_DIR . '/perfcron-*' );
+	$perfcron_e2e_files = glob( WPMU_PLUGIN_DIR . '/perfcron-e2e-diagnosis*' );
 	echo wp_json_encode( array_map( 'basename', false === $perfcron_e2e_files ? array() : $perfcron_e2e_files ) );
 	return;
 }
