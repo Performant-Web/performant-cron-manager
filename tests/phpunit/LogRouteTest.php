@@ -70,14 +70,16 @@ class LogRouteTest extends WP_UnitTestCase {
 	 * @param string $hook   Hook.
 	 * @param string $status Status.
 	 * @param int    $ago    Seconds ago.
+	 * @return int The started_at timestamp written, so a test compares against it, not a second time() read.
 	 */
-	private function add( string $hook, string $status, int $ago ): void {
+	private function add( string $hook, string $status, int $ago ): int {
+		$started_at = time() - $ago;
 		$this->log->record(
 			array(
 				'run_id'      => 'abcdef0123456789',
 				'hook'        => $hook,
 				'owner'       => 'my-plugin',
-				'started_at'  => gmdate( 'Y-m-d H:i:s', time() - $ago ),
+				'started_at'  => gmdate( 'Y-m-d H:i:s', $started_at ),
 				'duration_ms' => 15,
 				'peak_mem_kb' => 4096,
 				'status'      => $status,
@@ -85,11 +87,12 @@ class LogRouteTest extends WP_UnitTestCase {
 				'context'     => 'cron',
 			)
 		);
+		return $started_at;
 	}
 
 	public function test_lists_newest_runs_first_with_paging(): void {
 		$this->add( 'old_hook', 'ok', 600 );
-		$this->add( 'new_hook', 'failed', 60 );
+		$written = $this->add( 'new_hook', 'failed', 60 );
 
 		$response = $this->get( array( 'per_page' => 1 ) );
 
@@ -107,7 +110,7 @@ class LogRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 4096, $run['peak_mem_kb'] );
 		$this->assertSame( 'cron', $run['context'] );
 		$this->assertSame( 'my-plugin', $run['owner'] );
-		$this->assertSame( time() - 60, $run['started_at'], '', 2 );
+		$this->assertSame( $written, $run['started_at'] );
 		$this->assertNotEmpty( $run['started_at_local'] );
 		$this->assertNotEmpty( $run['started_at_relative'] );
 
