@@ -178,7 +178,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 2 | `OwnerResolver` | Map hook → callbacks → files → owner (plugin, theme, mu-plugin, core, unknown); cache per request |
 | 3 | `EventActions` | Edit, delete, pause/resume, all logged. Pause keeps the event scheduled and stops its callbacks running during cron (a priority bookend removes them for that request; behaviour pinned by `PauseTest`, §12), so the schedule is never lost and deactivating the plugin resumes everything. Skipped runs are logged as "skipped (paused)" (DECISIONS.md row 27). Pause is for recurring events only: wp-cron.php unschedules a single event before running it, so pausing one returns `400 perfcron_pause_single` (#51). Edit changes only the recurrence and the next run, never the hook or args. Each successful write logs one row: `status` `deleted`, `edited`, `paused` or `resumed`, `context` `admin` (REST) or `cli`, `duration_ms` 0, the owner as for runs, and for an edit `error` holds `old → new`; a failed write returns an error and logs nothing. The cron-time half is `PauseGuard`, called from `TickRecorder`'s bookends |
 | 4 | `SafeRunner` | Run a hook in a background loopback request with a signed one-time token, falling back to running it inside the REST request when the loopback fails (F3); never touches the schedule |
-| 5 | `TickRecorder` | When `DOING_CRON`: record tick time and per-hook timings via priority bookends; shutdown handler for fatals |
+| 5 | `TickRecorder` | When `DOING_CRON`: record tick time and per-hook timings via priority bookends; shutdown handler for fatals. A hook emptied while it runs (WP Crontrol's pause calls `remove_all_actions()` on it, taking the closing bookend too) is logged once as skipped, not failed (#172) |
 | 6 | `RunLog` | Table access, retention and cap, queries for the UI and CLI |
 | 7 | `Diagnosis` | All F4 checks; each check is a small class returning status, cause, fix |
 | 8 | `ActionSchedulerAdapter` | Detect AS; counts, past-due, failed + last log; batched clean-up |
@@ -222,7 +222,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 ## 11. Compatibility
 
 - PHP 8.0+ · WordPress 6.8+ (DECISIONS.md row 29) · tested up to current. CI matrix from `research/wp-env-matrix.json`: 8.0/6.8, 8.3/latest, 8.5/trunk.
-- Runs alongside: WooCommerce (Action Scheduler), WP Crontrol (both active must not conflict or double-record), Query Monitor, LiteSpeed Cache, WP Mail SMTP, Wordfence (loopback rules), Jetpack, Elementor, Yoast.
+- Runs alongside: WooCommerce (Action Scheduler), WP Crontrol (both active must not conflict or double-record; pinned by `tests/e2e/crontrol.spec.ts`, #172), Query Monitor, LiteSpeed Cache, WP Mail SMTP, Wordfence (loopback rules), Jetpack, Elementor, Yoast.
 - Server cron setups: `DISABLE_WP_CRON` with system cron, Cloudflare in front of the site, HTTP basic auth staging, ALTERNATE_WP_CRON.
 - Multisite: per-site screens in the free version; network view in Pro; network activation supported.
 

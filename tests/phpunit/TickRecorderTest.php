@@ -450,6 +450,53 @@ class TickRecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * #172: WP Crontrol pauses a hook by calling remove_all_actions() on it as it starts, which takes our
+	 * closing bookend too. That run is logged once, as skipped, not as a run that was cut short; the
+	 * next hook in the same request is still logged as usual.
+	 */
+	public function test_a_hook_emptied_while_it_runs_is_logged_as_skipped(): void {
+		$ran = false;
+		add_action( 'perfcron_test_emptied', static fn() => remove_all_actions( 'perfcron_test_emptied' ), -99999, 0 );
+		add_action(
+			'perfcron_test_emptied',
+			static function () use ( &$ran ) {
+				$ran = true;
+			}
+		);
+		add_action( 'perfcron_test_after', '__return_null', 10, 0 );
+		$this->recorder->watch( array( 'perfcron_test_emptied', 'perfcron_test_after' ) );
+
+		do_action( 'perfcron_test_emptied' );
+		do_action( 'perfcron_test_after' );
+		$this->recorder->write( null );
+
+		$this->assertFalse( $ran );
+		$logged = array();
+		foreach ( $this->log->recent() as $row ) {
+			$logged[ $row['hook'] ] = $row;
+		}
+		$this->assertCount( 2, $logged );
+		$this->assertSame( 'skipped', $logged['perfcron_test_emptied']['status'] );
+		$this->assertStringContainsString( 'WP Crontrol', (string) $logged['perfcron_test_emptied']['error'] );
+		$this->assertSame( 'ok', $logged['perfcron_test_after']['status'] );
+	}
+
+	/**
+	 * The same when the emptied hook is the last one of the request: found at shutdown.
+	 */
+	public function test_a_last_hook_emptied_while_it_runs_is_logged_as_skipped_at_shutdown(): void {
+		add_action( 'perfcron_test_emptied', static fn() => remove_all_actions( 'perfcron_test_emptied' ), -99999, 0 );
+		$this->recorder->watch( array( 'perfcron_test_emptied' ) );
+
+		do_action( 'perfcron_test_emptied' );
+		$this->recorder->write( null );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'skipped', $rows[0]['status'] );
+	}
+
+	/**
 	 * Retention runs in the same cron request (SPEC §6.5, F6).
 	 */
 	public function test_prunes_old_rows_after_writing(): void {

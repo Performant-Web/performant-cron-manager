@@ -222,6 +222,7 @@ final class TickRecorder {
 	 * @param mixed ...$args Arguments the hook was fired with.
 	 */
 	public function start( ...$args ): void {
+		$this->close_emptied();
 		$hook = (string) current_filter();
 		$this->guard->hold( $hook, $args );
 		$this->running[] = array( $hook, microtime( true ) );
@@ -243,6 +244,21 @@ final class TickRecorder {
 	}
 
 	/**
+	 * Log as skipped each running hook whose finish() bookend is gone: something emptied it mid-run, as
+	 * WP Crontrol's pause does with remove_all_actions() (#172). Its callbacks didn't run; not a failure.
+	 */
+	private function close_emptied(): void {
+		foreach ( $this->running as $i => [ $hook, $started ] ) {
+			if ( false === has_action( $hook, array( $this, 'finish' ) ) ) {
+				$this->guard->release( $hook );
+				$this->add_row( $hook, $started, 'skipped', __( 'Paused by another plugin, such as WP Crontrol: its callbacks were removed before they ran.', 'performant-cron-manager' ) );
+				unset( $this->running[ $i ] );
+			}
+		}
+		$this->running = array_values( $this->running );
+	}
+
+	/**
 	 * Shutdown handler: log hooks that never finished, write every row, then prune.
 	 */
 	public function flush(): void {
@@ -259,6 +275,7 @@ final class TickRecorder {
 		if ( null !== $last_error && in_array( $last_error['type'], self::FATAL_TYPES, true ) ) {
 			$error = sprintf( '%s (%s:%d)', $last_error['message'], basename( $last_error['file'] ), $last_error['line'] );
 		}
+		$this->close_emptied();
 		// The innermost hook gets the fatal; any outer hook was interrupted by it.
 		foreach ( array_reverse( $this->running ) as $frame ) {
 			$this->add_row( $frame[0], $frame[1], 'failed', $error );

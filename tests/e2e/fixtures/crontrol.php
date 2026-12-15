@@ -1,0 +1,80 @@
+<?php
+/**
+ * Test-only: set up tests/e2e/crontrol.spec.ts on the tests site (WP Crontrol is installed by the spec).
+ * Run with `wp eval-file <this file> add|due|state|remove`.
+ *
+ * - `add`: the must-use handler, an hourly test event an hour ahead (so a real cron run can't move it),
+ *   and two events WP Crontrol handles, a week ahead (they are only listed, never run).
+ * - `due`: three single test events that are due now.
+ * - `state`: our log rows for the test hooks, the hourly event's next run, the run counts and both
+ *   plugins' paused lists, as JSON.
+ * - `remove`: undo all of it, including both plugins' pauses.
+ *
+ * @package Performant\CronManager
+ */
+
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals -- WP-CLI passes $args.
+// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Test-only reads and cleanup of our own table.
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Test-only file copy on the tests site.
+
+global $wpdb;
+
+$perfcron_e2e_action = $args[0] ?? '';
+$perfcron_e2e_mu     = WPMU_PLUGIN_DIR . '/perfcron-e2e-crontrol.php';
+$perfcron_e2e_table  = $wpdb->prefix . 'perfcron_log';
+$perfcron_e2e_hooks  = array( 'perfcron_e2e_crontrol', 'perfcron_e2e_crontrol_one', 'perfcron_e2e_crontrol_two', 'perfcron_e2e_crontrol_three' );
+$perfcron_e2e_theirs = array( 'crontrol_url_cron_job', 'crontrol/alerts_digest' );
+$perfcron_e2e_like   = $wpdb->esc_like( 'perfcron_e2e_crontrol' ) . '%';
+
+if ( 'state' === $perfcron_e2e_action ) {
+	$perfcron_e2e_next = array();
+	foreach ( _get_cron_array() as $perfcron_e2e_time => $perfcron_e2e_events ) {
+		if ( isset( $perfcron_e2e_events['perfcron_e2e_crontrol'] ) ) {
+			$perfcron_e2e_next[] = $perfcron_e2e_time;
+		}
+	}
+	echo wp_json_encode(
+		array(
+			'rows'     => $wpdb->get_results(
+				$wpdb->prepare( "SELECT hook, context, status, error FROM {$perfcron_e2e_table} WHERE hook LIKE %s ORDER BY id", $perfcron_e2e_like ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				ARRAY_A
+			),
+			'next'     => $perfcron_e2e_next,
+			'runs'     => (object) get_option( 'perfcron_e2e_crontrol_runs', array() ),
+			'paused'   => array_values( (array) get_option( 'perfcron_paused_hooks', array() ) ),
+			'crontrol' => array_keys( (array) get_option( 'wp_crontrol_paused', array() ) ),
+		)
+	);
+	return;
+}
+
+if ( 'due' === $perfcron_e2e_action ) {
+	foreach ( array_slice( $perfcron_e2e_hooks, 1 ) as $perfcron_e2e_hook ) {
+		wp_schedule_single_event( time() - 60, $perfcron_e2e_hook );
+	}
+	return;
+}
+
+foreach ( array_merge( $perfcron_e2e_hooks, $perfcron_e2e_theirs ) as $perfcron_e2e_hook ) {
+	wp_unschedule_hook( $perfcron_e2e_hook );
+}
+$wpdb->query( $wpdb->prepare( "DELETE FROM {$perfcron_e2e_table} WHERE hook LIKE %s", $perfcron_e2e_like ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+delete_option( 'perfcron_e2e_crontrol_runs' );
+delete_option( 'perfcron_paused_hooks' );
+delete_option( 'wp_crontrol_paused' );
+if ( 'remove' === $perfcron_e2e_action ) {
+	wp_delete_file( $perfcron_e2e_mu );
+	return;
+}
+if ( 'add' === $perfcron_e2e_action ) {
+	wp_mkdir_p( WPMU_PLUGIN_DIR );
+	copy( __DIR__ . '/crontrol-loader.php', $perfcron_e2e_mu );
+	wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'perfcron_e2e_crontrol' );
+	$perfcron_e2e_url = array(
+		'url'    => 'https://example.invalid/perfcron-e2e',
+		'method' => 'GET',
+		'name'   => 'perfcron e2e',
+	);
+	wp_schedule_event( time() + WEEK_IN_SECONDS, 'daily', 'crontrol_url_cron_job', array( $perfcron_e2e_url ) );
+	wp_schedule_event( time() + WEEK_IN_SECONDS, 'daily', 'crontrol/alerts_digest' );
+}
