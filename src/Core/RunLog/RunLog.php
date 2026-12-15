@@ -232,6 +232,26 @@ final class RunLog {
 	}
 
 	/**
+	 * When each cron request (context `cron`, one run_id each) started at or after $since, as Unix
+	 * times, oldest first: the Traffic check's tick history. One query on the started_at index.
+	 * Null when the read failed (a missing table), so a failure never looks like "no ticks".
+	 *
+	 * @param int $since Unix time.
+	 * @return array<int, int>|null
+	 */
+	public function cron_ticks_since( int $since ): ?array {
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$starts = $this->db->get_col( $this->db->prepare( "SELECT MIN(started_at) AS tick FROM {$this->table} WHERE started_at >= %s AND context = 'cron' GROUP BY run_id ORDER BY tick", gmdate( 'Y-m-d H:i:s', $since ) ) ); // @phpstan-ignore argument.type
+		$failed = '' !== $this->db->last_error;
+		$this->db->suppress_errors( $suppress );
+		if ( $failed ) {
+			return null;
+		}
+		return array_map( static fn( $start ): int => (int) strtotime( $start . ' UTC' ), $starts );
+	}
+
+	/**
 	 * Each hook the log holds, once, sorted: the Log screen's hook filter. Reads the (hook, started_at) index only.
 	 *
 	 * @param int $limit Most hooks to list.

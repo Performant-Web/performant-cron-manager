@@ -379,6 +379,45 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * #186: each cron request's start since a time, oldest first, once per run_id; other contexts are not ticks.
+	 */
+	public function test_cron_ticks_since_lists_each_cron_run_once_oldest_first(): void {
+		$at   = static fn( int $ago ): string => gmdate( 'Y-m-d H:i:s', time() - $ago );
+		$rows = array(
+			// run_id, seconds ago, context.
+			array( 'aaaaaaaaaaaaaaaa', 600, 'cron' ),
+			array( 'aaaaaaaaaaaaaaaa', 590, 'cron' ),
+			array( 'bbbbbbbbbbbbbbbb', 7200, 'cron' ),
+			array( 'cccccccccccccccc', 300, 'cli' ),
+			array( 'dddddddddddddddd', 200, 'run_now_inline' ),
+			array( 'eeeeeeeeeeeeeeee', 2 * DAY_IN_SECONDS, 'cron' ),
+		);
+		foreach ( $rows as list( $run_id, $ago, $context ) ) {
+			$this->log->record(
+				$this->row(
+					array(
+						'run_id'     => $run_id,
+						'started_at' => $at( $ago ),
+						'context'    => $context,
+					)
+				)
+			);
+		}
+
+		$ticks = $this->log->cron_ticks_since( time() - DAY_IN_SECONDS );
+
+		$this->assertSame( array( strtotime( $at( 7200 ) . ' UTC' ), strtotime( $at( 600 ) . ' UTC' ) ), $ticks );
+	}
+
+	/**
+	 * A failed read is null, never "no ticks".
+	 */
+	public function test_cron_ticks_since_is_null_when_table_missing(): void {
+		$this->log->drop_table();
+		$this->assertNull( $this->log->cron_ticks_since( time() - DAY_IN_SECONDS ) );
+	}
+
+	/**
 	 * SPEC §9: our own daily perfcron_prune_log event, scheduled once, and it prunes when it runs.
 	 */
 	public function test_daily_prune_event_is_scheduled_once_and_prunes(): void {
