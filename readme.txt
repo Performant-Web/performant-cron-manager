@@ -18,6 +18,7 @@ Performant Cron Manager is in development and not yet released.
 = 0.1.0 =
 * In development.
 * Diagnosis: two new checks. One warns when a repeating event runs more often than WP_CRON_LOCK_TIMEOUT, naming the events; the other spots a stuck `doing_cron` lock (set far in the future, or old with no cron run since) and says how to clear it.
+* `GET /events` also sends the totals as WordPress's standard `X-WP-Total` and `X-WP-TotalPages` headers. New tests cover a daylight-saving change in the site timezone, a deactivated plugin's past events (listed as orphaned, not overdue) and 10,000 events.
 * Site Health: Tools → Site Health → Info has a Performant Cron Manager section (settings, cron, Action Scheduler and problems, with no email addresses), so core's "Copy site info to clipboard" includes it.
 * Lighter cron requests: the run log is written in one database query at the end of each cron request (up to 100 rows per query), not one query per hook.
 * Action Scheduler tab: lists of past-due actions and failed actions (with each one's last log message), filtered by group and hook, from the new `GET /as/actions` route.
