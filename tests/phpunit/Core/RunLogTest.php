@@ -545,4 +545,69 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->assertFalse( $this->log->table_exists() );
 		$this->assertFalse( get_option( 'perfcron_db_version' ) );
 	}
+
+	/**
+	 * #234: the latest row per hook, in one query; hooks with no row are absent.
+	 */
+	public function test_last_runs_is_the_latest_row_per_hook_in_one_query(): void {
+		$this->log->record_many(
+			array(
+				$this->run_of( 'a', '2026-01-01 00:00:00', 'ok', null ),
+				$this->run_of( 'a', '2026-01-02 00:00:00', 'failed', "Boom\nin a.php:3" ),
+				$this->run_of( 'b', '2026-01-03 00:00:00', 'skipped', null ),
+				$this->run_of( 'b', '2026-01-01 00:00:00', 'failed', 'older' ),
+				$this->run_of( 'other', '2026-01-04 00:00:00', 'ok', null ),
+				$this->run_of( 'b', '2026-01-05 00:00:00', 'paused', null ), // Our own action, not a run.
+			)
+		);
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$last   = $this->log->last_runs( array( 'a', 'b', 'never' ) );
+		$this->assertSame( 1, $wpdb->num_queries - $before );
+
+		$this->assertSame( array( 'a', 'b' ), array_keys( $last ) );
+		$this->assertSame(
+			array(
+				'status'           => 'failed',
+				'started_at'       => (int) strtotime( '2026-01-02 00:00:00 UTC' ),
+				'error_first_line' => 'Boom',
+			),
+			$last['a']
+		);
+		$this->assertSame( 'skipped', $last['b']['status'] );
+		$this->assertNull( $last['b']['error_first_line'] );
+	}
+
+	/**
+	 * #234: no hooks sends no query; a missing table gives none, no error.
+	 */
+	public function test_last_runs_is_empty_with_no_hooks_or_no_table(): void {
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$this->assertSame( array(), $this->log->last_runs( array() ) );
+		$this->assertSame( $before, $wpdb->num_queries );
+
+		$this->log->drop_table();
+		$this->assertSame( array(), $this->log->last_runs( array( 'a' ) ) );
+	}
+
+	/**
+	 * One run of a hook.
+	 *
+	 * @param string      $hook    Hook.
+	 * @param string      $started Start (UTC, MySQL format).
+	 * @param string      $status  ok, failed or skipped.
+	 * @param string|null $error   Error.
+	 * @return array<string, mixed>
+	 */
+	private function run_of( string $hook, string $started, string $status, ?string $error ): array {
+		return $this->row(
+			array(
+				'hook'       => $hook,
+				'started_at' => $started,
+				'status'     => $status,
+				'error'      => $error,
+			)
+		);
+	}
 }

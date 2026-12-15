@@ -37,7 +37,7 @@ final class OverviewScreen {
 	 * Scheduler, a missing run log table), so "unavailable" never reads as zero.
 	 *
 	 * @param int $now Current Unix time.
-	 * @return array{level: string, headline: string, last_tick: int, top_cause: array<string, mixed>|null, cron_overdue: int, as_past_due: int|null, log_failures: int|null, as_failures: int|null, log_broken: array{at: int, during: string, error: string}|null}
+	 * @return array{level: string, headline: string, last_tick: int, top_cause: array<string, mixed>|null, cron_overdue: int, as_past_due: int|null, log_failures: int|null, as_failures: int|null, log_broken: array{at: int, during: string, error: string}|null, reasons: array<int, array{text: string, fix: string|null}>}
 	 */
 	public function status( int $now ): array {
 		$diagnosis = Diagnosis::for_site( false )->run();
@@ -67,8 +67,87 @@ final class OverviewScreen {
 				break;
 			}
 		}
-		$status['level'] = $this->level( $diagnosis['status'], $status );
+		$status['level']   = $this->level( $diagnosis['status'], $status );
+		$status['reasons'] = 'amber' === $status['level'] ? $this->reasons( $diagnosis['checks'], $status ) : array();
 		return $status;
+	}
+
+	/**
+	 * Why the level is amber, one line each (#234): every `warn` or `error` check with its cause and
+	 * fix, then each non-zero count, then a missing run log.
+	 *
+	 * @param array<int, array<string, mixed>> $checks Diagnosis checks, in registered order.
+	 * @param array<string, mixed>             $status Counts from status().
+	 * @return array<int, array{text: string, fix: string|null}>
+	 */
+	private function reasons( array $checks, array $status ): array {
+		$reasons = array();
+		foreach ( $checks as $check ) {
+			if ( in_array( $check['status'], array( 'warn', 'error' ), true ) ) {
+				$reasons[] = array(
+					'text' => (string) $check['cause'],
+					'fix'  => '' !== (string) ( $check['fix'] ?? '' ) ? (string) $check['fix'] : null,
+				);
+			}
+		}
+		foreach ( $this->count_rows( $status ) as $row ) {
+			if ( is_int( $row['value'] ) && $row['value'] > 0 ) {
+				$reasons[] = array(
+					'text' => sprintf( $row['reason'], number_format_i18n( $row['value'] ) ),
+					'fix'  => null,
+				);
+			}
+		}
+		if ( null === $status['log_failures'] ) {
+			$reasons[] = array(
+				'text' => __( 'Run log unavailable: table missing', 'performant-cron-manager' ),
+				'fix'  => null,
+			);
+		}
+		return $reasons;
+	}
+
+	/**
+	 * The counts the Overview shows, each with its label, its amber reason, and the view behind it.
+	 * Action Scheduler's rows are left out when it isn't there.
+	 *
+	 * @param array<string, mixed> $status From status().
+	 * @return array<int, array{label: string, value: int|null, reason: string, url: string}>
+	 */
+	private function count_rows( array $status ): array {
+		$has_queue = null !== $status['as_past_due'];
+		$base      = 'tools.php?page=' . AdminScreens::SLUG;
+		$rows      = array(
+			array(
+				'label'  => __( 'WP-Cron events past due', 'performant-cron-manager' ),
+				'value'  => $status['cron_overdue'],
+				/* translators: %s: number of events. */
+				'reason' => _n( '%s WP-Cron event past due', '%s WP-Cron events past due', (int) $status['cron_overdue'], 'performant-cron-manager' ),
+				'url'    => $base . '&tab=events&status=overdue',
+			),
+			array(
+				'label'  => __( 'Action Scheduler actions past due', 'performant-cron-manager' ),
+				'value'  => $status['as_past_due'],
+				/* translators: %s: number of actions. */
+				'reason' => _n( '%s Action Scheduler action past due', '%s Action Scheduler actions past due', (int) $status['as_past_due'], 'performant-cron-manager' ),
+				'url'    => $base . '&tab=as&status=past-due',
+			),
+			array(
+				'label'  => __( 'WP-Cron runs failed in the last 24 hours', 'performant-cron-manager' ),
+				'value'  => $status['log_failures'],
+				/* translators: %s: number of runs. */
+				'reason' => _n( '%s WP-Cron run failed in the last 24 hours', '%s WP-Cron runs failed in the last 24 hours', (int) $status['log_failures'], 'performant-cron-manager' ),
+				'url'    => $base . '&tab=log&status=failed',
+			),
+			array(
+				'label'  => __( 'Action Scheduler actions failed in the last 24 hours', 'performant-cron-manager' ),
+				'value'  => $status['as_failures'],
+				/* translators: %s: number of actions. */
+				'reason' => _n( '%s Action Scheduler action failed in the last 24 hours', '%s Action Scheduler actions failed in the last 24 hours', (int) $status['as_failures'], 'performant-cron-manager' ),
+				'url'    => $base . '&tab=as&status=failed',
+			),
+		);
+		return $has_queue ? $rows : array( $rows[0], $rows[2] );
 	}
 
 	/**
@@ -133,6 +212,7 @@ final class OverviewScreen {
 				<?php endif; ?>
 			</p>
 			<?php $this->render_cause( $status['top_cause'] ); ?>
+			<?php $this->render_reasons( $status['reasons'] ); ?>
 			<?php $this->render_help( $status['level'] ); ?>
 		</section>
 		<?php
@@ -151,6 +231,26 @@ final class OverviewScreen {
 		}
 		printf( '<p class="perfcron-overview-cause"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Cause:', 'performant-cron-manager' ), esc_html( (string) $cause['cause'] ) );
 		printf( '<p class="perfcron-overview-fix"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Fix:', 'performant-cron-manager' ), esc_html( (string) $cause['fix'] ) );
+	}
+
+	/**
+	 * Print why the level is amber, one reason per line, with the fix when the check gives one.
+	 *
+	 * @param array<int, array{text: string, fix: string|null}> $reasons From reasons().
+	 */
+	private function render_reasons( array $reasons ): void {
+		if ( ! $reasons ) {
+			return;
+		}
+		echo '<ul class="perfcron-overview-reasons">';
+		foreach ( $reasons as $reason ) {
+			echo '<li>' . esc_html( $reason['text'] );
+			if ( null !== $reason['fix'] ) {
+				printf( ' <strong>%1$s</strong> %2$s', esc_html__( 'Fix:', 'performant-cron-manager' ), esc_html( $reason['fix'] ) );
+			}
+			echo '</li>';
+		}
+		echo '</ul>';
 	}
 
 	/**
@@ -196,24 +296,23 @@ final class OverviewScreen {
 	}
 
 	/**
-	 * Print the past-due and failure counts, WP-Cron beside Action Scheduler.
+	 * Print the past-due and failure counts, WP-Cron beside Action Scheduler. A non-zero count links
+	 * to the view behind it (#234); zero stays plain text.
 	 *
 	 * @param array<string, mixed> $status From status().
 	 */
 	private function render_counts( array $status ): void {
-		$has_queue = null !== $status['as_past_due'];
-		$rows      = array(
-			array( __( 'WP-Cron events past due', 'performant-cron-manager' ), $status['cron_overdue'] ),
-			$has_queue ? array( __( 'Action Scheduler actions past due', 'performant-cron-manager' ), $status['as_past_due'] ) : null,
-			array( __( 'WP-Cron runs failed in the last 24 hours', 'performant-cron-manager' ), $status['log_failures'] ?? __( 'Run log unavailable: table missing', 'performant-cron-manager' ) ),
-			$has_queue ? array( __( 'Action Scheduler actions failed in the last 24 hours', 'performant-cron-manager' ), $status['as_failures'] ) : null,
-		);
 		echo '<dl class="perfcron-counts">';
-		foreach ( array_filter( $rows ) as list( $label, $value ) ) {
+		foreach ( $this->count_rows( $status ) as $row ) {
+			$value = $row['value'];
+			$label = esc_html( $row['label'] );
+			if ( is_int( $value ) && $value > 0 ) {
+				$label = sprintf( '<a href="%1$s">%2$s</a>', esc_url( admin_url( $row['url'] ) ), $label );
+			}
 			printf(
 				'<div><dt>%1$s</dt><dd>%2$s</dd></div>',
-				esc_html( $label ),
-				esc_html( is_int( $value ) ? number_format_i18n( $value ) : (string) $value )
+				$label, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+				esc_html( is_int( $value ) ? number_format_i18n( $value ) : __( 'Run log unavailable: table missing', 'performant-cron-manager' ) )
 			);
 		}
 		echo '</dl>';

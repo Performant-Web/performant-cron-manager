@@ -9,6 +9,7 @@
 
 namespace Performant\CronManager\Tests;
 
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\CronReader;
 use Performant\CronManager\Tests\Fixtures\Builder;
 use WP_REST_Request;
@@ -287,5 +288,72 @@ class EventsRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 403, $this->get()->get_status() );
 		wp_set_current_user( 0 );
 		$this->assertSame( 401, $this->get()->get_status() );
+	}
+
+	/**
+	 * #234: each row carries its hook's latest run, from one query for the page; null with no row.
+	 */
+	public function test_rows_carry_the_last_run_of_their_hook(): void {
+		$log  = $this->real_log();
+		$runs = array(
+			array( 120, 'ok', null ),
+			array( 60, 'failed', "Fatal: boom\nStack trace" ),
+		);
+		foreach ( $runs as list( $ago, $status, $error ) ) {
+			$log->record(
+				array(
+					'hook'       => 'perfcron_test_handled',
+					'started_at' => gmdate( 'Y-m-d H:i:s', time() - $ago ),
+					'status'     => $status,
+					'error'      => $error,
+				)
+			);
+		}
+		wp_schedule_event( time() + 3600, 'hourly', 'perfcron_test_handled' );
+		wp_schedule_single_event( time() + 60, 'perfcron_test_nobody' );
+
+		$queries = array();
+		$watch   = static function ( string $sql ) use ( &$queries ): string {
+			if ( str_contains( $sql, 'perfcron_log' ) ) {
+				$queries[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $watch );
+		$events = $this->get()->get_data()['events'];
+		remove_filter( 'query', $watch );
+		$log->drop_table();
+
+		$this->assertCount( 1, $queries, 'One run-log query for the page.' );
+		$by_hook = array_column( $events, 'last_run', 'hook' );
+		$this->assertSame( 'failed', $by_hook['perfcron_test_handled']['status'] );
+		$this->assertSame( 'Fatal: boom', $by_hook['perfcron_test_handled']['error_first_line'] );
+		$this->assertArrayHasKey( 'perfcron_test_nobody', $by_hook );
+		$this->assertNull( $by_hook['perfcron_test_nobody'] );
+	}
+
+	/**
+	 * #234: a missing run-log table gives null everywhere, not an error.
+	 */
+	public function test_last_run_is_null_when_the_log_table_is_missing(): void {
+		$this->real_log()->drop_table();
+		wp_schedule_event( time() + 3600, 'hourly', 'perfcron_test_handled' );
+
+		$response = $this->get();
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertNull( $response->get_data()['events'][0]['last_run'] );
+	}
+
+	/**
+	 * A real run-log table (not the suite's temporary one), fresh and empty. The caller drops it.
+	 */
+	private function real_log(): RunLog {
+		global $wpdb;
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$log = new RunLog( $wpdb );
+		$log->drop_table();
+		$log->create_table();
+		return $log;
 	}
 }

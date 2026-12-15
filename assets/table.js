@@ -159,6 +159,15 @@
 				.finally( () => request === latest && table.removeAttribute( 'aria-busy' ) );
 		}
 
+		// #234: a link such as the Overview's counts opens the list already filtered (`&status=failed`).
+		const fromUrl = new URLSearchParams( window.location.search );
+		options.filterKeys.forEach( ( key ) => {
+			const field = form.elements.namedItem( key );
+			if ( fromUrl.has( key ) && field && 'value' in field ) {
+				field.value = fromUrl.get( key );
+			}
+		} );
+
 		form.addEventListener( 'submit', ( event ) => {
 			event.preventDefault();
 			load( 1 );
