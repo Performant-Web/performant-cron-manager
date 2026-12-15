@@ -243,7 +243,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$report = Diagnosis::for_site()->run();
 		$by_id  = array_column( $report['checks'], null, 'id' );
 
-		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'last_tick', 'spawn' ), array_keys( $by_id ) );
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'stuck_lock', 'last_tick', 'spawn' ), array_keys( $by_id ) );
 		$this->assertSame( 'fail', $by_id['last_tick']['status'] );
 	}
 
@@ -259,7 +259,32 @@ class DiagnosisTest extends WP_UnitTestCase {
 
 		$report = Diagnosis::for_site( false )->run();
 
-		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'last_tick' ), array_column( $report['checks'], 'id' ) );
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'stuck_lock', 'last_tick' ), array_column( $report['checks'], 'id' ) );
 		$this->assertSame( 0, $requests );
+	}
+
+	public function test_for_site_lock_checks_read_the_cron_array_and_the_doing_cron_lock(): void {
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			static function () use ( &$requests ) {
+				++$requests;
+				return new WP_Error( 'blocked', 'No HTTP in this test.' );
+			}
+		);
+		wp_schedule_event( time() + 60, 'hourly', 'perfcron_test_hourly' );
+		update_option( 'perfcron_last_tick', time() - 2 * HOUR_IN_SECONDS );
+		$lock = sprintf( '%.22F', time() - HOUR_IN_SECONDS );
+		set_transient( 'doing_cron', $lock );
+
+		$by_id = array_column( Diagnosis::for_site( false )->run()['checks'], null, 'id' );
+
+		$this->assertSame( WP_CRON_LOCK_TIMEOUT, $by_id['lock_timeout']['details']['timeout'] );
+		$this->assertSame( 'warn', $by_id['stuck_lock']['status'] );
+		$this->assertSame( $lock, get_transient( 'doing_cron' ) );
+		$this->assertSame( 0, $requests );
+
+		delete_transient( 'doing_cron' );
+		wp_clear_scheduled_hook( 'perfcron_test_hourly' );
 	}
 }

@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager\Diagnosis;
 
+use Performant\CronManager\CronReader;
 use Performant\CronManager\Plugin;
 use Throwable;
 
@@ -45,13 +46,17 @@ final class Diagnosis {
 	 *                         must answer at once and without HTTP; the full diagnosis keeps it.
 	 */
 	public static function for_site( bool $spawn_test = true ): self {
-		$now         = time();
-		$last_tick   = (int) get_option( 'perfcron_last_tick', 0 );
-		$stale_after = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
+		// WP_CRON_LOCK_TIMEOUT: core defines it (default 60 s) in wp-includes/default-constants.php before plugins load.
+		$now          = time();
+		$last_tick    = (int) get_option( 'perfcron_last_tick', 0 );
+		$stale_after  = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
+		$lock_timeout = defined( 'WP_CRON_LOCK_TIMEOUT' ) ? (int) WP_CRON_LOCK_TIMEOUT : MINUTE_IN_SECONDS;
 
 		$checks = array(
 			new DisableWpCronCheck( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON, $last_tick, $now, $stale_after ),
 			new AlternateWpCronCheck( defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON ),
+			new LockTimeoutCheck( $lock_timeout, ( new CronReader() )->events() ),
+			new StuckLockCheck( get_transient( 'doing_cron' ), $lock_timeout, $last_tick, $now ),
 			new LastTickCheck( $last_tick, $now, $stale_after ),
 		);
 		if ( $spawn_test ) {
