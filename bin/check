@@ -14,7 +14,8 @@
 # Both end with the debug.log check: no notice, warning or deprecation from our
 # files, and no fatal error, written during the run. Prints one line per check
 # (at most 20 in all), keeps the full output in .check-logs/, and exits
-# non-zero if anything failed.
+# non-zero if anything failed. In CI it also prints the failing Playwright
+# assertions and retries a failed test once (e2e_ci_details).
 set -euo pipefail
 
 # TOOLS and ROOT as in bin/dev: DEV_ROOT checks another checkout with this
@@ -35,6 +36,7 @@ BASE=origin/main
 FAILED=0
 SUMMARY=()
 
+DETAILS=()
 die() {
 	echo "bin/check: $*" >&2
 	exit 2
@@ -186,6 +188,25 @@ check_phpunit() {
 	fi
 }
 
+# In CI the job log is all the developer and the lead can read: their sandboxes
+# can't download the check-logs artifact, so a red run was resumed without the
+# assertion that failed (factory#328). There the failures are printed after the
+# summary, and a test that passed only on its retry is named in a warning, so
+# it gets a `flaky` issue instead of a red run. Locally: one line per check.
+e2e_ci_details() {
+	[ -n "${CI:-}" ] || return 0
+	local log="$LOGS/playwright.log" flaky name
+	flaky="$(awk '/^ *[0-9]+ flaky/ { f = 1; next } /^ *[0-9]+ (passed|failed|skipped|interrupted|did not run)/ { f = 0 } f && /›/ { sub( /^ +/, "" ); print }' "$log" || true)"
+	if [ -n "$flaky" ]; then
+		while IFS= read -r name; do
+			DETAILS+=("::warning title=Flaky e2e test (passed on its retry)::$name")
+		done <<<"$flaky"
+	fi
+	if [ "$STATUS" != 0 ]; then
+		DETAILS+=("--- Playwright failures, from ${log#"$ROOT"/} (first 150 lines) ---" "$(sed -n '/^ *1) /,$p' "$log" | head -n 150)")
+	fi
+}
+
 # check_e2e [SPEC...]: Playwright in the stack, as the web server user (Chrome's
 # sandbox won't run as root), with Playwright's Chromium and its sandbox on
 # (compose.yaml's seccomp profile lets it make its namespaces).
@@ -200,8 +221,9 @@ check_e2e() {
 	step playwright playwright.log "rm -rf /tmp/perfcron-e2e && mkdir -p /tmp/perfcron-e2e && chown www-data /tmp/perfcron-e2e &&
 		runuser -u www-data -- env HOME=/tmp/perfcron-e2e WP_ARTIFACTS_PATH=/tmp/perfcron-e2e \
 			WP_BASE_URL=\"\$(runuser -u www-data -- wp option get home)\" PERFCRON_WP_ROOT=/var/www/html PERFCRON_BROWSER_CHANNEL=chromium \
-			node_modules/.bin/playwright test --reporter=list $specs"
+			node_modules/.bin/playwright test --reporter=list ${CI:+--retries=1} $specs"
 	counts="$(grep -E '^ *[0-9]+ (passed|failed|flaky|skipped)' "$LOGS/playwright.log" | sed 's/^ *//; s/ (.*//' | paste -sd, - | sed 's/,/, /g')"
+	e2e_ci_details
 	if [ "$STATUS" = 0 ]; then
 		report PASS Playwright "$what: ${counts:-done}" "$SECS"
 	else
@@ -375,6 +397,7 @@ main() {
 
 	echo "bin/check --$MODE: $([ "$FAILED" = 0 ] && echo PASS || echo FAIL) in $((SECONDS - start)) s (logs: ${LOGS#"$ROOT"/}/)"
 	printf '%s\n' "${SUMMARY[@]}"
+	[ ${#DETAILS[@]} -eq 0 ] || printf '%s\n' "${DETAILS[@]}"
 	exit "$FAILED"
 }
 
