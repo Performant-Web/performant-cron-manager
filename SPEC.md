@@ -188,7 +188,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests (direct, admin requests only, badge "Performance"). "Cron is running" (`perfcron_cron_running`) runs the diagnosis without the spawn test: pass → good, warn or a check that could not run → recommended, fail → critical, each problem with the same cause and fix as the Diagnosis screen. "No past-due actions" (`perfcron_as_past_due`, only when Action Scheduler is loaded): none → good, any → recommended (never critical), with the count and how late the oldest is. Each links to its Cron Manager tab (#130) |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens`, `DashboardWidget` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu). `DashboardWidget` (#174): the "Cron status" widget, only when the `dashboard_widget` setting is on (off by default) and only for `manage_options` (not on the network dashboard). Hooked on `wp_dashboard_setup` in admin, where the capability is checked before the setting is read, so no other admin page reads `perfcron_settings`. It shows `wp performant-cron status`'s record (`StatusReport`, no spawn test, no HTTP): the status as a word and a Dashicon (`yes-alt`, `warning`, `dismiss`) with "Cron ran <time> ago" or "Cron hasn't run yet"; when the status isn't pass, up to three problems' causes, then "and <n> more"; the non-zero overdue, paused and orphaned counts, and Action Scheduler's past-due actions when it is loaded; and an "Open Cron Manager" link. No actions, no auto-refresh |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -210,7 +210,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_overdue_grace` (seconds past due before an event shows as overdue; default 600), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting), `perfcron_tick_recorded` (action, with the tick time).
 
-**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
+**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items, and the Dashboard widget only when the user turns it on. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 
 ## 10. Performance budget
 
