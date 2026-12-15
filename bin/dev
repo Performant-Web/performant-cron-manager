@@ -225,7 +225,23 @@ if [ "\$(readlink node_modules/@playwright 2>/dev/null)" != /opt/perfcron/node_m
 fi
 # Apache answers on WP_PORT inside the stack too, so the site's own address
 # (http://localhost:$WP_PORT) works from in here, for Playwright.
+# The reload waits for the container's own Apache: "graceful" with no httpd
+# running starts one itself, and the container's start then fails on port 80
+# (#239). This script never starts httpd.
+apache_up() {
+	pid=\$(cat "\${APACHE_PID_FILE:-/var/run/apache2/apache2.pid}" 2>/dev/null) || return 1
+	[ -n "\$pid" ] && kill -0 "\$pid" 2>/dev/null && grep -qE 'apache2|httpd' "/proc/\$pid/comm"
+}
 if [ "$WP_PORT" != 80 ] && [ ! -f /etc/apache2/conf-enabled/perfcron-port.conf ]; then
+	i=0
+	until apache_up; do
+		i=\$((i + 1))
+		if [ "\$i" -gt 60 ]; then
+			echo "Apache in the wp container didn't start within 30 s (bin/dev logs --stack)" >&2
+			exit 1
+		fi
+		sleep 0.5
+	done
 	printf 'Listen %s\n<VirtualHost *:%s>\n\tDocumentRoot /var/www/html\n</VirtualHost>\n' "$WP_PORT" "$WP_PORT" > /etc/apache2/conf-enabled/perfcron-port.conf
 	apache2ctl -k graceful
 fi
@@ -234,6 +250,7 @@ SH
 	# the plugin is inside WP_PLUGIN_DIR as on a real site (owner detection
 	# depends on it).
 	# mariadb images have the mariadb client (11.x dropped the mysql name), mysql images the mysql one.
+	# shellcheck disable=SC2016 # expands inside the stack
 	dc exec -T db sh -c 'client=$(command -v mariadb || command -v mysql) && "$client" -uroot -proot -e "CREATE DATABASE IF NOT EXISTS wordpress_test; GRANT ALL ON wordpress_test.* TO '"'wordpress'@'%'"';"'
 	in_wp <<'SH'
 set -eu
