@@ -107,3 +107,8 @@ export function e2eDiagnosis( action: DiagnosisScenario | 'reset' | 'leftovers' 
 }
 
 export type DiagnosisScenario = 'loopback-blocked' | 'http-auth' | 'firewall' | 'cloudflare' | 'disabled-stopped' | 'disabled-server-cron' | 'alternate';
+
+/** Test-only events, run counter and pause state for the WP Crontrol spec (tests/e2e/fixtures/crontrol.php). Returns what it prints. */
+export function e2eCrontrol( action: 'add' | 'due' | 'state' | 'remove' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/crontrol.php ${ action }` );
+}
