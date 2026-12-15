@@ -31,11 +31,12 @@ final class LogScreen {
 	 */
 	public function screen_data(): array {
 		return array(
-			'path'       => '/performant-cron/v1/log',
-			'repairPath' => '/performant-cron/v1/log/repair',
-			'perPage'    => 50,
-			'statuses'   => $this->statuses(),
-			'text'       => $this->text(),
+			'path'           => '/performant-cron/v1/log',
+			'repairPath'     => '/performant-cron/v1/log/repair',
+			'diagnosticsUrl' => AdminScreens::diagnostics_url(),
+			'perPage'        => 50,
+			'statuses'       => $this->statuses(),
+			'text'           => $this->text() + array( 'copyDiagnostics' => AdminScreens::diagnostics_text() ),
 		);
 	}
 

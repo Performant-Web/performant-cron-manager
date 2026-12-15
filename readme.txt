@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Every error our screens show links to Copy diagnostics: the Overview header when it needs attention or cron is not working, and the error state of the Events, Log and Action Scheduler lists.
 * Events tab: every event that still has a handler has a Delete button. The confirmation lists exactly what goes (hook, arguments, next run, recurrence) and says when the plugin, theme or WordPress core may schedule it again; the deletion is written to the log.
 * Overview: when the run log can't be written, or its table couldn't be created on activation, a red notice gives the time, the database's error and the fix. It clears once a later run is logged.
 * Diagnosis: a new check warns when cron runs late because the site gets too few visits to start it (in the last day its runs were usually more than 70 minutes apart), with the server cron line that fixes it.

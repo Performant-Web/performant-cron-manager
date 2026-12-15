@@ -101,4 +101,11 @@ class LogScreenTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( 'Not recorded', $data['text']['notRecorded'] );
 	}
+
+	public function test_screen_data_links_errors_to_copy_diagnostics(): void {
+		$data = ( new LogScreen( $this->log ) )->screen_data();
+
+		$this->assertStringEndsWith( '&tab=diagnosis#perfcron-diagnostics', $data['diagnosticsUrl'] );
+		$this->assertSame( 'Copy diagnostics', $data['text']['copyDiagnostics'] );
+	}
 }

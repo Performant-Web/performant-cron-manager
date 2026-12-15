@@ -102,6 +102,41 @@ test.describe( 'Events screen', () => {
 		await expect( page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } ) ).toBeVisible();
 	} );
 
+	test( 'the error state links to Copy diagnostics, by keyboard too, with no axe-core violations', async ( { admin, page } ) => {
+		const eventsRoute = ( url: URL ) => decodeURIComponent( url.toString() ).includes( 'performant-cron/v1/events' );
+		await page.route( eventsRoute, ( route ) =>
+			route.fulfill( {
+				status: 500,
+				contentType: 'application/json',
+				body: JSON.stringify( { code: 'boom', message: 'Server went away', data: { status: 500 } } ),
+			} )
+		);
+
+		await admin.visitAdminPage( SCREEN );
+		const state = page.locator( '#perfcron-events-state' );
+		await expect( state ).toContainText( 'Could not load events: Server went away' );
+		const retry = state.getByRole( 'button', { name: 'Try again' } );
+		const link = state.getByRole( 'link', { name: 'Copy diagnostics' } );
+		await expect( link ).toHaveAttribute( 'href', /tools\.php\?page=performant-cron-manager&tab=diagnosis#perfcron-diagnostics$/ );
+
+		await page.addScriptTag( { path: require.resolve( 'axe-core/axe.min.js' ) } );
+		const violations = await page.evaluate( async () => {
+			// @ts-expect-error axe is injected above.
+			const result = await window.axe.run( '.perfcron' );
+			return result.violations.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
+		} );
+		expect( violations ).toEqual( [] );
+
+		await retry.focus();
+		await expect( retry ).toBeFocused();
+		await page.keyboard.press( 'Tab' );
+		await expect( link ).toBeFocused();
+		await page.keyboard.press( 'Enter' );
+
+		await expect( page ).toHaveURL( /tab=diagnosis#perfcron-diagnostics$/ );
+		await expect( page.locator( '#perfcron-diagnostics' ) ).toBeInViewport();
+	} );
+
 	test( 'has no axe-core violations', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		await expect( page.locator( '#perfcron-events tbody tr' ).first() ).toBeVisible();

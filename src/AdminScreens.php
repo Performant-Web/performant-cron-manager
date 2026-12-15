@@ -128,6 +128,21 @@ final class AdminScreens {
 	}
 
 	/**
+	 * The Copy diagnostics section on the Diagnosis tab (#156), which every error our screens show
+	 * links to (#201): support context comes from the user, since nothing leaves the site.
+	 */
+	public static function diagnostics_url(): string {
+		return admin_url( 'tools.php?page=' . self::SLUG . '&tab=diagnosis#perfcron-diagnostics' );
+	}
+
+	/**
+	 * The "Copy diagnostics" link text, shared by the screens that link to the section.
+	 */
+	public static function diagnostics_text(): string {
+		return __( 'Copy diagnostics', 'performant-cron-manager' );
+	}
+
+	/**
 	 * A tab's URL; Overview is the screen without `&tab=`.
 	 *
 	 * @param string $tab Tab key.
@@ -157,7 +172,8 @@ final class AdminScreens {
 
 	/**
 	 * What the script needs: the routes, translated labels and schedule names. `diagnosisUrl` is
-	 * the Diagnosis tab, which Run now's fallback message links to.
+	 * the Diagnosis tab, which Run now's fallback message links to; `diagnosticsUrl` is the Copy
+	 * diagnostics section, which the list's error state links to.
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -167,16 +183,17 @@ final class AdminScreens {
 			$schedules[ $name ] = (string) $schedule['display'];
 		}
 		return array(
-			'path'         => '/performant-cron/v1/events',
-			'runPath'      => '/performant-cron/v1/events/run',
-			'deletePath'   => '/performant-cron/v1/events/delete',
-			'pausePath'    => '/performant-cron/v1/events/pause',
-			'overdueGrace' => CronReader::overdue_grace(),
-			'diagnosisUrl' => $this->tab_url( 'diagnosis' ),
-			'perPage'      => 50,
-			'schedules'    => $schedules,
-			'statuses'     => $this->statuses(),
-			'text'         => array_merge( $this->text(), $this->run_text(), $this->remove_text(), $this->delete_text(), $this->pause_text() ),
+			'path'           => '/performant-cron/v1/events',
+			'runPath'        => '/performant-cron/v1/events/run',
+			'deletePath'     => '/performant-cron/v1/events/delete',
+			'pausePath'      => '/performant-cron/v1/events/pause',
+			'overdueGrace'   => CronReader::overdue_grace(),
+			'diagnosisUrl'   => $this->tab_url( 'diagnosis' ),
+			'diagnosticsUrl' => self::diagnostics_url(),
+			'perPage'        => 50,
+			'schedules'      => $schedules,
+			'statuses'       => $this->statuses(),
+			'text'           => array_merge( $this->text(), $this->run_text(), $this->remove_text(), $this->delete_text(), $this->pause_text() ),
 		);
 	}
 
@@ -282,26 +299,27 @@ final class AdminScreens {
 	 */
 	private function text(): array {
 		return array(
-			'loading'  => __( 'Loading events…', 'performant-cron-manager' ),
+			'loading'         => __( 'Loading events…', 'performant-cron-manager' ),
 			/* translators: %s: error message from the server. */
-			'error'    => __( 'Could not load events: %s', 'performant-cron-manager' ),
-			'retry'    => __( 'Try again', 'performant-cron-manager' ),
-			'empty'    => __( 'No events are scheduled.', 'performant-cron-manager' ),
-			'noMatch'  => __( 'No events match these filters.', 'performant-cron-manager' ),
-			'one'      => __( '1 event', 'performant-cron-manager' ),
+			'error'           => __( 'Could not load events: %s', 'performant-cron-manager' ),
+			'retry'           => __( 'Try again', 'performant-cron-manager' ),
+			'copyDiagnostics' => self::diagnostics_text(),
+			'empty'           => __( 'No events are scheduled.', 'performant-cron-manager' ),
+			'noMatch'         => __( 'No events match these filters.', 'performant-cron-manager' ),
+			'one'             => __( '1 event', 'performant-cron-manager' ),
 			/* translators: %s: number of events, 2 or more, already formatted. */
-			'count'    => __( '%s events', 'performant-cron-manager' ),
-			'once'     => __( 'Once', 'performant-cron-manager' ),
+			'count'           => __( '%s events', 'performant-cron-manager' ),
+			'once'            => __( 'Once', 'performant-cron-manager' ),
 			/* translators: %d: number of seconds. */
-			'every'    => __( 'Every %d seconds', 'performant-cron-manager' ),
-			'noArgs'   => __( 'None', 'performant-cron-manager' ),
-			'oneArg'   => __( '1 argument', 'performant-cron-manager' ),
+			'every'           => __( 'Every %d seconds', 'performant-cron-manager' ),
+			'noArgs'          => __( 'None', 'performant-cron-manager' ),
+			'oneArg'          => __( '1 argument', 'performant-cron-manager' ),
 			/* translators: %d: number of arguments, 2 or more. */
-			'args'     => __( '%d arguments', 'performant-cron-manager' ),
-			'previous' => __( 'Previous page', 'performant-cron-manager' ),
-			'next'     => __( 'Next page', 'performant-cron-manager' ),
+			'args'            => __( '%d arguments', 'performant-cron-manager' ),
+			'previous'        => __( 'Previous page', 'performant-cron-manager' ),
+			'next'            => __( 'Next page', 'performant-cron-manager' ),
 			/* translators: 1: current page, 2: number of pages. */
-			'pageOf'   => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
+			'pageOf'          => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
 		);
 	}
 
