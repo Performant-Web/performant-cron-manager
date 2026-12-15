@@ -19,7 +19,7 @@ final class OwnerResolver {
 	/**
 	 * Owners found so far in this request, by hook.
 	 *
-	 * @var array<string, array{type: string, slug: string, label: string}>
+	 * @var array<string, array{type: string, slug: string, label: string, also: list<string>}>
 	 */
 	private array $cache = array();
 
@@ -31,10 +31,12 @@ final class OwnerResolver {
 	private ?array $plugin_names = null;
 
 	/**
-	 * Who handles this hook. A plugin, theme or mu-plugin beats core when several callbacks exist.
+	 * Who handles this hook. Core wins when any callback is core's: core hooks only hooks it defines,
+	 * so a plugin that also hooks one doesn't make it the plugin's (#226). Otherwise a plugin, theme
+	 * or mu-plugin beats unknown. `also` lists the other owners' labels, once each, in callback order.
 	 *
 	 * @param string $hook Hook name.
-	 * @return array{type: string, slug: string, label: string}
+	 * @return array{type: string, slug: string, label: string, also: list<string>}
 	 */
 	public function resolve( string $hook ): array {
 		if ( isset( $this->cache[ $hook ] ) ) {
@@ -46,24 +48,49 @@ final class OwnerResolver {
 			$owners[] = $this->owner_for_file( $this->file_of( $callback ) );
 		}
 
-		if ( ! $owners ) {
-			$owner = array(
-				'type'  => 'orphaned',
-				'slug'  => '',
-				'label' => __( 'Orphaned: nothing handles this event', 'performant-cron-manager' ),
-			);
-		} else {
-			$owner = $owners[0];
+		$owner = $owners ? $this->main_owner( $owners ) : $this->owner(
+			'orphaned',
+			'',
+			__( 'Orphaned: nothing handles this event', 'performant-cron-manager' )
+		);
+		$owner = $this->filter_label( $owner, $hook );
+
+		$this->cache[ $hook ] = $owner + array( 'also' => $this->others( $owners, $owner ) );
+		return $this->cache[ $hook ];
+	}
+
+	/**
+	 * The owner that counts among several: core first, then a plugin, theme or mu-plugin, then the first.
+	 *
+	 * @param non-empty-list<array{type: string, slug: string, label: string}> $owners One per callback.
+	 * @return array{type: string, slug: string, label: string}
+	 */
+	private function main_owner( array $owners ): array {
+		foreach ( array( array( 'core' ), array( 'plugin', 'theme', 'mu-plugin' ) ) as $types ) {
 			foreach ( $owners as $candidate ) {
-				if ( in_array( $candidate['type'], array( 'plugin', 'theme', 'mu-plugin' ), true ) ) {
-					$owner = $candidate;
-					break;
+				if ( in_array( $candidate['type'], $types, true ) ) {
+					return $candidate;
 				}
 			}
 		}
+		return $owners[0];
+	}
 
-		$this->cache[ $hook ] = $this->filter_label( $owner, $hook );
-		return $this->cache[ $hook ];
+	/**
+	 * Labels of the owners other than the main one, once each, in callback order.
+	 *
+	 * @param list<array{type: string, slug: string, label: string}> $owners One per callback.
+	 * @param array{type: string, slug: string, label: string}       $main   The main owner.
+	 * @return list<string>
+	 */
+	private function others( array $owners, array $main ): array {
+		$also = array();
+		foreach ( $owners as $candidate ) {
+			if ( $candidate['type'] !== $main['type'] || $candidate['slug'] !== $main['slug'] ) {
+				$also[ $candidate['label'] ] = true;
+			}
+		}
+		return array_map( 'strval', array_keys( $also ) );
 	}
 
 	/**

@@ -80,7 +80,7 @@ final class CronReader {
 	 * @param string        $status Only this status ('' for all).
 	 * @param string        $owner  Only this owner type ('' for all).
 	 * @param string        $search Only hooks containing this, case-insensitive ('' for all).
-	 * @return array<int, array{key: string, hook: string, args: array<int|string, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool, owner: array{type: string, slug: string, label: string}, status: string}>
+	 * @return array<int, array{key: string, hook: string, args: array<int|string, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool, owner: array{type: string, slug: string, label: string, also: list<string>}, status: string}>
 	 */
 	public function matching( OwnerResolver $owners, int $now, string $status = '', string $owner = '', string $search = '' ): array {
 		$search  = strtolower( trim( $search ) );

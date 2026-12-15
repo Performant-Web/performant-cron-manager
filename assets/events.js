@@ -47,13 +47,22 @@
 		return el( 'td', details );
 	}
 
+	// #226: a core hook a plugin also hooks is core's; the others show on a muted second line.
+	function ownerCell( owner ) {
+		const cell = el( 'td', owner.label );
+		if ( owner.also && owner.also.length ) {
+			cell.append( el( 'br' ), el( 'span', format( text.also, owner.also.join( ', ' ) ), 'perfcron-muted' ) );
+		}
+		return cell;
+	}
+
 	function row( event ) {
 		const tr = el( 'tr' );
 		tr.dataset.key = event.key;
 		tr.dataset.status = event.status;
 		tr.append(
 			el( 'td', el( 'code', event.hook ) ),
-			el( 'td', event.owner && event.owner.label ),
+			ownerCell( event.owner || {} ),
 			el( 'td', recurrence( event ) ),
 			timeCell( event.next_run, event.next_run_relative, event.next_run_local ),
 			args( event ),

@@ -74,11 +74,11 @@ class OwnerResolverTest extends WP_UnitTestCase {
 	public function test_closure_is_resolved_from_its_file_without_fatal(): void {
 		add_action( self::HOOK, static function (): void {} );
 		$owner = $this->resolver->resolve( self::HOOK );
-		$this->assertSame( $this->resolver->owner_for_file( __FILE__ ), $owner );
+		$this->assertSame( $this->resolver->owner_for_file( __FILE__ ) + array( 'also' => array() ), $owner );
 	}
 
 	public function test_function_method_static_and_invokable_callbacks_are_resolved(): void {
-		$expected  = $this->resolver->owner_for_file( __FILE__ );
+		$expected  = $this->resolver->owner_for_file( __FILE__ ) + array( 'also' => array() );
 		$callbacks = array(
 			__NAMESPACE__ . '\\perfcron_test_owner_function',
 			array( $this, 'a_method' ),
@@ -103,10 +103,59 @@ class OwnerResolverTest extends WP_UnitTestCase {
 		$this->assertSame( 'unknown', $this->resolver->resolve( self::HOOK )['type'] );
 	}
 
-	public function test_a_plugin_owner_wins_over_core_on_the_same_hook(): void {
+	/**
+	 * #226: a hook with a callback in core is core's, whoever else hooks it, in either order.
+	 */
+	public function test_core_wins_over_a_plugin_on_the_same_hook_in_either_order(): void {
+		$plugin = $this->resolver->owner_for_file( __FILE__ );
+		$this->assertSame( 'plugin', $plugin['type'] );
+
 		add_action( self::HOOK, 'wp_version_check' );
 		add_action( self::HOOK, static function (): void {} );
-		$this->assertSame( $this->resolver->owner_for_file( __FILE__ )['type'], $this->resolver->resolve( self::HOOK )['type'] );
+		$owner = $this->resolver->resolve( self::HOOK );
+		$this->assertSame( 'core', $owner['type'] );
+		$this->assertSame( 'WordPress core', $owner['label'] );
+		$this->assertSame( array( $plugin['label'] ), $owner['also'] );
+
+		remove_all_actions( self::HOOK );
+		add_action( self::HOOK, static function (): void {} );
+		add_action( self::HOOK, 'wp_version_check' );
+		$owner = ( new OwnerResolver() )->resolve( self::HOOK );
+		$this->assertSame( 'core', $owner['type'] );
+		$this->assertSame( array( $plugin['label'] ), $owner['also'] );
+	}
+
+	public function test_also_lists_other_owners_once_in_callback_order(): void {
+		add_action( self::HOOK, array( $this, 'a_method' ) );
+		add_action( self::HOOK, 'perfcron_test_missing_function' );
+		add_action( self::HOOK, 'wp_version_check' );
+		add_action( self::HOOK, static function (): void {} );
+		add_action( self::HOOK, 'wp_update_plugins' );
+		$owner = $this->resolver->resolve( self::HOOK );
+		$this->assertSame( 'core', $owner['type'] );
+		$this->assertSame( array( $this->resolver->owner_for_file( __FILE__ )['label'], 'Unknown' ), $owner['also'] );
+	}
+
+	public function test_a_plugin_still_beats_unknown_and_has_no_also_of_its_own(): void {
+		add_action( self::HOOK, 'perfcron_test_missing_function' );
+		add_action( self::HOOK, static function (): void {} );
+		add_action( self::HOOK, array( $this, 'a_method' ) );
+		$owner = $this->resolver->resolve( self::HOOK );
+		$this->assertSame( 'plugin', $owner['type'] );
+		$this->assertSame( array( 'Unknown' ), $owner['also'] );
+
+		remove_all_actions( self::HOOK );
+		add_action( self::HOOK, static function (): void {} );
+		$this->assertSame( array(), ( new OwnerResolver() )->resolve( self::HOOK )['also'] );
+	}
+
+	public function test_a_hook_with_only_core_callbacks_has_no_also(): void {
+		add_action( self::HOOK, 'wp_version_check' );
+		add_action( self::HOOK, 'wp_update_plugins' );
+		$owner = $this->resolver->resolve( self::HOOK );
+		$this->assertSame( 'core', $owner['type'] );
+		$this->assertSame( array(), $owner['also'] );
+		$this->assertSame( array(), $this->resolver->resolve( 'perfcron_test_nobody_here' )['also'] );
 	}
 
 	public function test_core_hook_is_core(): void {
