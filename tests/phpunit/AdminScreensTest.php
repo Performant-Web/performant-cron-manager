@@ -398,4 +398,11 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringEndsWith( 'assets/copy-diagnostics.js', $script->src );
 		$this->assertSame( array( 'wp-a11y' ), $script->deps );
 	}
+
+	public function test_screen_data_links_errors_to_copy_diagnostics(): void {
+		$data = $this->screens->screen_data();
+
+		$this->assertStringEndsWith( '&tab=diagnosis#perfcron-diagnostics', $data['diagnosticsUrl'] );
+		$this->assertSame( 'Copy diagnostics', $data['text']['copyDiagnostics'] );
+	}
 }

@@ -33,12 +33,23 @@
 		return cell;
 	}
 
+	// An error's way to support (#201): a link to the Copy diagnostics section, after the error's own action.
+	function appendDiagnosticsLink( state, data ) {
+		if ( ! data.diagnosticsUrl ) {
+			return;
+		}
+		const link = el( 'a', data.text.copyDiagnostics, 'perfcron-diagnostics-link' );
+		link.href = data.diagnosticsUrl;
+		state.append( ' ', link );
+	}
+
 	function number( value ) {
 		return Number( value ).toLocaleString( document.documentElement.lang || undefined );
 	}
 
 	/**
-	 * Wire one list. `options`: data (path, perPage, text), form, table, state, pager, items (the
+	 * Wire one list. `options`: data (path, perPage, text, and optionally diagnosticsUrl: the error
+	 * state then links to Copy diagnostics), form, table, state, pager, items (the
 	 * key holding the rows), row (item → <tr>), filterKeys, and optionally failure (result → a
 	 * message when a 200 response still means the list couldn't be read) and fix ({ label,
 	 * working, failed, run }: a button shown with that message; run() returns a promise, and the
@@ -91,6 +102,7 @@
 			retry.type = 'button';
 			retry.addEventListener( 'click', () => load( page ) );
 			state.replaceChildren( message, ' ', fix ? fixButton( fix ) : retry );
+			appendDiagnosticsLink( state, data );
 		}
 
 		// The failure's own fix (Repair for a missing log table); the list reloads when it works.
@@ -156,5 +168,5 @@
 		return { reload: () => load( page ) };
 	}
 
-	window.perfcronTable = { format, el, timeCell, list };
+	window.perfcronTable = { format, el, timeCell, list, appendDiagnosticsLink };
 } )();

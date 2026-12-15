@@ -37,10 +37,11 @@ final class ActionSchedulerScreen {
 	 */
 	public function screen_data(): array {
 		return array(
-			'path'     => '/performant-cron/v1/as/summary',
-			'statuses' => $this->statuses(),
-			'text'     => $this->text(),
-			'lists'    => array(
+			'path'           => '/performant-cron/v1/as/summary',
+			'diagnosticsUrl' => AdminScreens::diagnostics_url(),
+			'statuses'       => $this->statuses(),
+			'text'           => $this->text() + array( 'copyDiagnostics' => AdminScreens::diagnostics_text() ),
+			'lists'          => array(
 				'past-due' => $this->list_data( __( 'Loading the past-due actions…', 'performant-cron-manager' ), __( 'No past-due actions.', 'performant-cron-manager' ) ),
 				'failed'   => $this->list_data( __( 'Loading the failed actions…', 'performant-cron-manager' ), __( 'No failed actions.', 'performant-cron-manager' ) ),
 			),
@@ -56,9 +57,10 @@ final class ActionSchedulerScreen {
 	 */
 	private function list_data( string $loading, string $empty_text ): array {
 		return array(
-			'path'    => '/performant-cron/v1/as/actions',
-			'perPage' => ActionSchedulerAdapter::PER_PAGE,
-			'text'    => array(
+			'path'           => '/performant-cron/v1/as/actions',
+			'diagnosticsUrl' => AdminScreens::diagnostics_url(),
+			'perPage'        => ActionSchedulerAdapter::PER_PAGE,
+			'text'           => array(
 				'loading'      => $loading,
 				'empty'        => $empty_text,
 				/* translators: %s: error message from the server. */
@@ -75,7 +77,7 @@ final class ActionSchedulerScreen {
 				'pageOf'       => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
 				'none'         => __( 'None', 'performant-cron-manager' ),
 				'notScheduled' => __( 'Not scheduled', 'performant-cron-manager' ),
-			),
+			) + array( 'copyDiagnostics' => AdminScreens::diagnostics_text() ),
 		);
 	}
 

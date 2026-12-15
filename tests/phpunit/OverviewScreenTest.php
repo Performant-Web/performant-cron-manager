@@ -296,4 +296,17 @@ class OverviewScreenTest extends WP_UnitTestCase {
 			)
 		);
 	}
+
+	public function test_amber_and_red_headers_link_to_copy_diagnostics_and_green_does_not(): void {
+		$link = 'tab=diagnosis#perfcron-diagnostics">Copy diagnostics</a>';
+		$this->assertStringNotContainsString( $link, $this->html( $this->screen() ), 'Green shows no link.' );
+
+		$this->add_check( Result::warn( 'a_warning', 'Warn', 'w', 'fw' ) );
+		$amber = $this->html( $this->screen() );
+		$this->assertStringContainsString( $link, $amber );
+		$this->assertStringContainsString( 'and paste them into a support request.', $amber );
+
+		$this->add_check( Result::fail( 'a_fail', 'Fail', 'cause', 'fix' ) );
+		$this->assertStringContainsString( $link, $this->html( $this->screen() ) );
+	}
 }

@@ -133,6 +133,7 @@ final class OverviewScreen {
 				<?php endif; ?>
 			</p>
 			<?php $this->render_cause( $status['top_cause'] ); ?>
+			<?php $this->render_help( $status['level'] ); ?>
 		</section>
 		<?php
 		$this->render_log_broken( $status['log_broken'] );
@@ -150,6 +151,25 @@ final class OverviewScreen {
 		}
 		printf( '<p class="perfcron-overview-cause"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Cause:', 'performant-cron-manager' ), esc_html( (string) $cause['cause'] ) );
 		printf( '<p class="perfcron-overview-fix"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Fix:', 'performant-cron-manager' ), esc_html( (string) $cause['fix'] ) );
+	}
+
+	/**
+	 * Print the Copy diagnostics link, when amber or red (#201). Green shows none: nothing to report.
+	 *
+	 * @param string $level green, amber or red.
+	 */
+	private function render_help( string $level ): void {
+		if ( 'green' === $level ) {
+			return;
+		}
+		printf(
+			'<p class="perfcron-overview-help">%s</p>',
+			sprintf(
+				/* translators: %s: a link, "Copy diagnostics", to the Copy diagnostics section. */
+				esc_html__( 'Need help? %s and paste them into a support request.', 'performant-cron-manager' ),
+				sprintf( '<a href="%1$s">%2$s</a>', esc_url( AdminScreens::diagnostics_url() ), esc_html( AdminScreens::diagnostics_text() ) )
+			)
+		);
 	}
 
 	/**

@@ -41,6 +41,7 @@
 		retry.type = 'button';
 		retry.addEventListener( 'click', load );
 		state.replaceChildren( message, ' ', retry );
+		helpers.appendDiagnosticsLink( state, data );
 	}
 
 	function show( result ) {

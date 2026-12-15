@@ -71,4 +71,15 @@ class ActionSchedulerScreenTest extends WP_UnitTestCase {
 			$this->assertArrayHasKey( $key, $data['text'] );
 		}
 	}
+
+	public function test_screen_data_links_errors_to_copy_diagnostics(): void {
+		$data = $this->screen()->screen_data();
+
+		$this->assertStringEndsWith( '&tab=diagnosis#perfcron-diagnostics', $data['diagnosticsUrl'] );
+		$this->assertSame( 'Copy diagnostics', $data['text']['copyDiagnostics'] );
+		foreach ( $data['lists'] as $list ) {
+			$this->assertSame( $data['diagnosticsUrl'], $list['diagnosticsUrl'], 'table.js reads each list\'s own data.' );
+			$this->assertSame( 'Copy diagnostics', $list['text']['copyDiagnostics'] );
+		}
+	}
 }
