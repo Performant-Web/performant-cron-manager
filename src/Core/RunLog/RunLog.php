@@ -11,7 +11,7 @@ use wpdb;
 
 /**
  * Table access only. Nothing here throws: cron must keep working when the log is broken, and the
- * screen reports it through table_exists() (SPEC §6.7).
+ * screen reports it through table_exists() and last_failure() (SPEC §6.7).
  */
 final class RunLog {
 
@@ -20,6 +20,9 @@ final class RunLog {
 	private const BATCH               = 500;
 	private const INSERT_BATCH        = 100; // Rows per INSERT, so long errors can't pass max_allowed_packet (STANDARDS §4.4).
 	private const VERSION_OPTION      = 'perfcron_db_version';
+
+	// SPEC §6.7: the last failed write or table creation. A transient with an expiry, so it is never autoloaded.
+	public const FAILURE_TRANSIENT = 'perfcron_log_failure';
 
 	// SPEC §9: our own daily event. TickRecorder prunes after each tick; this catches sites where cron rarely runs a hook.
 	public const PRUNE_HOOK = 'perfcron_prune_log';
@@ -71,7 +74,9 @@ final class RunLog {
 	KEY status_started (status,started_at)
 ) {$charset};"
 		);
+		$error = $this->db->last_error; // Before table_exists() clears it.
 		if ( ! $this->table_exists() ) {
+			$this->remember_failure( 'activate', $error );
 			return false;
 		}
 		update_option( self::VERSION_OPTION, PERFCRON_DB_VERSION, false );
@@ -118,7 +123,11 @@ final class RunLog {
 		$suppress = $this->db->suppress_errors( true );
 		$result   = $this->db->insert( $this->table, $data );
 		$this->db->suppress_errors( $suppress );
-		return 1 === $result;
+		if ( 1 !== $result ) {
+			$this->remember_failure( 'write', $this->db->last_error );
+			return false;
+		}
+		return true;
 	}
 
 	/**
@@ -135,11 +144,54 @@ final class RunLog {
 			$values = array_filter( array_map( array( $this, 'values_sql' ), $chunk ) );
 			if ( $values ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- each tuple is prepared in values_sql().
-				$written += (int) $this->db->query( "INSERT INTO {$this->table} ({$columns}) VALUES " . implode( ', ', $values ) );
+				$result = $this->db->query( "INSERT INTO {$this->table} ({$columns}) VALUES " . implode( ', ', $values ) );
+				if ( false === $result ) {
+					$this->remember_failure( 'write', $this->db->last_error );
+				}
+				$written += (int) $result;
 			}
 		}
 		$this->db->suppress_errors( $suppress );
 		return $written;
+	}
+
+	/**
+	 * Keep the last failure for the Overview (SPEC §6.7), for as long as the free log keeps rows.
+	 *
+	 * @param string $during write or activate.
+	 * @param string $error  The database's error message.
+	 */
+	private function remember_failure( string $during, string $error ): void {
+		$failure = array(
+			'at'     => time(),
+			'during' => $during,
+			'error'  => mb_substr( $error, 0, 500 ),
+		);
+		set_transient( self::FAILURE_TRANSIENT, $failure, self::DEFAULT_MAX_AGE_DAYS * DAY_IN_SECONDS );
+	}
+
+	/**
+	 * The last failed write or table creation, if one is stored. Read on our own screen only (SPEC §10).
+	 *
+	 * @return array{at: int, during: string, error: string}|null
+	 */
+	public function last_failure(): ?array {
+		$failure = get_transient( self::FAILURE_TRANSIENT );
+		if ( ! is_array( $failure ) || ! isset( $failure['at'], $failure['during'], $failure['error'] ) ) {
+			return null;
+		}
+		return array(
+			'at'     => (int) $failure['at'],
+			'during' => (string) $failure['during'],
+			'error'  => (string) $failure['error'],
+		);
+	}
+
+	/**
+	 * The table's name, with the site prefix.
+	 */
+	public function table(): string {
+		return $this->table;
 	}
 
 	/**

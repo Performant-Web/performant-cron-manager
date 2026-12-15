@@ -151,6 +151,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - `wp cron event run` (how many server crons run WP-Cron) is recorded the same way, with context `cli`: the due hooks for `--due-now`, every hook for `--all`, the named hooks otherwise, less any `--exclude`. A `--due-now` or `--all` run without named hooks is a cron tick (`perfcron_last_tick`, ends an F8 outage); running named hooks by hand is not. `--network` runs are not recorded.
 - Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
 - Given the log table is missing (e.g. a failed migration), the overview and the Log tab show "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
+- Given a write to the log fails, or the table can't be created on activation, the last failure is kept in the transient `perfcron_log_failure` (`at`, `during`: `write` or `activate`, the database's error cut to 500 characters), expiring after 7 days so it is never autoloaded. It is written only when a write or creation fails and read only on the overview (§6.4, §10). While it is newer than the newest log row, or the table is missing, the overview shows it in a red `notice-error` box: "The run log couldn't be written on <site time>: <database error>", with the fix "Check that the database user can create and write to the `<prefix>perfcron_log` table (ask your host if unsure), then deactivate and reactivate Cron Manager to create it again." A later successful write hides it. The header stays amber, not red, as for a missing table: cron itself is unaffected.
 
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date more than 5 minutes past.
@@ -256,7 +257,7 @@ Edge cases to test: events with identical hooks and different arguments; events 
 
 ## 14. Install, upgrade, deactivate, uninstall
 
-- Activate: create the table (dbDelta), verify it, set `perfcron_db_version`, schedule our two events. Report failures on our screen, never as a fatal.
+- Activate: create the table (dbDelta), verify it, set `perfcron_db_version`, schedule our two events. Report failures on our screen, never as a fatal: a failed table creation is kept as `perfcron_log_failure` with `during: activate` (F6), and activation still completes and schedules our events.
 - Upgrade: migrations keyed on `perfcron_db_version`, idempotent, tested from every released version.
 - Deactivate: unschedule our events; keep data. Paused events resume automatically, because pausing never removed them from the schedule.
 - Uninstall: drop the table; delete options, transients and our events. With "keep data on uninstall" ticked, keep the log and settings.

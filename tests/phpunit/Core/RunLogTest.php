@@ -44,6 +44,7 @@ class RunLogTest extends WP_UnitTestCase {
 		parent::tear_down();
 		// After the rollback: DROP TABLE commits, which would keep the test's writes.
 		$this->log->drop_table();
+		delete_transient( RunLog::FAILURE_TRANSIENT ); // After the commit, so the rollback can't bring it back.
 	}
 
 	/**
@@ -263,6 +264,94 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->log->drop_table();
 		$this->expectOutputString( '' );
 		$this->assertSame( 0, $this->log->record_many( array( $this->row(), $this->row() ) ) );
+	}
+
+	/**
+	 * Run a callback with every INSERT into the log broken, as a failing database would.
+	 *
+	 * @param callable $run Code to run.
+	 */
+	private function with_broken_inserts( callable $run ): void {
+		// The table only: the failure's own transient is named perfcron_log_failure.
+		$break = static fn( string $sql ): string => 1 === preg_match( '/^\s*INSERT INTO `?\w*perfcron_log`? \(/', $sql ) ? str_replace( 'VALUES', 'VALUES broken', $sql ) : $sql;
+		add_filter( 'query', $break );
+		$run();
+		remove_filter( 'query', $break );
+	}
+
+	/**
+	 * SPEC §6.7: a failed write to an existing table is remembered with the database's error.
+	 */
+	public function test_failed_write_stores_the_failure_with_the_database_error(): void {
+		global $wpdb;
+		$written = null;
+		$this->with_broken_inserts(
+			function () use ( &$written ) {
+				$written = $this->log->record_many( array( $this->row() ) );
+			}
+		);
+		$this->assertSame( 0, $written );
+		$failure = $this->log->last_failure();
+		$this->assertNotNull( $failure );
+		$this->assertSame( 'write', $failure['during'] );
+		$this->assertStringContainsString( 'SQL syntax', $failure['error'] );
+		$this->assertEqualsWithDelta( time(), $failure['at'], 5 );
+		$this->assertNotFalse( get_option( '_transient_timeout_' . RunLog::FAILURE_TRANSIENT ), 'the transient expires' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- reads the stored row's autoload flag.
+		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", '_transient_' . RunLog::FAILURE_TRANSIENT ) );
+		$this->assertContains( $autoload, array( 'no', 'off' ), 'never autoloaded' );
+	}
+
+	/**
+	 * Single writes remember their failures too.
+	 */
+	public function test_failed_single_write_stores_the_failure(): void {
+		$this->with_broken_inserts(
+			function () {
+				$this->assertFalse( $this->log->record( $this->row() ) );
+			}
+		);
+		$failure = $this->log->last_failure();
+		$this->assertSame( 'write', $failure['during'] ?? null );
+		$this->assertStringContainsString( 'SQL syntax', $failure['error'] );
+	}
+
+	/**
+	 * The stored error is cut to 500 characters. MySQL caps its own messages near 512 bytes, so a
+	 * real failure can't reliably exceed 500: the long message goes in directly.
+	 */
+	public function test_stored_error_is_cut_to_500_characters(): void {
+		$remember = new \ReflectionMethod( RunLog::class, 'remember_failure' );
+		$remember->setAccessible( true );
+		$remember->invoke( $this->log, 'write', str_repeat( 'é', 900 ) );
+		$this->assertSame( str_repeat( 'é', 500 ), $this->log->last_failure()['error'] ?? null );
+	}
+
+	/**
+	 * A successful write stores nothing.
+	 */
+	public function test_successful_writes_store_no_failure(): void {
+		$this->assertTrue( $this->log->record( $this->row() ) );
+		$this->assertSame( 2, $this->log->record_many( array( $this->row(), $this->row() ) ) );
+		$this->assertNull( $this->log->last_failure() );
+		$this->assertFalse( get_transient( RunLog::FAILURE_TRANSIENT ) );
+	}
+
+	/**
+	 * A failed table creation is remembered as an activation failure, with the database's error.
+	 */
+	public function test_failed_create_table_stores_the_failure(): void {
+		$this->log->drop_table();
+		$break = static fn( string $sql ): string => str_contains( $sql, 'CREATE TABLE' ) && str_contains( $sql, 'perfcron_log' ) ? str_replace( 'CREATE TABLE', 'CREATE TABLE broken', $sql ) : $sql;
+		add_filter( 'query', $break );
+		ob_start(); // wpdb prints the error when errors are shown, as in the test suite.
+		$created = $this->log->create_table();
+		ob_end_clean();
+		remove_filter( 'query', $break );
+		$this->assertFalse( $created );
+		$failure = $this->log->last_failure();
+		$this->assertSame( 'activate', $failure['during'] ?? null );
+		$this->assertStringContainsString( 'SQL syntax', $failure['error'] );
 	}
 
 	/**

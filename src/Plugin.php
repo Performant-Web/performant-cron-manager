@@ -67,6 +67,7 @@ final class Plugin {
 	public static function activate(): void {
 		global $wpdb;
 		$log = new RunLog( $wpdb );
+		// A failure is stored with the database's error for the Overview (SPEC §6.7, §14); activation goes on.
 		$log->create_table();
 		$log->schedule_prune();
 		( new StoppedAlert( $log ) )->schedule();

@@ -37,7 +37,7 @@ final class OverviewScreen {
 	 * Scheduler, a missing run log table), so "unavailable" never reads as zero.
 	 *
 	 * @param int $now Current Unix time.
-	 * @return array{level: string, headline: string, last_tick: int, top_cause: array<string, mixed>|null, cron_overdue: int, as_past_due: int|null, log_failures: int|null, as_failures: int|null}
+	 * @return array{level: string, headline: string, last_tick: int, top_cause: array<string, mixed>|null, cron_overdue: int, as_past_due: int|null, log_failures: int|null, as_failures: int|null, log_broken: array{at: int, during: string, error: string}|null}
 	 */
 	public function status( int $now ): array {
 		$diagnosis = Diagnosis::for_site( false )->run();
@@ -58,6 +58,8 @@ final class OverviewScreen {
 			'log_failures' => $this->log->failures_since( $since ),
 			'as_failures'  => $has_queue ? $this->queue->failed_since( $since ) : null,
 		);
+		// After the count: a failed read means the table is missing, and then a stored failure always applies.
+		$status['log_broken'] = $this->log_broken( null === $status['log_failures'] );
 
 		foreach ( $diagnosis['checks'] as $check ) {
 			if ( 'fail' === $check['status'] ) {
@@ -70,8 +72,24 @@ final class OverviewScreen {
 	}
 
 	/**
+	 * The stored run-log failure while it still applies (SPEC §6.7): the table is missing, or no row
+	 * was written after it (a later write means the log recovered).
+	 *
+	 * @param bool $table_missing Whether reading the log failed.
+	 * @return array{at: int, during: string, error: string}|null
+	 */
+	private function log_broken( bool $table_missing ): ?array {
+		$failure = $this->log->last_failure();
+		if ( null === $failure || $table_missing ) {
+			return $failure;
+		}
+		$newest = $this->log->recent( 1 )[0]['started_at'] ?? null;
+		return null === $newest || $failure['at'] > (int) strtotime( $newest . ' UTC' ) ? $failure : null;
+	}
+
+	/**
 	 * Red on any failed check; amber on anything else that needs a look; green otherwise.
-	 * A missing run log is amber, as in `wp performant-cron status`.
+	 * A missing or unwritable run log is amber, as in `wp performant-cron status`: cron itself still works.
 	 *
 	 * @param string               $worst  Worst diagnosis status.
 	 * @param array<string, mixed> $status Counts from status().
@@ -81,7 +99,7 @@ final class OverviewScreen {
 			return 'red';
 		}
 		$counts = array( $status['cron_overdue'], $status['as_past_due'], $status['log_failures'], $status['as_failures'] );
-		if ( 'pass' !== $worst || null === $status['log_failures'] || array_sum( array_map( 'intval', $counts ) ) > 0 ) {
+		if ( 'pass' !== $worst || null === $status['log_failures'] || null !== $status['log_broken'] || array_sum( array_map( 'intval', $counts ) ) > 0 ) {
 			return 'amber';
 		}
 		return 'green';
@@ -117,6 +135,7 @@ final class OverviewScreen {
 			<?php $this->render_cause( $status['top_cause'] ); ?>
 		</section>
 		<?php
+		$this->render_log_broken( $status['log_broken'] );
 		$this->render_counts( $status );
 	}
 
@@ -131,6 +150,29 @@ final class OverviewScreen {
 		}
 		printf( '<p class="perfcron-overview-cause"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Cause:', 'performant-cron-manager' ), esc_html( (string) $cause['cause'] ) );
 		printf( '<p class="perfcron-overview-fix"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Fix:', 'performant-cron-manager' ), esc_html( (string) $cause['fix'] ) );
+	}
+
+	/**
+	 * Print the run log's last failure in red, with the fix (SPEC §6.7).
+	 *
+	 * @param array{at: int, during: string, error: string}|null $failure From log_broken().
+	 */
+	private function render_log_broken( ?array $failure ): void {
+		if ( null === $failure ) {
+			return;
+		}
+		$when  = (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $failure['at'] );
+		$error = '' !== $failure['error'] ? $failure['error'] : __( 'the database gave no error message', 'performant-cron-manager' );
+		echo '<div class="notice notice-error inline perfcron-log-broken"><p>';
+		/* translators: 1: date and time, 2: the database's error message. */
+		echo esc_html( sprintf( __( 'The run log couldn\'t be written on %1$s: %2$s', 'performant-cron-manager' ), $when, $error ) );
+		echo '</p><p>';
+		printf(
+			/* translators: %s: database table name. */
+			esc_html__( 'Check that the database user can create and write to the %s table (ask your host if unsure), then deactivate and reactivate Cron Manager to create it again.', 'performant-cron-manager' ),
+			'<code>' . esc_html( $this->log->table() ) . '</code>'
+		);
+		echo '</p></div>';
 	}
 
 	/**
