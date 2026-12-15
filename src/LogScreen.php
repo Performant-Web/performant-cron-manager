@@ -53,6 +53,7 @@ final class LogScreen {
 			__( 'Started', 'performant-cron-manager' ),
 			__( 'Hook', 'performant-cron-manager' ),
 			__( 'Owner', 'performant-cron-manager' ),
+			__( 'Ran from', 'performant-cron-manager' ),
 			__( 'Duration', 'performant-cron-manager' ),
 			__( 'Peak memory', 'performant-cron-manager' ),
 			__( 'Status', 'performant-cron-manager' ),
@@ -77,6 +78,25 @@ final class LogScreen {
 		<nav id="perfcron-log-pager" class="perfcron-pager" aria-label="<?php esc_attr_e( 'Log pages', 'performant-cron-manager' ); ?>" hidden></nav>
 		<noscript><p><?php esc_html_e( 'This screen needs JavaScript to show the log.', 'performant-cron-manager' ); ?></p></noscript>
 		<?php
+	}
+
+	/**
+	 * What ran a log row, from its stored `context` (#230). A value we don't know is shown as stored.
+	 *
+	 * @param string $context Stored context.
+	 */
+	public static function context_label( string $context ): string {
+		$run_now = __( 'Run now', 'performant-cron-manager' );
+		$labels  = array(
+			'cron'             => __( 'Cron', 'performant-cron-manager' ),
+			'cli'              => __( 'WP-CLI', 'performant-cron-manager' ),
+			'run_now_loopback' => $run_now,
+			'run_now_inline'   => $run_now,
+			'admin'            => __( 'Admin', 'performant-cron-manager' ),
+			'as_cleanup'       => __( 'Clean-up', 'performant-cron-manager' ),
+			'alert'            => __( 'Alert', 'performant-cron-manager' ),
+		);
+		return $labels[ $context ] ?? $context;
 	}
 
 	/**
@@ -117,7 +137,7 @@ final class LogScreen {
 			'one'          => __( '1 run', 'performant-cron-manager' ),
 			/* translators: %s: number of runs, 2 or more, already formatted. */
 			'count'        => __( '%s runs', 'performant-cron-manager' ),
-			// Run now records no owner (SafeRunner); "Unknown" would claim we looked and found none.
+			// Rows without an owner or context (edits, rows from before #230); "Unknown" would claim we looked.
 			'notRecorded'  => __( 'Not recorded', 'performant-cron-manager' ),
 			'noError'      => __( 'None', 'performant-cron-manager' ),
 			'previous'     => __( 'Previous page', 'performant-cron-manager' ),

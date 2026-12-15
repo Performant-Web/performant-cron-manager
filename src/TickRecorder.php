@@ -305,7 +305,7 @@ final class TickRecorder {
 		$row   = array(
 			'run_id'      => $this->run_id,
 			'hook'        => substr( $hook, 0, 191 ),
-			'owner'       => substr( '' !== $owner['slug'] ? $owner['slug'] : $owner['type'], 0, 191 ),
+			'owner'       => OwnerResolver::stored( $owner ),
 			'started_at'  => gmdate( 'Y-m-d H:i:s', (int) $started ),
 			'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			'peak_mem_kb' => (int) ( memory_get_peak_usage() / 1024 ),

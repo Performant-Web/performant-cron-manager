@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Log tab: the Owner column uses the same labels as Events ("Plugin: WooCommerce", "WordPress core"), Run now rows record their owner, and a new "Ran from" column says what ran each row (Cron, WP-CLI, Run now, Admin, Clean-up or Alert).
 * Events tab: a WordPress core event that a plugin also hooks (such as `wp_scheduled_delete` with WooCommerce) is shown as WordPress core, with the plugin on an "Also:" line, is listed under the core owner filter, and asks for confirmation before Pause, Run now, Edit or Delete, like every core event.
 * Every error our screens show links to Copy diagnostics: the Overview header when it needs attention or cron is not working, and the error state of the Events, Log and Action Scheduler lists.
 * Events tab: every event that still has a handler has a Delete button. The confirmation lists exactly what goes (hook, arguments, next run, recurrence) and says when the plugin, theme or WordPress core may schedule it again; the deletion is written to the log.
