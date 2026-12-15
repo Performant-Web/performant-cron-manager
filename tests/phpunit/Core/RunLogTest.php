@@ -303,18 +303,28 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Single writes remember their failures too; the error is cut to 500 characters.
+	 * Single writes remember their failures too.
 	 */
 	public function test_failed_single_write_stores_the_failure(): void {
 		$this->with_broken_inserts(
 			function () {
-				$this->assertFalse( $this->log->record( $this->row( array( 'hook' => str_repeat( 'x', 900 ) ) ) ) );
+				$this->assertFalse( $this->log->record( $this->row() ) );
 			}
 		);
 		$failure = $this->log->last_failure();
 		$this->assertSame( 'write', $failure['during'] ?? null );
-		$this->assertNotSame( '', $failure['error'] );
-		$this->assertLessThanOrEqual( 500, mb_strlen( $failure['error'] ) );
+		$this->assertStringContainsString( 'SQL syntax', $failure['error'] );
+	}
+
+	/**
+	 * The stored error is cut to 500 characters. MySQL caps its own messages near 512 bytes, so a
+	 * real failure can't reliably exceed 500: the long message goes in directly.
+	 */
+	public function test_stored_error_is_cut_to_500_characters(): void {
+		$remember = new \ReflectionMethod( RunLog::class, 'remember_failure' );
+		$remember->setAccessible( true );
+		$remember->invoke( $this->log, 'write', str_repeat( 'é', 900 ) );
+		$this->assertSame( str_repeat( 'é', 500 ), $this->log->last_failure()['error'] ?? null );
 	}
 
 	/**
