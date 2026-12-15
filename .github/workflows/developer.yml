@@ -129,7 +129,7 @@ jobs:
       AGENT_MODEL: claude-opus-5-5
     steps:
       - id: deadline
-        run: echo "at=$(date -u -d '+60 minutes' '+%H:%M UTC')" >> "$GITHUB_OUTPUT"
+        run: echo "at=$(date -u -d '+50 minutes' '+%H:%M UTC')" >> "$GITHUB_OUTPUT"
 
       # The agent's token: this repo only, no `workflows`, so it can't change CI.
       - id: app
@@ -220,7 +220,10 @@ jobs:
       - name: Install Claude Code
         run: _factory/.github/agent/setup.sh
 
+      # 50 minutes, inside the job's 60: a run that reached the job limit was
+      # cancelled with its report unposted (12-15, pdf-invoices#29; factory#328's audit).
       - name: Agent
+        timeout-minutes: 50
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -260,10 +263,23 @@ jobs:
           stop="$(node /opt/agent-post/agent-report.mjs --stop artifacts/transcript.jsonl | head -n 1 || true)"
           case "$stop" in '{"stop":'*) echo "::notice title=agent-stop::$stop" ;; esac
 
+      # A fresh token for the two report steps: the run's own is an hour old by a
+      # long run's end, and both reports then failed with HTTP 401.
+      - id: report
+        if: always()
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AGENT_APP_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: performant-cron-manager
+          permission-pull-requests: write
+          permission-issues: write
+
       - name: Run report on the PR
         if: always()
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.report.outputs.token }}
         run: |
           set -euo pipefail
           [ -f "$RUNNER_TEMP/run-report.md" ] || exit 0
@@ -279,7 +295,7 @@ jobs:
       - name: Report a failed run
         if: failure() || cancelled()
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.report.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue comment "$ISSUE_NUMBER" -R "$TARGET" --body "Agent run did not finish: $RUN_URL. The issue keeps \`agent-working\` so it isn't picked again; remove that label to retry."

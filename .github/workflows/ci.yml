@@ -207,4 +207,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
-        run: gh workflow run review.yml -R "$GITHUB_REPOSITORY" -f pr="$PR" -f sha="$SHA"
+        # Three tries: GitHub answered HTTP 500 here on 12-15, which turned ci red
+        # and cost a PR a developer follow-up (factory#328's audit).
+        run: |
+          for try in 1 2 3; do
+            gh workflow run review.yml -R "$GITHUB_REPOSITORY" -f pr="$PR" -f sha="$SHA" && exit 0
+            sleep 10
+          done
+          exit 1
