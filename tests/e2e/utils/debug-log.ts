@@ -112,3 +112,8 @@ export type DiagnosisScenario = 'loopback-blocked' | 'http-auth' | 'firewall' | 
 export function e2eCrontrol( action: 'add' | 'due' | 'state' | 'remove' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/crontrol.php ${ action }` );
 }
+
+/** Test-only owned events for the Delete spec (tests/e2e/fixtures/delete.php). Returns what it prints. */
+export function e2eDelete( action: 'add' | 'remove' | 'list' | 'drop' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/delete.php ${ action }` );
+}
