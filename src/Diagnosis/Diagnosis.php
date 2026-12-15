@@ -8,6 +8,7 @@
 namespace Performant\CronManager\Diagnosis;
 
 use Performant\CronManager\CronReader;
+use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\Plugin;
 use Throwable;
 
@@ -51,11 +52,13 @@ final class Diagnosis {
 		$last_tick    = (int) get_option( 'perfcron_last_tick', 0 );
 		$stale_after  = (int) Plugin::settings()->get( 'stopped_after_hours' ) * HOUR_IN_SECONDS;
 		$lock_timeout = defined( 'WP_CRON_LOCK_TIMEOUT' ) ? (int) WP_CRON_LOCK_TIMEOUT : MINUTE_IN_SECONDS;
+		$events       = ( new CronReader() )->events(); // One read, shared by the checks that look at events.
 
 		$checks = array(
 			new DisableWpCronCheck( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON, $last_tick, $now, $stale_after ),
 			new AlternateWpCronCheck( defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON ),
-			new LockTimeoutCheck( $lock_timeout, ( new CronReader() )->events() ),
+			new LockTimeoutCheck( $lock_timeout, $events ),
+			new EventCountCheck( $events, new OwnerResolver() ),
 			new StuckLockCheck( get_transient( 'doing_cron' ), $lock_timeout, $last_tick, $now ),
 			new LastTickCheck( $last_tick, $now, $stale_after ),
 		);
