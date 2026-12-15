@@ -243,7 +243,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$report = Diagnosis::for_site()->run();
 		$by_id  = array_column( $report['checks'], null, 'id' );
 
-		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'stuck_lock', 'last_tick', 'spawn' ), array_keys( $by_id ) );
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick', 'spawn' ), array_keys( $by_id ) );
 		$this->assertSame( 'fail', $by_id['last_tick']['status'] );
 	}
 
@@ -259,7 +259,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 
 		$report = Diagnosis::for_site( false )->run();
 
-		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'stuck_lock', 'last_tick' ), array_column( $report['checks'], 'id' ) );
+		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick' ), array_column( $report['checks'], 'id' ) );
 		$this->assertSame( 0, $requests );
 	}
 
@@ -286,5 +286,24 @@ class DiagnosisTest extends WP_UnitTestCase {
 
 		delete_transient( 'doing_cron' );
 		wp_clear_scheduled_hook( 'perfcron_test_hourly' );
+	}
+
+	public function test_for_site_event_count_counts_single_events_in_the_cron_array(): void {
+		$cron = (array) _get_cron_array();
+		for ( $i = 0; $i < 1000; $i++ ) {
+			$cron[ time() + 60 + $i ]['perfcron_test_flood'][ md5( (string) $i ) ] = array(
+				'schedule' => false,
+				'args'     => array( $i ),
+			);
+		}
+		_set_cron_array( $cron );
+
+		$by_id = array_column( Diagnosis::for_site( false )->run()['checks'], null, 'id' );
+
+		$this->assertSame( 'warn', $by_id['event_count']['status'] );
+		$this->assertSame( 'perfcron_test_flood', $by_id['event_count']['details']['hooks'][0]['hook'] );
+		$this->assertSame( 1000, $by_id['event_count']['details']['hooks'][0]['count'] );
+
+		wp_unschedule_hook( 'perfcron_test_flood' );
 	}
 }
