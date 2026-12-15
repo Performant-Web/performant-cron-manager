@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: dd594360db645fb9b636e0d16ab87b06c6196e72 # review-guard admits Dependabot (ci#34)
+          ref: 9e152a80796bd91203679cb518296a6192b9e8be # skips a PR Mike approved and a diff already reviewed (ci#45)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
@@ -180,6 +180,9 @@ jobs:
             printf -- '- good: §2 "Good" (medium) or a recommendation to approve (high). not-good: changes needed. needs-human: a direction call or a high-risk file the labeler missed.\n'
           } > "$RUNNER_TEMP/prompt.md"
           _factory/.github/agent/run.sh "$RUNNER_TEMP/prompt.md" 40 "Read,Grep,Glob" "$RUNNER_TEMP/transcript.jsonl"
+          # What this review cost, as an annotation (factory#328): a review posts no
+          # run report, so its tokens were the one part of the factory not measured.
+          node _factory/.github/scripts/agent-report.mjs "$RUNNER_TEMP/transcript.jsonl" | sed -n 's/^<!-- agent-run \(.*\) -->$/::notice title=agent-run::\1/p' || true
           mkdir -p verdict
           jq -rs 'map(select(.type == "result")) | last | .result // ""' "$RUNNER_TEMP/transcript.jsonl" > verdict/verdict.md
           test -s verdict/verdict.md
@@ -207,7 +210,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: dd594360db645fb9b636e0d16ab87b06c6196e72 # review-guard admits Dependabot (ci#34)
+          ref: 9e152a80796bd91203679cb518296a6192b9e8be # skips a PR Mike approved and a diff already reviewed (ci#45)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
