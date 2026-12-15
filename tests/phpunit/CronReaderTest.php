@@ -183,6 +183,51 @@ class CronReaderTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $reader->matching( $owners, time(), 'paused' ) );
 	}
 
+	/**
+	 * #233: search covers the owner label, and the owner filter can pick one plugin. The closures
+	 * live in this plugin's folder, so the plugin owns both hooks.
+	 */
+	public function test_matching_searches_owner_labels_and_filters_by_one_plugin(): void {
+		add_action( 'perfcron_test_mine_a', static function (): void {} );
+		add_action( 'perfcron_test_mine_b', static function (): void {} );
+		add_action( 'perfcron_test_core', '__return_null' );
+		wp_schedule_single_event( time() + 60, 'perfcron_test_mine_a' );
+		wp_schedule_single_event( time() + 61, 'perfcron_test_mine_b' );
+		wp_schedule_single_event( time() + 62, 'perfcron_test_core' );
+		wp_schedule_single_event( time() + 63, 'perfcron_test_nobody' );
+		$reader = new CronReader();
+		$owners = new OwnerResolver();
+		$mine   = array( 'perfcron_test_mine_a', 'perfcron_test_mine_b' );
+
+		$this->assertSame( $mine, array_column( $reader->matching( $owners, time(), '', '', 'performant CRON manager' ), 'hook' ) );
+		$this->assertSame( $mine, array_column( $reader->matching( $owners, time(), '', 'plugin:performant-cron-manager' ), 'hook' ) );
+		$this->assertSame( array(), $reader->matching( $owners, time(), '', 'plugin:another-plugin' ) );
+		$this->assertSame( array(), $reader->matching( $owners, time(), '', 'theme:performant-cron-manager' ) );
+	}
+
+	public function test_owners_lists_each_plugin_with_its_event_count(): void {
+		add_action( 'perfcron_test_mine_a', static function (): void {} );
+		add_action( 'perfcron_test_core', '__return_null' );
+		wp_schedule_single_event( time() + 60, 'perfcron_test_mine_a', array( 1 ) );
+		wp_schedule_single_event( time() + 61, 'perfcron_test_mine_a', array( 2 ) );
+		wp_schedule_single_event( time() + 62, 'perfcron_test_core' );
+		wp_schedule_single_event( time() + 63, 'perfcron_test_nobody' );
+
+		$owners = CronReader::owners( ( new CronReader() )->described( new OwnerResolver(), time() ) );
+
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'plugin:performant-cron-manager',
+					'type'  => 'plugin',
+					'label' => 'Plugin: Performant Cron Manager',
+					'count' => 2,
+				),
+			),
+			$owners
+		);
+	}
+
 	public function test_matching_gives_late_events_the_overdue_grace(): void {
 		add_action( 'perfcron_test_handled', '__return_null' );
 		wp_schedule_single_event( time() - 5 * MINUTE_IN_SECONDS, 'perfcron_test_handled' );

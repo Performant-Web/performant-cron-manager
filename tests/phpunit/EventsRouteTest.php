@@ -200,6 +200,38 @@ class EventsRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 400, $this->get( array( 'status' => 'nonsense' ) )->get_status() );
 	}
 
+	public function test_owner_filter_takes_one_plugin_and_lists_owners_with_counts(): void {
+		wp_schedule_single_event( time() + 60, 'perfcron_test_handled', array( 1 ) );
+		wp_schedule_single_event( time() + 61, 'perfcron_test_handled', array( 2 ) );
+		wp_schedule_single_event( time() + 62, 'perfcron_test_nobody' );
+		wp_schedule_single_event( time() + 63, 'wp_version_check' );
+
+		$data = $this->get( array( 'owner' => 'plugin:performant-cron-manager' ) )->get_data();
+		$this->assertSame( 2, $data['total'] );
+		$this->assertSame( array( 'perfcron_test_handled', 'perfcron_test_handled' ), array_column( $data['events'], 'hook' ) );
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'plugin:performant-cron-manager',
+					'label' => 'Plugin: Performant Cron Manager',
+					'count' => 2,
+				),
+			),
+			$data['owners'],
+			'The owner list ignores the filters, so the select keeps every choice.'
+		);
+		$this->assertSame( 0, $this->get( array( 'owner' => 'plugin:not-installed' ) )->get_data()['total'] );
+		$this->assertSame( 2, $this->get( array( 'search' => 'Performant Cron' ) )->get_data()['total'] );
+	}
+
+	public function test_an_invalid_owner_is_rejected(): void {
+		foreach ( array( 'nonsense', 'core:wordpress', 'plugin:', 'plugin:a:b', 'orphaned:x' ) as $owner ) {
+			$response = $this->get( array( 'owner' => $owner ) );
+			$this->assertSame( 400, $response->get_status(), $owner );
+			$this->assertSame( 'perfcron_invalid_param', $response->as_error()->get_error_code(), $owner ); // Core\Rest's code for every bad param.
+		}
+	}
+
 	/**
 	 * Europe/Berlin moves from CET to CEST at 01:00 UTC on 2027-03-28 (#171, SPEC §12).
 	 */

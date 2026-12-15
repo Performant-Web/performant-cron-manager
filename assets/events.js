@@ -371,5 +371,39 @@
 		} );
 	}
 
-	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ] } );
+	// #233: under each type in the Owner select, one entry per plugin, theme or mu-plugin that has
+	// events (`plugin:<slug>`), from the response's `owners`. The type's own option names the group.
+	const ownerSelect = form.elements.namedItem( 'owner' );
+	let wantedOwner = new URLSearchParams( window.location.search ).get( 'owner' ) || '';
+	function showOwners( result ) {
+		if ( ! ownerSelect || ! Array.isArray( result.owners ) ) {
+			return;
+		}
+		const fromUrl = wantedOwner && wantedOwner !== ownerSelect.value;
+		const selected = wantedOwner || ownerSelect.value;
+		wantedOwner = '';
+		ownerSelect.querySelectorAll( 'optgroup' ).forEach( ( group ) => group.remove() );
+		const groups = {};
+		result.owners.forEach( ( owner ) => {
+			const type = String( owner.value ).split( ':' )[ 0 ];
+			if ( ! groups[ type ] ) {
+				const typeOption = ownerSelect.querySelector( 'option[value="' + type + '"]' );
+				groups[ type ] = el( 'optgroup' );
+				groups[ type ].label = typeOption ? typeOption.textContent : type;
+				ownerSelect.append( groups[ type ] );
+			}
+			const option = el( 'option', owner.label + ' (' + owner.count + ')' );
+			option.value = owner.value;
+			groups[ type ].append( option );
+		} );
+		ownerSelect.value = selected;
+		if ( ownerSelect.value !== selected ) {
+			ownerSelect.value = '';
+		} else if ( fromUrl ) {
+			// A link's `&owner=plugin:<slug>` had no option until now: load the list filtered.
+			ownerSelect.dispatchEvent( new Event( 'change' ) );
+		}
+	}
+
+	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult: showOwners } );
 } )();
