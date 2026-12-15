@@ -3,6 +3,7 @@
  * error states come from table.js. Each row's Run now button (F3) calls POST /events/run and shows
  * the result in the row; it never reloads the table, since Run now leaves the schedule alone.
  * An orphaned row's Remove button confirms, calls POST /events/delete, then reloads the table.
+ * Every other row has Delete (#176): the same dialog and route, then only its row leaves the table.
  * A repeating event's Pause / Resume button calls POST /events/pause and updates its row in place:
  * pausing never moves the schedule, so nothing else in the row changes.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from AdminScreens::screen_data().
@@ -68,6 +69,7 @@
 
 	// Orphaned events get Remove instead of Run now: nothing handles them, so running would do nothing.
 	// Only repeating events can be paused: WordPress drops a single event before it runs (#51).
+	// Delete comes last on every row Remove isn't on.
 	function actions( event ) {
 		const cell = el( 'td', null, 'perfcron-actions' );
 		const orphaned = event.status === 'orphaned';
@@ -84,6 +86,12 @@
 			toggle.type = 'button';
 			toggle.addEventListener( 'click', () => setPaused( event, toggle, result, ! paused, false ) );
 			cell.append( ' ', toggle );
+		}
+		if ( ! orphaned ) {
+			const remover = el( 'button', text.delete, 'button button-small perfcron-delete' );
+			remover.type = 'button';
+			remover.addEventListener( 'click', () => askDelete( event, remover, result ) );
+			cell.append( ' ', remover );
 		}
 		cell.append( result );
 		return cell;
@@ -199,19 +207,65 @@
 	function askRemove( event, button, result ) {
 		result.className = 'perfcron-run-result';
 		result.replaceChildren();
-		const details = el( 'dl', null, 'perfcron-remove-details' );
-		const args = el( 'pre', JSON.stringify( event.args, null, 2 ) );
-		details.append(
-			el( 'dt', text.hook ), el( 'dd', el( 'code', event.hook ) ),
-			el( 'dt', text.arguments ), el( 'dd', args ),
-			el( 'dt', text.nextRun ), el( 'dd', event.next_run_local ),
-			el( 'dt', text.recurrence ), el( 'dd', recurrence( event ) )
-		);
-		const body = [ el( 'p', text.removeWhy ), el( 'p', text.removeLists ), details ];
+		const body = [ el( 'p', text.removeWhy ), el( 'p', text.removeLists ), details( event ) ];
 		if ( event.schedule ) {
 			body.push( el( 'p', text.everyRun ) );
 		}
 		return ask( button, text.removeTitle, body, text.removeConfirm ).then( ( yes ) => yes && remove( event, button, result ) );
+	}
+
+	// Exactly what goes, as Remove and Delete both list it: hook, stored args, next run, recurrence.
+	function details( event ) {
+		const dl = el( 'dl', null, 'perfcron-remove-details' );
+		dl.append(
+			el( 'dt', text.hook ), el( 'dd', el( 'code', event.hook ) ),
+			el( 'dt', text.arguments ), el( 'dd', el( 'pre', JSON.stringify( event.args, null, 2 ) ) ),
+			el( 'dt', text.nextRun ), el( 'dd', event.next_run_local ),
+			el( 'dt', text.recurrence ), el( 'dd', recurrence( event ) )
+		);
+		return dl;
+	}
+
+	// #176: Delete for a handled event. Its owner may put it back, so the dialog says who; core's
+	// events need the route's confirmation, which this dialog is.
+	function askDelete( event, button, result ) {
+		result.className = 'perfcron-run-result';
+		result.replaceChildren();
+		const owner = event.owner || {};
+		const core = owner.type === 'core';
+		const body = [ el( 'p', text.deleteLists ), details( event ) ];
+		if ( event.schedule ) {
+			body.push( el( 'p', text.everyRun ) );
+		}
+		if ( core ) {
+			body.push( el( 'p', text.coreOwned ) );
+		} else if ( [ 'plugin', 'theme', 'mu-plugin' ].includes( owner.type ) ) {
+			body.push( el( 'p', format( text.mayReschedule, owner.label ) ) );
+		}
+		return ask( button, text.deleteTitle, body, text.deleteConfirm ).then( ( yes ) => yes && destroy( event, button, result, core ) );
+	}
+
+	function destroy( event, button, result, confirmed ) {
+		button.disabled = true;
+		return window.wp
+			.apiFetch( { path: data.deletePath, method: 'POST', data: { key: event.key, confirmed } } )
+			.then( () => dropRow( button.closest( 'tr' ), format( text.deleted, event.hook ) ) )
+			.catch( ( error ) => {
+				button.disabled = false;
+				button.focus();
+				// The sentence ends with its own full stop; the server's message may have one too.
+				const message = String( ( error && error.message ) || error ).replace( /\.$/, '' );
+				showFailure( result, format( text.deleteError, message ) );
+			} );
+	}
+
+	// Only this row goes; the rest of the page stays as it is. Focus moves to the next row's first
+	// button, or to the table's caption when there is no next row (#176).
+	function dropRow( tr, message ) {
+		const next = tr.nextElementSibling;
+		tr.remove();
+		showNotice( message, false );
+		( next ? next.querySelector( 'button' ) : table.caption ).focus();
 	}
 
 	function remove( event, button, result ) {
@@ -220,7 +274,7 @@
 		return window.wp
 			.apiFetch( { path: data.deletePath, method: 'POST', data: { key: event.key } } )
 			.then( () => {
-				showNotice( format( text.removed, event.hook ) );
+				showNotice( format( text.removed, event.hook ), true );
 				list.reload();
 			} )
 			.catch( ( error ) => {
@@ -231,8 +285,9 @@
 			} );
 	}
 
-	// The removed row is gone, so the message and keyboard focus go to a notice above the table.
-	function showNotice( message ) {
+	// The removed row is gone, so the message goes to a notice above the table. Remove sends focus
+	// there too; Delete keeps it in the table, so the notice is announced instead.
+	function showNotice( message, focus ) {
 		let notice = document.getElementById( 'perfcron-events-notice' );
 		if ( ! notice ) {
 			notice = el( 'p', null, 'notice notice-success inline perfcron-notice' );
@@ -242,7 +297,11 @@
 			state.before( notice );
 		}
 		notice.textContent = message;
-		notice.focus();
+		if ( focus ) {
+			notice.focus();
+		} else {
+			window.wp.a11y.speak( message, 'polite' );
+		}
 	}
 
 	// A modal <dialog>, made fresh each time: focus starts on Cancel, Escape closes it, and focus

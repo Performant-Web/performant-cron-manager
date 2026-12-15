@@ -176,7 +176,7 @@ final class AdminScreens {
 			'perPage'      => 50,
 			'schedules'    => $schedules,
 			'statuses'     => $this->statuses(),
-			'text'         => array_merge( $this->text(), $this->run_text(), $this->remove_text(), $this->pause_text() ),
+			'text'         => array_merge( $this->text(), $this->run_text(), $this->remove_text(), $this->delete_text(), $this->pause_text() ),
 		);
 	}
 
@@ -231,6 +231,8 @@ final class AdminScreens {
 			</form>
 			<p id="perfcron-events-state" class="perfcron-state" role="status" aria-live="polite"></p>
 			<table id="perfcron-events" class="widefat striped perfcron-table perfcron-events">
+				<?php // Focus lands here when Delete empties the page (#176). ?>
+				<caption class="screen-reader-text" tabindex="-1"><?php esc_html_e( 'Scheduled events', 'performant-cron-manager' ); ?></caption>
 				<thead><tr>
 				<?php foreach ( $columns as $column ) : ?>
 					<th scope="col"><?php echo esc_html( $column ); ?></th>
@@ -348,6 +350,27 @@ final class AdminScreens {
 			'arguments'     => __( 'Arguments', 'performant-cron-manager' ),
 			'nextRun'       => __( 'Next run', 'performant-cron-manager' ),
 			'recurrence'    => __( 'Recurrence', 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * Delete's confirmation (#176), for events that still have a handler. Shares Remove's list.
+	 *
+	 * @return array<string, string>
+	 */
+	private function delete_text(): array {
+		return array(
+			'delete'        => __( 'Delete', 'performant-cron-manager' ),
+			'deleteTitle'   => __( 'Delete this event?', 'performant-cron-manager' ),
+			'deleteLists'   => __( 'This deletes exactly this event:', 'performant-cron-manager' ),
+			/* translators: %s: who scheduled the event, such as "Plugin: WooCommerce". */
+			'mayReschedule' => __( '%s may schedule this event again the next time it loads.', 'performant-cron-manager' ),
+			'coreOwned'     => __( 'This event belongs to WordPress core.', 'performant-cron-manager' ),
+			'deleteConfirm' => __( 'Delete event', 'performant-cron-manager' ),
+			/* translators: %s: the event's hook name. */
+			'deleted'       => __( 'Deleted %s.', 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			'deleteError'   => __( "Couldn't delete the event: %s.", 'performant-cron-manager' ),
 		);
 	}
 
