@@ -216,6 +216,13 @@ check_e2e() {
 # load makes no more queries with the plugin active than without it. Measured
 # with `wp profile stage` (all stages' queries), twice each way after a warm-up
 # load, taking the lower count. Our plugin is re-activated however it ends.
+#
+# Both states are measured with the same Action Scheduler state (#246): its
+# deactivate_plugin hook deletes action_scheduler_migration_status, and until a
+# cron run puts it back, every request makes ~7 more queries (the migration
+# check), which would land on whichever state happened to be cold. So the
+# value the site had is written back after each toggle and at the end; when
+# the site has no such option, nothing is written.
 check_budget() {
 	local line
 	# shellcheck disable=SC2016 # expands inside the stack
@@ -229,10 +236,13 @@ check_budget() {
 		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
 		queries() { w profile stage --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
 		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
-		trap "w plugin activate performant-cron-manager $net --quiet" EXIT
+		as=$(w option get action_scheduler_migration_status 2>/dev/null || true)
+		hold_as() { [ -z "$as" ] || w option update action_scheduler_migration_status "$as" --quiet; }
+		trap "w plugin activate performant-cron-manager $net --quiet; hold_as" EXIT
 		queries >/dev/null
 		on=$(lower)
 		w plugin deactivate performant-cron-manager $net --quiet
+		hold_as
 		queries >/dev/null
 		off=$(lower)
 		echo "front-end queries: active $on, inactive $off"
