@@ -67,9 +67,33 @@
 			timeCell( event.next_run, event.next_run_relative, event.next_run_local ),
 			args( event ),
 			el( 'td', badge( event.status ) ),
+			lastRun( event.last_run ),
 			actions( event )
 		);
 		return tr;
+	}
+
+	// #234: the hook's latest logged run, in words and an icon, never colour alone.
+	function lastRun( run ) {
+		if ( ! run ) {
+			const none = el( 'td', '—', 'perfcron-muted' );
+			none.append( el( 'span', text.lastRunNone, 'screen-reader-text' ) );
+			return none;
+		}
+		const cell = el( 'td' );
+		cell.dataset.lastRun = run.status;
+		if ( run.status === 'failed' ) {
+			const icon = el( 'span', null, 'dashicons dashicons-warning' );
+			icon.setAttribute( 'aria-hidden', 'true' );
+			cell.append( icon, ' ', el( 'strong', text.lastRunFailed ) );
+			if ( run.error_first_line ) {
+				cell.append( el( 'br' ), el( 'span', run.error_first_line, 'perfcron-error' ) );
+			}
+			return cell;
+		}
+		const labels = { ok: text.lastRunOk, skipped: text.lastRunSkipped, no_handler: text.lastNoHandler };
+		cell.append( labels[ run.status ] || run.status );
+		return cell;
 	}
 
 	function badge( status ) {

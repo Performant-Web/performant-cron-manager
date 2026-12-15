@@ -235,6 +235,7 @@ final class AdminScreens {
 			__( 'Next run', 'performant-cron-manager' ),
 			__( 'Arguments', 'performant-cron-manager' ),
 			__( 'Status', 'performant-cron-manager' ),
+			__( 'Last run', 'performant-cron-manager' ),
 			__( 'Actions', 'performant-cron-manager' ),
 		);
 		?>
@@ -322,6 +323,12 @@ final class AdminScreens {
 			'next'            => __( 'Next page', 'performant-cron-manager' ),
 			/* translators: 1: current page, 2: number of pages. */
 			'pageOf'          => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
+			// The Last run column (#234), as on the Log tab.
+			'lastRunFailed'   => __( 'Failed', 'performant-cron-manager' ),
+			'lastRunOk'       => __( 'Succeeded', 'performant-cron-manager' ),
+			'lastRunSkipped'  => __( 'Skipped (paused)', 'performant-cron-manager' ),
+			'lastNoHandler'   => __( 'No handler', 'performant-cron-manager' ),
+			'lastRunNone'     => __( 'No run logged', 'performant-cron-manager' ),
 		);
 	}
 

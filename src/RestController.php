@@ -333,9 +333,11 @@ final class RestController {
 		$matches  = $this->reader->matching( $this->resolver, $now, $status, $owner, $search );
 
 		// Only the requested page is formatted: dates and relative phrases are the costly part.
-		$rows = array();
-		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page ) as $event ) {
-			$rows[] = $this->present( $event, $now );
+		$slice = array_slice( $matches, ( $page - 1 ) * $per_page, $per_page );
+		$last  = $this->log->last_runs( array_column( $slice, 'hook' ) ); // One query for the page (#234).
+		$rows  = array();
+		foreach ( $slice as $event ) {
+			$rows[] = $this->present( $event, $now ) + array( 'last_run' => $last[ $event['hook'] ] ?? null );
 		}
 
 		$total    = count( $matches );

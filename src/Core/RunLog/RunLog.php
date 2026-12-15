@@ -304,6 +304,40 @@ final class RunLog {
 	}
 
 	/**
+	 * The latest run of each hook, keyed by hook: the Events screen's "Last run" column (#234). One
+	 * query on the (hook, started_at) index for all the hooks. Only runs count: the rows our own
+	 * actions write (deleted, paused, …) are not runs. A hook with no run is absent; a failed read
+	 * (a missing table) gives an empty array, never an error.
+	 *
+	 * @param array<int, string> $hooks Hooks on the page.
+	 * @return array<string, array{status: string, started_at: int, error_first_line: string|null}>
+	 */
+	public function last_runs( array $hooks ): array {
+		$hooks = array_values( array_unique( array_map( 'strval', $hooks ) ) );
+		if ( ! $hooks ) {
+			return array();
+		}
+		$in       = implode( ', ', array_fill( 0, count( $hooks ), '%s' ) );
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- the IN list is placeholders only.
+		$rows = $this->db->get_results( $this->db->prepare( "SELECT l.hook, l.status, l.started_at, l.error FROM {$this->table} l WHERE l.hook IN ({$in}) AND l.id = (SELECT m.id FROM {$this->table} m WHERE m.hook = l.hook AND m.status IN ('ok', 'failed', 'no_handler', 'skipped') ORDER BY m.started_at DESC, m.id DESC LIMIT 1)", ...$hooks ), ARRAY_A ); // @phpstan-ignore argument.type
+		$this->db->suppress_errors( $suppress );
+
+		$latest = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$error = trim( (string) $row['error'] );
+			$first = '' === $error ? null : (string) strtok( $error, "\r\n" );
+
+			$latest[ (string) $row['hook'] ] = array(
+				'status'           => (string) $row['status'],
+				'started_at'       => (int) strtotime( $row['started_at'] . ' UTC' ),
+				'error_first_line' => $first,
+			);
+		}
+		return $latest;
+	}
+
+	/**
 	 * Each hook the log holds, once, sorted: the Log screen's hook filter. Reads the (hook, started_at) index only.
 	 *
 	 * @param int $limit Most hooks to list.

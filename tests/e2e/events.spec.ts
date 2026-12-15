@@ -1,5 +1,5 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
-import { clearDebugLog, e2eEvents, ourLogLines, readDebugLog } from './utils/debug-log';
+import { clearDebugLog, e2eEvents, e2eLastRun, ourLogLines, readDebugLog } from './utils/debug-log';
 
 // SPEC §8 F2 and §9 Admin UI: the Events screen lists events with owner and status,
 // filters by owner and status, searches hooks, and has empty, loading and error states.
@@ -167,5 +167,23 @@ test.describe( 'Events screen', () => {
 			return result.violations.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
 		} );
 		expect( violations ).toEqual( [] );
+	} );
+
+	test( 'shows each event\'s last run: Failed with the error\'s first line, or a dash (#234)', async ( { admin, page } ) => {
+		e2eLastRun( 'add' );
+		try {
+			await admin.visitAdminPage( SCREEN );
+			await expect( page.getByRole( 'columnheader', { name: 'Last run' } ) ).toBeVisible();
+			const failed = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_last_failed' } ).locator( 'td' ).nth( 6 );
+			await expect( failed ).toContainText( 'Failed' );
+			await expect( failed ).toContainText( 'Uncaught Exception: e2e boom (thing.php:12)' );
+			await expect( failed ).not.toContainText( 'Stack trace' );
+			await expect( failed.locator( '.dashicons-warning' ) ).toHaveCount( 1 );
+
+			const never = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } ).locator( 'td' ).nth( 6 );
+			await expect( never ).toContainText( '—' );
+		} finally {
+			e2eLastRun( 'remove' );
+		}
 	} );
 } );
