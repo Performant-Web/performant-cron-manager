@@ -108,15 +108,17 @@ async function ourRow( page: Page, hook: string ) {
 }
 
 /**
- * Give a screen's scripts a moment to run (the tables load over REST). Not networkidle: some of
- * the seven keep calling out, which never settles on a site without internet access.
+ * Wait until a tab's lists have loaded. Our footer scripts run before domcontentloaded, and each
+ * list marks its table aria-busy before its REST call and clears it once the call has answered.
+ * Not networkidle: some of the seven keep calling out, which never settles without internet access.
  */
 async function settle( page: Page ) {
-	await page.waitForTimeout( 1_000 );
+	await expect( page.locator( '.wrap.perfcron [aria-busy="true"]' ) ).toHaveCount( 0, { timeout: 30_000 } );
 }
 
 // It takes longer than the 3 minutes #195 allows in every bin/check --full (6 min in a sandboxed
-// session): it runs when PERFCRON_CONFLICT=1, such as in a nightly run.
+// session): it runs only when PERFCRON_CONFLICT=1. CI does not set it yet, so CI does not run this
+// spec: #261 passes the variable through bin/check and sets it in the nightly run.
 test.describe( 'The SPEC §11 plugins active alongside', { tag: '@conflict' }, () => {
 	test.skip( process.env.PERFCRON_CONFLICT !== '1', 'The conflict spec runs only with PERFCRON_CONFLICT=1 (#195).' );
 	// Seven more plugins make every admin page slower.
@@ -182,8 +184,8 @@ test.describe( 'The SPEC §11 plugins active alongside', { tag: '@conflict' }, (
 		wpCli( `${ CLI } plugin deactivate ${ SLUG }` );
 		clearDebugLog();
 		for ( const url of tabs ) {
+			// PHP has logged everything by the time the response ends; without ours there is no list to wait for.
 			await page.goto( url, { waitUntil: 'domcontentloaded' } );
-			await settle( page );
 		}
 		const without = phpLines( readDebugLog() );
 		wpCli( `${ CLI } plugin activate ${ SLUG }` );
