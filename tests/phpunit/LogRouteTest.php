@@ -107,7 +107,7 @@ class LogRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 4096, $run['peak_mem_kb'] );
 		$this->assertSame( 'cron', $run['context'] );
 		$this->assertSame( 'my-plugin', $run['owner'] );
-		$this->assertSame( time() - 60, $run['started_at'], '', 2 );
+		$this->assertEqualsWithDelta( time() - 60, $run['started_at'], 2 );
 		$this->assertNotEmpty( $run['started_at_local'] );
 		$this->assertNotEmpty( $run['started_at_relative'] );
 
