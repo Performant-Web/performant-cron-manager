@@ -9,7 +9,21 @@ const SCREEN = `tools.php?page=${ SLUG }&tab=diagnosis`;
 const ROUTE = /performant-cron(\/|%2F)v1(\/|%2F)diagnose/;
 const WORDS = [ 'Passed', 'Warning', 'Failed', "Couldn't run" ];
 
-type Check = { id: string; label: string; status: string; cause: string; fix: string };
+type Check = { id: string; label: string; status: string; cause: string; fix: string; learn_more: string | null };
+const GUIDE = 'https://performantweb.com/guides/wp-cron-not-running';
+
+/** axe-core's serious and critical violations on our screen. */
+async function axeViolations( page: Page ) {
+	// axe-core is already in the lockfile (through @wordpress/scripts); no new dependency.
+	await page.addScriptTag( { path: require.resolve( 'axe-core/axe.min.js' ) } );
+	return page.evaluate( async () => {
+		// @ts-expect-error axe is injected above.
+		const result = await window.axe.run( '.perfcron' );
+		return result.violations
+			.filter( ( v: { impact: string } ) => v.impact === 'serious' || v.impact === 'critical' )
+			.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
+	} );
+}
 
 /** Press the button and wait for the route's answer; returns it with the time it took. */
 async function run( page: Page, press: () => Promise< void > ) {
@@ -72,6 +86,8 @@ test.describe( 'Diagnosis tab', () => {
 					await expect( node ).toContainText( `Fix: ${ check.fix }` );
 				}
 			}
+			const link = node.getByRole( 'link', { name: `Learn more: ${ check.label }` } );
+			await expect( link ).toHaveCount( check.status !== 'pass' && check.learn_more ? 1 : 0 );
 		}
 		await expect( page.locator( '.perfcron-diagnosis-overall' ) ).toHaveText( /^Overall: / );
 		await expect( button ).toBeEnabled();
@@ -106,6 +122,34 @@ test.describe( 'Diagnosis tab', () => {
 		await expect( page.locator( '.perfcron-diagnosis-overall' ) ).toHaveText( 'Overall: Failed' );
 	} );
 
+	test( 'a problem links its guide; a pass does not; axe-core finds nothing serious', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		await page.route( ROUTE, ( route ) =>
+			route.fulfill( {
+				json: {
+					status: 'fail',
+					checks: [
+						{ id: 'spawn', label: 'Spawn test', status: 'fail', cause: 'Loopback blocked.', fix: 'Ask your host.', details: {}, learn_more: GUIDE },
+						{ id: 'stuck_lock', label: 'Cron lock', status: 'warn', cause: 'Lock is old.', fix: 'Clear it.', details: {}, learn_more: null },
+						{ id: 'last_tick', label: 'Last run', status: 'pass', cause: '', fix: '', details: {}, learn_more: null },
+					],
+				},
+			} )
+		);
+		await page.getByRole( 'button', { name: 'Run diagnosis' } ).click();
+
+		const failed = page.locator( '.perfcron-check[data-id="spawn"]' );
+		const link = failed.getByRole( 'link', { name: 'Learn more: Spawn test' } );
+		await expect( link ).toHaveText( 'Learn more' );
+		await expect( link ).toHaveAttribute( 'href', GUIDE );
+		await expect( link ).not.toHaveAttribute( 'target', /.*/ );
+		await expect( failed.locator( 'p' ).last() ).toHaveText( 'Learn more' ); // After the fix.
+		await expect( page.locator( '.perfcron-check[data-id="stuck_lock"] a' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.perfcron-check[data-id="last_tick"] a' ) ).toHaveCount( 0 );
+		expect( await axeViolations( page ) ).toEqual( [] );
+		await test.info().attach( 'learn-more', { body: await failed.screenshot(), contentType: 'image/png' } );
+	} );
+
 	test( 'when the route fails, the error shows and the button works again', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		await page.route( ROUTE, ( route ) => route.fulfill( { status: 500, json: { code: 'boom', message: 'Server exploded' } } ) );
@@ -133,15 +177,6 @@ test.describe( 'Diagnosis tab', () => {
 		await expect( page.locator( '.perfcron-check' ).first() ).toBeVisible();
 		await expect( button ).toBeFocused();
 
-		// axe-core is already in the lockfile (through @wordpress/scripts); no new dependency.
-		await page.addScriptTag( { path: require.resolve( 'axe-core/axe.min.js' ) } );
-		const violations = await page.evaluate( async () => {
-			// @ts-expect-error axe is injected above.
-			const result = await window.axe.run( '.perfcron' );
-			return result.violations
-				.filter( ( v: { impact: string } ) => v.impact === 'serious' || v.impact === 'critical' )
-				.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
-		} );
-		expect( violations ).toEqual( [] );
+		expect( await axeViolations( page ) ).toEqual( [] );
 	} );
 } );

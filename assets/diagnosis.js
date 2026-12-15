@@ -1,7 +1,7 @@
 /**
  * Diagnosis tab (SPEC §8 F4): one button calls POST /diagnose and lists every check's result in
  * the order returned, with its status as a word (never colour alone) and, unless it passed, the
- * cause and the fix. Text from the route goes in as text, never as HTML.
+ * cause, the fix and a "Learn more" link to its guide. Text from the route goes in as text, never as HTML.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from
  * DiagnosisScreen::screen_data().
  */
@@ -50,6 +50,14 @@
 		return node;
 	}
 
+	// A plain link to the check's guide; href set as a property, never as HTML.
+	function learnMore( check ) {
+		const link = el( 'a', text.learnMore, 'perfcron-learn-more' );
+		link.href = check.learn_more;
+		link.setAttribute( 'aria-label', format( text.learnMoreAbout, check.label ) );
+		return link;
+	}
+
 	function item( check ) {
 		const li = el( 'li', null, 'perfcron-check' );
 		li.dataset.id = check.id;
@@ -62,6 +70,9 @@
 			}
 			if ( check.fix ) {
 				li.append( line( text.fix, check.fix ) );
+			}
+			if ( check.learn_more ) {
+				li.append( el( 'p', learnMore( check ) ) );
 			}
 		}
 		const more = details( check.details );

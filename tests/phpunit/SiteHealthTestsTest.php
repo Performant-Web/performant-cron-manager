@@ -8,6 +8,7 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\ActionSchedulerAdapter;
+use Performant\CronManager\Diagnosis\Guides;
 use Performant\CronManager\SiteHealthTests;
 use WP_UnitTestCase;
 
@@ -39,12 +40,13 @@ class SiteHealthTestsTest extends WP_UnitTestCase {
 	 */
 	private function check( string $status ): array {
 		return array(
-			'id'      => 'last_tick',
-			'label'   => 'Cron ran 5 hours ago',
-			'status'  => $status,
-			'cause'   => 'Cron has not run for 5 hours & more.',
-			'fix'     => 'Look at the loopback test.',
-			'details' => array(),
+			'id'         => 'last_tick',
+			'label'      => 'Cron ran 5 hours ago',
+			'status'     => $status,
+			'cause'      => 'Cron has not run for 5 hours & more.',
+			'fix'        => 'Look at the loopback test.',
+			'details'    => array(),
+			'learn_more' => Guides::for_check( 'last_tick' ),
 		);
 	}
 
@@ -88,6 +90,7 @@ class SiteHealthTestsTest extends WP_UnitTestCase {
 			$result['badge']
 		);
 		$this->assertStringContainsString( 'page=performant-cron-manager', $result['actions'] );
+		$this->assertStringNotContainsString( 'Learn more', $result['description'] );
 	}
 
 	public function test_cron_warn_is_recommended_with_cause_and_fix(): void {
@@ -104,6 +107,21 @@ class SiteHealthTestsTest extends WP_UnitTestCase {
 		$this->assertSame( 'critical', $result['status'] );
 		$this->assertSame( 'Cron is not running', $result['label'] );
 		$this->assertStringContainsString( 'Cron ran 5 hours ago', $result['description'] );
+		$this->assertStringContainsString(
+			'<p>Look at the loopback test.</p><p><a class="perfcron-learn-more" href="https://performantweb.com/guides/wp-cron-not-running" aria-label="Learn more: Cron ran 5 hours ago">Learn more</a></p>',
+			$result['description'],
+			'The link comes after the fix.'
+		);
+	}
+
+	public function test_cron_problem_without_a_guide_has_no_link(): void {
+		$check               = $this->check( 'fail' );
+		$check['learn_more'] = null;
+
+		$result = $this->with_report( 'fail', array( $check ) )->cron_running();
+
+		$this->assertStringContainsString( 'Look at the loopback test.', $result['description'] );
+		$this->assertStringNotContainsString( 'Learn more', $result['description'] );
 	}
 
 	public function test_cron_check_error_is_recommended_not_critical(): void {
@@ -135,6 +153,7 @@ class SiteHealthTestsTest extends WP_UnitTestCase {
 		$this->assertSame( 'good', $result['status'] );
 		$this->assertSame( SiteHealthTests::PAST_DUE_TEST, $result['test'] );
 		$this->assertStringContainsString( 'tab=action-scheduler', $result['actions'] );
+		$this->assertStringNotContainsString( 'Learn more', $result['description'] );
 	}
 
 	public function test_past_due_actions_are_recommended_with_count_and_oldest_age(): void {
@@ -147,6 +166,7 @@ class SiteHealthTestsTest extends WP_UnitTestCase {
 		$this->assertSame( 'recommended', $result['status'] );
 		$this->assertSame( '2 Action Scheduler actions are past due', $result['label'] );
 		$this->assertStringContainsString( 'The oldest was due 3 hours ago.', $result['description'] );
+		$this->assertStringContainsString( '<a class="perfcron-learn-more" href="https://performantweb.com/guides/past-due-actions" aria-label="Learn more: 2 Action Scheduler actions are past due">Learn more</a>', $result['description'] );
 	}
 
 	/**

@@ -39,14 +39,17 @@ final class DiagnosisScreen {
 				'error' => __( "Couldn't run", 'performant-cron-manager' ),
 			),
 			'text'     => array(
-				'loading' => __( 'Running the checks. This can take up to 10 seconds.', 'performant-cron-manager' ),
+				'loading'        => __( 'Running the checks. This can take up to 10 seconds.', 'performant-cron-manager' ),
 				/* translators: %s: error message from the server. */
-				'error'   => __( "Couldn't run the diagnosis: %s.", 'performant-cron-manager' ),
+				'error'          => __( "Couldn't run the diagnosis: %s.", 'performant-cron-manager' ),
 				/* translators: %s: the worst check status, such as Warning. */
-				'overall' => __( 'Overall: %s', 'performant-cron-manager' ),
-				'cause'   => __( 'Cause:', 'performant-cron-manager' ),
-				'fix'     => __( 'Fix:', 'performant-cron-manager' ),
-				'details' => __( 'Details', 'performant-cron-manager' ),
+				'overall'        => __( 'Overall: %s', 'performant-cron-manager' ),
+				'cause'          => __( 'Cause:', 'performant-cron-manager' ),
+				'fix'            => __( 'Fix:', 'performant-cron-manager' ),
+				'details'        => __( 'Details', 'performant-cron-manager' ),
+				'learnMore'      => __( 'Learn more', 'performant-cron-manager' ),
+				/* translators: %s: the check's label, such as "Spawn test". */
+				'learnMoreAbout' => __( 'Learn more: %s', 'performant-cron-manager' ),
 			),
 		);
 	}

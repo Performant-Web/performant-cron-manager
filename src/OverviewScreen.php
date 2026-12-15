@@ -9,6 +9,7 @@ namespace Performant\CronManager;
 
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Diagnosis\Diagnosis;
+use Performant\CronManager\Diagnosis\Guides;
 
 /**
  * Tools → Cron Manager → Overview: a green, amber or red header, the last cron run, past-due and
@@ -150,6 +151,10 @@ final class OverviewScreen {
 		}
 		printf( '<p class="perfcron-overview-cause"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Cause:', 'performant-cron-manager' ), esc_html( (string) $cause['cause'] ) );
 		printf( '<p class="perfcron-overview-fix"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Fix:', 'performant-cron-manager' ), esc_html( (string) $cause['fix'] ) );
+		if ( is_string( $cause['learn_more'] ?? null ) ) {
+			// Guides::link() escapes the URL and the label.
+			echo '<p class="perfcron-overview-learn-more">' . Guides::link( $cause['learn_more'], (string) $cause['label'] ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		}
 	}
 
 	/**
