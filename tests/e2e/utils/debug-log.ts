@@ -27,6 +27,15 @@ export function deliberateNotice( on: boolean ): void {
 	);
 }
 
+/** Test-only switch: every admin request right-to-left (tests/e2e/fixtures/rtl.php, #202). */
+export function e2eRtl( on: boolean ): void {
+	testsCli(
+		on
+			? 'mkdir -p wp-content/mu-plugins && cp wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/rtl.php wp-content/mu-plugins/perfcron-e2e-rtl.php'
+			: 'rm -f wp-content/mu-plugins/perfcron-e2e-rtl.php'
+	);
+}
+
 export function readDebugLog(): string {
 	return testsCli( 'cat wp-content/debug.log 2>/dev/null || true' );
 }
