@@ -20,7 +20,7 @@ Each item links to its SPEC flow. An item moves to Now only when the one before 
 3. F8 free cron-stopped email (core value).
 4. Site Health tests; WP-CLI commands.
 5. readme.txt, screenshots, FAQ from `research/performant-cron-manager.md`; submit to wordpress.org.
-6. Content and a free "Is my WP-Cron running?" tool on performantweb.dev (validation runs in parallel; not yet scheduled, DECISIONS.md row 20).
+6. Content and a free "Is my WP-Cron running?" tool on performantweb.com (validation runs in parallel; not yet scheduled, DECISIONS.md row 20).
 
 ## Later: Pro
 
