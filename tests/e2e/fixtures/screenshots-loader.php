@@ -52,6 +52,18 @@ add_filter(
 	3
 );
 
+// The Diagnosis fix names example.com's wp-cron.php, not the dev site's address. Every call to it is
+// answered above, so nothing is sent there.
+add_filter(
+	'site_url',
+	static function ( string $url, string $path ): string {
+		$path = ltrim( $path, '/' );
+		return str_starts_with( $path, 'wp-cron.php' ) ? 'https://example.com/' . $path : $url;
+	},
+	10,
+	2
+);
+
 // The admin bar shows a neutral user name, whatever the test account is called, and no developer
 // tool's item (the dev stack runs Query Monitor).
 add_action(
