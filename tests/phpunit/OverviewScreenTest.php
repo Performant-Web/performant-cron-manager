@@ -53,6 +53,7 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		remove_all_filters( 'perfcron_diagnosis_checks' );
 		parent::tear_down();
 		$this->log->drop_table();
+		delete_transient( RunLog::FAILURE_TRANSIENT ); // After the commit, so the rollback can't bring it back.
 	}
 
 	/**
@@ -186,6 +187,63 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		$status = $this->screen()->status( time() );
 		$this->assertNull( $status['log_failures'] );
 		$this->assertStringContainsString( 'Run log unavailable: table missing', $this->html( $this->screen() ) );
+	}
+
+	/**
+	 * Store a run-log failure as RunLog does.
+	 *
+	 * @param int $at When it failed.
+	 */
+	private function store_failure( int $at ): void {
+		set_transient(
+			RunLog::FAILURE_TRANSIENT,
+			array(
+				'at'     => $at,
+				'during' => 'write',
+				'error'  => 'INSERT command denied to user',
+			),
+			WEEK_IN_SECONDS
+		);
+	}
+
+	public function test_write_failure_newer_than_the_newest_row_shows_in_red_with_the_fix(): void {
+		global $wpdb;
+		$this->log_row( 'ok', time() - HOUR_IN_SECONDS );
+		$this->store_failure( time() - MINUTE_IN_SECONDS );
+
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 'write', $status['log_broken']['during'] ?? null );
+		$this->assertSame( 'amber', $status['level'], 'a broken run log is amber, not red: cron itself works' );
+
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'notice notice-error inline', $html );
+		$this->assertStringContainsString( 'The run log couldn&#039;t be written on', $html );
+		$this->assertStringContainsString( 'INSERT command denied to user', $html );
+		$this->assertStringContainsString( '<code>' . $wpdb->prefix . 'perfcron_log</code>', $html );
+		$this->assertStringContainsString( 'then deactivate and reactivate Cron Manager to create it again.', $html );
+	}
+
+	public function test_write_failure_older_than_the_newest_row_is_not_shown(): void {
+		$this->store_failure( time() - 2 * HOUR_IN_SECONDS );
+		$this->log_row( 'ok', time() - HOUR_IN_SECONDS );
+
+		$status = $this->screen()->status( time() );
+		$this->assertNull( $status['log_broken'] );
+		$this->assertSame( 'green', $status['level'] );
+		$this->assertStringNotContainsString( 'notice-error', $this->html( $this->screen() ) );
+	}
+
+	public function test_failure_shows_while_the_table_is_missing(): void {
+		$this->store_failure( time() - 2 * HOUR_IN_SECONDS );
+		$this->log->drop_table();
+		$status = $this->screen()->status( time() );
+		$this->assertNotNull( $status['log_broken'] );
+		$this->assertSame( 'amber', $status['level'] );
+	}
+
+	public function test_no_stored_failure_shows_no_notice(): void {
+		$this->assertNull( $this->screen()->status( time() )['log_broken'] );
+		$this->assertStringNotContainsString( 'notice-error', $this->html( $this->screen() ) );
 	}
 
 	public function test_action_scheduler_counts_are_hidden_without_it(): void {

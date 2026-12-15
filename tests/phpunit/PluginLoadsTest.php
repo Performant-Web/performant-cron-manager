@@ -55,6 +55,33 @@ class PluginLoadsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * SPEC §14: when the table can't be created, activation still completes, schedules our events and
+	 * stores the failure for the Overview.
+	 */
+	public function test_activation_survives_a_failed_table_creation() {
+		global $wpdb;
+		$log = new \Performant\CronManager\Core\RunLog\RunLog( $wpdb );
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$log->drop_table();
+		$break = static fn( string $sql ): string => str_contains( $sql, 'CREATE TABLE' ) && str_contains( $sql, 'perfcron_log' ) ? str_replace( 'CREATE TABLE', 'CREATE TABLE broken', $sql ) : $sql;
+		add_filter( 'query', $break );
+
+		ob_start(); // wpdb prints the error when errors are shown, as in the test suite.
+		\Performant\CronManager\Plugin::activate();
+		ob_end_clean();
+		remove_filter( 'query', $break );
+
+		$this->assertFalse( $log->table_exists() );
+		$this->assertNotFalse( wp_next_scheduled( 'perfcron_prune_log' ), 'the daily prune is scheduled' );
+		$this->assertNotFalse( wp_next_scheduled( \Performant\CronManager\StoppedAlert::CHECK_HOOK ), 'the stopped check is scheduled' );
+		$this->assertSame( 'activate', $log->last_failure()['during'] ?? null );
+		wp_clear_scheduled_hook( 'perfcron_prune_log' );
+		wp_clear_scheduled_hook( \Performant\CronManager\StoppedAlert::CHECK_HOOK );
+		delete_transient( \Performant\CronManager\Core\RunLog\RunLog::FAILURE_TRANSIENT );
+	}
+
+	/**
 	 * A site that missed activation (network activation, an update) gets the prune event on the next admin load.
 	 */
 	public function test_admin_load_schedules_a_missing_prune_event() {

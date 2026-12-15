@@ -75,6 +75,32 @@ class AdminScreensTest extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
+	/**
+	 * SPEC §10: an admin load of another screen reads no transient of ours; the run-log failure is
+	 * read on the Overview only.
+	 */
+	public function test_other_admin_screens_do_not_read_the_run_log_failure(): void {
+		$reads = 0;
+		$count = static function ( $value ) use ( &$reads ) {
+			++$reads;
+			return $value;
+		};
+		add_filter( 'pre_transient_' . RunLog::FAILURE_TRANSIENT, $count );
+		$this->screens->hook();
+		do_action( 'admin_menu' );
+		do_action( 'admin_enqueue_scripts', 'index.php' );
+		do_action( 'admin_notices' );
+		$this->assertSame( 0, $reads, 'not on the Dashboard' );
+
+		ob_start();
+		$this->screens->render(); // The Overview is the default tab.
+		ob_end_clean();
+		remove_filter( 'pre_transient_' . RunLog::FAILURE_TRANSIENT, $count );
+		remove_action( 'admin_menu', array( $this->screens, 'add_menu' ) );
+		remove_action( 'admin_enqueue_scripts', array( $this->screens, 'enqueue' ) );
+		$this->assertSame( 1, $reads, 'once on the Overview' );
+	}
+
 	public function test_adds_one_submenu_under_tools_for_manage_options(): void {
 		global $submenu;
 		$this->screens->add_menu();
