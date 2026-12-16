@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Core\RunLog\ErrorFormat;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Core\Rest\Rest;
 use Throwable;
@@ -244,7 +245,7 @@ final class SafeRunner {
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Running a cron hook is the point.
 			do_action_ref_array( $hook, $args ); // @phpstan-ignore argument.type
 		} catch ( Throwable $e ) {
-			$state['error'] = sprintf( '%s: %s (%s:%d)', get_class( $e ), $e->getMessage(), basename( $e->getFile() ), $e->getLine() );
+			$state['error'] = ErrorFormat::from_throwable( $e );
 		}
 		$state['done'] = true;
 		$status        = '' === $state['error'] ? 'ok' : 'failed';
@@ -261,6 +262,8 @@ final class SafeRunner {
 			'error'       => $state['error'],
 		);
 		$this->record( $hook, $owner, $started, $result );
+		// The Run now notice shows the first line; the Log has the trace.
+		$result['error'] = explode( "\n", $result['error'], 2 )[0];
 		return $result;
 	}
 
@@ -277,7 +280,7 @@ final class SafeRunner {
 		register_shutdown_function(
 			function () use ( $hook, $owner, $context, $started, &$state ) {
 				$error = error_get_last();
-				if ( $state['done'] || ! $error || ! in_array( $error['type'], array( E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_PARSE, E_RECOVERABLE_ERROR ), true ) ) {
+				if ( $state['done'] || ! ErrorFormat::is_fatal( $error ) ) {
 					return;
 				}
 				$this->record(
@@ -288,7 +291,7 @@ final class SafeRunner {
 						'status'      => 'failed',
 						'context'     => $context,
 						'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
-						'error'       => sprintf( '%s (%s:%d)', $error['message'], basename( $error['file'] ), $error['line'] ),
+						'error'       => ErrorFormat::from_last_error( $error ),
 					)
 				);
 			}
