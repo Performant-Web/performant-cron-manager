@@ -3,15 +3,14 @@ import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { clearDebugLog, e2eNoNags, e2ePerf, ourLogLines, readDebugLog, wpCli } from '../utils/debug-log';
 
 // Org pain suite (factory QUALITY §3 frontend-zero.spec, §5 performance harness). SPEC §6.4, §10
-// rows 1–2, §12 P11: our plugin adds no queries and no measurable time to front-end pages, no
-// queries to admin pages other than ours, and during a cron outage at most one write of its
+// rows 1–2, §12 P11: our plugin adds no queries to front-end pages (their time is recorded for the
+// table, not asserted), no queries to admin pages other than ours, and during a cron outage at most one write of its
 // alert state (F8). Each URL is requested with the plugin inactive, then active, after a warm-up,
 // and the medians the harness logged (tests/e2e/fixtures/perf-harness.php) are compared. The two
 // sides alternate in blocks of 10 requests (see compare()).
 const SLUG = 'performant-cron-manager';
 const FRONT_RUNS = 50;
 const ADMIN_RUNS = 10;
-const TIME_BUDGET_MS = 2;
 const ADMIN_PAGES = [ 'index.php', 'edit.php', 'plugins.php', 'options-general.php', 'tools.php' ];
 
 type Sample = { label: string; url: string; queries: number; query_time: number; memory: number; time: number; writes: string[] };
@@ -56,18 +55,25 @@ function rows( paths: string[], logged: Sample[] ): Row[] {
 }
 
 /**
- * What breaks the budget: added queries, and, when a time budget is given, added median time. Fewer
- * queries while active is not over budget (SPEC §10: nothing *added*); report() shows which ones.
+ * How far an admin page's active median may fall below its inactive one. SPEC §10 budgets added
+ * queries, so fewer is within budget, but a plugin that adds nothing shouldn't remove any either:
+ * CI has shown `/wp-admin/tools.php` at 34 inactive and 26 active, for a reason not yet known
+ * (#283). The bound keeps that drop from hiding an added query behind a larger one.
  */
-function overBudget( table: Row[], timeBudget?: number ): string[] {
+const ADMIN_FEWER_LIMIT = 10;
+
+/**
+ * What breaks the query budget. `exact`: any difference (the front end, SPEC §10's strictest row).
+ * Otherwise added queries, or more than ADMIN_FEWER_LIMIT fewer. Wall-clock time is recorded in the
+ * table but not asserted: it is not a PR gate (#194's Decisions; the nightly run trends it).
+ */
+function overBudget( table: Row[], exact: boolean ): string[] {
 	const failures: string[] = [];
 	for ( const row of table ) {
-		if ( row.active.queries > row.inactive.queries ) {
-			failures.push( `${ row.url }: ${ row.inactive.queries } → ${ row.active.queries } queries` );
-		}
-		const added = row.active.time - row.inactive.time;
-		if ( timeBudget !== undefined && added > timeBudget ) {
-			failures.push( `${ row.url }: +${ added.toFixed( 2 ) } ms median (budget ${ timeBudget } ms)` );
+		const inactive = row.inactive.queries;
+		const active = row.active.queries;
+		if ( exact ? active !== inactive : active > inactive || inactive - active > ADMIN_FEWER_LIMIT ) {
+			failures.push( `${ row.url }: ${ inactive } → ${ active } queries` );
 		}
 	}
 	return failures;
@@ -183,13 +189,13 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		expect( wpCli( 'eval "echo is_dir( wp_upload_dir( null, false )[\'basedir\'] . \'/perfcron-perf\' ) ? \'left\' : \'gone\';"' ).trim() ).toBe( 'gone' );
 	} );
 
-	test( `front end: +0 queries and at most ${ TIME_BUDGET_MS } ms median over ${ FRONT_RUNS } requests`, async () => {
+	test( `front end: +0 queries over ${ FRONT_RUNS } requests (time recorded, not asserted)`, async () => {
 		test.setTimeout( 600_000 );
 		expect( frontPaths ).toHaveLength( 5 );
 		const result = await compare( anonymous, frontPaths, FRONT_RUNS );
 		await report( 'Front end', result );
 		expect( samples().filter( ( s ) => s.label === 'active' && s.writes.length > 0 ) ).toEqual( [] );
-		expect( overBudget( result, TIME_BUDGET_MS ) ).toEqual( [] );
+		expect( overBudget( result, true ) ).toEqual( [] );
 	} );
 
 	test( 'admin pages other than ours, healthy cron: +0 queries', async () => {
@@ -199,7 +205,7 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		await report( 'Admin pages, healthy cron', result );
 		// Nothing of ours is written on these loads either.
 		expect( samples().filter( ( s ) => s.label === 'active' && s.writes.length > 0 ) ).toEqual( [] );
-		expect( overBudget( result ) ).toEqual( [] );
+		expect( overBudget( result, false ) ).toEqual( [] );
 	} );
 
 	test( 'admin pages during a cron outage: at most one write of the alert state', async () => {
@@ -222,7 +228,7 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		e2ePerf( 'probe-on' );
 		const result = await compare( anonymous, [ '/' ], 5 );
 		await report( 'Self-check (probe on)', result );
-		expect( overBudget( result ) ).toEqual( [ expect.stringMatching( /^\/: \d+ → \d+ queries$/ ) ] );
+		expect( overBudget( result, true ) ).toEqual( [ expect.stringMatching( /^\/: \d+ → \d+ queries$/ ) ] );
 		// The report names the added query.
 		expect( queryDiff( result[ 0 ] ) ).toContainEqual( expect.stringMatching( /^\+ SELECT .*wp_posts/ ) );
 	} );
