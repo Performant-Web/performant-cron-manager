@@ -12,8 +12,8 @@ use Performant\CronManager\Diagnosis\Diagnosis;
 use WP_Error;
 
 /**
- * One email per outage, and one when cron runs again. On other admin pages the healthy path reads two
- * autoloaded options and writes nothing (SPEC §6.4, §10). The setting values it needs there are copied
+ * One email per outage, and one when cron runs again. On front-end pages and other admin pages the healthy
+ * path reads two autoloaded options and writes nothing (SPEC §6.4, §10). The setting values it needs there are copied
  * into its own autoloaded state, because `perfcron_settings` is not autoloaded. The state also keeps
  * the last delivery result of a real and of a test send (SPEC §3 P7, the delivery log).
  *
@@ -54,6 +54,8 @@ final class StoppedAlert {
 		add_action( self::CHECK_HOOK, array( $this, 'check_in_cron' ) );
 		add_action( 'add_option_perfcron_settings', array( $this, 'sync_settings' ) );
 		add_action( 'update_option_perfcron_settings', array( $this, 'sync_settings' ) );
+		// A theme-rendered page: REST, admin-ajax, cron and WP-CLI requests never reach it.
+		add_action( 'template_redirect', array( $this, 'check_on_front_load' ) );
 		if ( is_admin() ) {
 			add_action( 'admin_init', array( $this, 'schedule' ) );
 			add_action( 'admin_init', array( $this, 'check_on_admin_load' ) );
@@ -75,13 +77,20 @@ final class StoppedAlert {
 	 * at most once per hour) and send after the response has been delivered.
 	 */
 	public function check_on_admin_load(): void {
-		if ( ! $this->flag_if_stale( time() ) ) {
-			return;
-		}
-		if ( function_exists( 'fastcgi_finish_request' ) || function_exists( 'litespeed_finish_request' ) ) {
+		if ( $this->flag_if_stale( time() ) ) {
 			add_action( 'shutdown', array( $this, 'send_after_response' ), PHP_INT_MAX );
 		}
-		// Otherwise the flag waits for the next visit to our screen (send_pending), never delaying a page.
+	}
+
+	/**
+	 * A visit to a front-end page (template_redirect): the same check as on admin loads, so a store
+	 * nobody logs into still gets the email. Feeds and requests that only look like page loads are skipped.
+	 */
+	public function check_on_front_load(): void {
+		if ( wp_doing_cron() || wp_doing_ajax() || wp_is_rest_endpoint() || is_feed() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return;
+		}
+		$this->check_on_admin_load();
 	}
 
 	/**
@@ -94,15 +103,33 @@ final class StoppedAlert {
 	}
 
 	/**
-	 * Shutdown, on servers that can end the response first.
+	 * Shutdown: deliver the page first, then send. Where the server can't end the response (mod_php),
+	 * the page's output is flushed to the visitor and the send carries on if they leave.
 	 */
 	public function send_after_response(): void {
 		if ( function_exists( 'fastcgi_finish_request' ) ) {
 			fastcgi_finish_request();
 		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
 			litespeed_finish_request();
+		} else {
+			ignore_user_abort( true );
+			$this->end_output();
 		}
 		$this->send_pending();
+	}
+
+	/**
+	 * End and flush every output buffer, then flush the server's. A buffer PHP won't let us remove
+	 * (an extension's) stops the loop rather than raising a notice on every page of the outage.
+	 */
+	private function end_output(): void {
+		while ( ob_get_level() > 0 ) {
+			$status = ob_get_status();
+			if ( 0 === ( (int) ( $status['flags'] ?? 0 ) & PHP_OUTPUT_HANDLER_REMOVABLE ) || ! ob_end_flush() ) {
+				break;
+			}
+		}
+		flush();
 	}
 
 	/**

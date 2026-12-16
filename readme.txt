@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Cron-stopped email: it now goes out on the next visit to your site, front end or admin, on any server, after the visitor has the page. Before, on most servers it waited until someone opened Tools > Cron Manager.
 * Diagnosis, Overview and Site Health: a problem with a guide on performantweb.com has a "Learn more" link to it, after the fix. It is an ordinary link; nothing is sent from your site.
 * Overview: when the run log table is missing, a Repair button beside "Run log unavailable: table missing" creates it again, as on the Log tab, and the overview reloads.
 * Events tab: the Owner filter lists each plugin, theme and must-use plugin that has events, with its count, so you can see one plugin's events. Search finds events by their owner's name too ("WooCommerce" finds all of its events), on the screen and in `wp performant-cron events --search`.
@@ -45,7 +46,7 @@ Performant Cron Manager is in development and not yet released.
 * Overview: Tools → Cron Manager opens on a green, amber or red status header with the last cron run, past-due WP-Cron events and Action Scheduler actions, failures in the last 24 hours, and the cause and fix when cron is not working.
 * Remove an orphaned event: orphaned events in Tools → Cron Manager have a Remove button. It asks first, lists exactly what will be removed (hook, arguments, next run, recurrence), and explains that an event also looks orphaned when its plugin adds its callback only while cron runs. The removal is written to the log.
 * Copy diagnostics: the bottom of the Diagnosis tab shows a plain-text summary of your site's cron setup, with no email addresses, passwords or addresses beyond your site's domain, and a button to copy it for a support request. Without JavaScript, select the text and copy it.
-* Cron-stopped email: when no scheduled task has run for 2 hours (1–24, configurable), one plain-text email goes to the site admin (or the address you set), with the likely cause and its fix, and one more when tasks run again. On by default; turn it off in the settings.
+* Cron-stopped email: one plain-text email to the site admin (or the address you set), with the likely cause and its fix. It goes out on the next visit to your site, front end or admin, after cron has been stopped for 2 hours (1–24, configurable), once the visitor has the page. One more goes out when tasks run again. On by default; turn it off in the settings.
 * Log tab: when the run-log table is missing, the error offers Repair, which creates the table again (existing rows are kept when it is there).
 * Settings tab (Tools > Cron Manager > Settings) with a Send test email button: it shows whether WordPress could send the email and, if not, the mail error. The last alert and test send results are shown there too.
 * WP-CLI: `wp performant-cron status` (is cron running, last run, event counts, problems with their fix; exits 1 when cron has stopped) and `wp performant-cron events` (every event with its owner and status; filter by status, owner or hook).

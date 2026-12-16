@@ -104,6 +104,23 @@ class StoppedAlertTest extends WP_UnitTestCase {
 		return $writes;
 	}
 
+	/**
+	 * Run send_after_response(), which ends every output buffer as on a real shutdown, then open
+	 * PHPUnit's buffers again so the test runner finds the level it left.
+	 *
+	 * @param int $own Buffers the test opened itself (ended, not reopened).
+	 * @return int The buffer level when send_after_response() returned.
+	 */
+	private function send_after_the_page( int $own = 0 ): int {
+		$runner = ob_get_level() - $own;
+		$this->alert->send_after_response();
+		$after = ob_get_level();
+		for ( $i = 0; $i < $runner; $i++ ) {
+			ob_start();
+		}
+		return $after;
+	}
+
 	public function test_healthy_cron_sends_nothing_and_writes_nothing(): void {
 		$this->alert->state(); // The state exists after the first load.
 		$this->last_tick_hours_ago( 0.5 );
@@ -134,7 +151,7 @@ class StoppedAlertTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->mails, 'Nothing is sent before the page is delivered.' );
 		$this->assertSame( 'pending', $this->alert->state()['status'] );
 
-		$this->alert->send_after_response();
+		$this->send_after_the_page();
 
 		$this->assertCount( 1, $this->mails );
 		$this->assertSame( get_option( 'admin_email' ), $this->mails[0]['to'] );
@@ -280,6 +297,143 @@ class StoppedAlertTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $rows );
 		$this->assertSame( 'alert', $rows[0]['context'] );
 		$this->assertStringContainsString( 'SMTP connect() failed.', (string) $rows[0]['error'] );
+	}
+
+	public function test_stale_admin_load_queues_the_send_at_shutdown_on_any_server(): void {
+		if ( function_exists( 'fastcgi_finish_request' ) || function_exists( 'litespeed_finish_request' ) ) {
+			$this->markTestSkipped( 'This SAPI can finish the response; the case is the server that cannot (mod_php, CLI).' );
+		}
+		$this->last_tick_hours_ago( 3 );
+
+		$this->alert->check_on_admin_load();
+
+		$this->assertSame( PHP_INT_MAX, has_action( 'shutdown', array( $this->alert, 'send_after_response' ) ) );
+		$this->assertSame( array(), $this->mails );
+	}
+
+	public function test_send_after_response_ends_every_output_buffer_before_mailing(): void {
+		if ( function_exists( 'fastcgi_finish_request' ) || function_exists( 'litespeed_finish_request' ) ) {
+			$this->markTestSkipped( 'This SAPI can finish the response; the case is the server that cannot (mod_php, CLI).' );
+		}
+		$this->last_tick_hours_ago( 3 );
+		$this->alert->check_on_admin_load();
+		$levels = array();
+		$watch  = static function ( $short_circuit ) use ( &$levels ) {
+			$levels[] = ob_get_level();
+			return $short_circuit;
+		};
+		add_filter( 'pre_wp_mail', $watch, 5 );
+		ob_start(); // A theme's or plugin's buffer still open at shutdown.
+
+		$after = $this->send_after_the_page( 1 );
+
+		remove_filter( 'pre_wp_mail', $watch, 5 );
+		$this->assertSame( array( 0 ), $levels, 'The email goes out once, after every buffer has ended.' );
+		$this->assertSame( 0, $after );
+		$this->assertCount( 1, $this->mails );
+	}
+
+	public function test_stale_front_end_visit_flags_and_queues_the_send_at_shutdown(): void {
+		$this->last_tick_hours_ago( 3 );
+
+		$this->alert->check_on_front_load();
+
+		$this->assertSame( array(), $this->mails, 'Nothing is sent before the page is delivered.' );
+		$this->assertSame( 'pending', $this->alert->state()['status'] );
+		$this->assertSame( PHP_INT_MAX, has_action( 'shutdown', array( $this->alert, 'send_after_response' ) ) );
+	}
+
+	public function test_the_front_end_check_runs_on_template_redirect_only(): void {
+		$this->alert->hook();
+
+		$this->assertSame( 10, has_action( 'template_redirect', array( $this->alert, 'check_on_front_load' ) ) );
+	}
+
+	public function test_one_email_per_outage_across_front_end_and_admin_loads(): void {
+		$this->last_tick_hours_ago( 3 );
+
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->alert->check_on_front_load();
+			$this->alert->check_on_admin_load();
+			$this->alert->send_pending(); // What send_after_response does once the page is delivered.
+		}
+
+		$this->assertCount( 1, $this->mails );
+	}
+
+	/**
+	 * Requests that are not a visit to a page: REST, admin-ajax, cron.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function not_a_page_visit(): array {
+		return array(
+			'REST'       => array( 'wp_is_rest_endpoint' ),
+			'admin-ajax' => array( 'wp_doing_ajax' ),
+			'DOING_CRON' => array( 'wp_doing_cron' ),
+		);
+	}
+
+	/**
+	 * The front-end check does nothing on requests that are not a page visit.
+	 *
+	 * @dataProvider not_a_page_visit
+	 *
+	 * @param string $filter The core filter that says what the request is.
+	 */
+	public function test_front_end_check_skips_requests_that_are_not_a_page_visit( string $filter ): void {
+		$this->alert->state();
+		$this->last_tick_hours_ago( 3 );
+		add_filter( $filter, '__return_true' );
+
+		$writes = $this->state_writes( array( $this->alert, 'check_on_front_load' ) );
+
+		$this->assertSame( 0, $writes );
+		$this->assertFalse( has_action( 'shutdown', array( $this->alert, 'send_after_response' ) ) );
+	}
+
+	public function test_front_end_check_skips_feeds(): void {
+		$this->alert->state();
+		$this->last_tick_hours_ago( 3 );
+		$this->go_to( get_feed_link() );
+
+		$writes = $this->state_writes( array( $this->alert, 'check_on_front_load' ) );
+
+		$this->assertSame( 0, $writes );
+	}
+
+	/**
+	 * SPEC §10: front-end and other admin loads cost +0 queries and no write while cron is healthy;
+	 * during an outage, repeated loads write the flag once.
+	 */
+	public function test_budget_front_end_and_admin_loads(): void {
+		global $wpdb;
+		$this->alert->state();
+		$this->last_tick_hours_ago( 1.5 );
+		wp_cache_delete( 'perfcron_settings', 'options' );
+		$queries = $wpdb->num_queries;
+
+		$writes = $this->state_writes(
+			function (): void {
+				$this->alert->check_on_front_load();
+				$this->alert->check_on_admin_load();
+			}
+		);
+
+		$this->assertSame( 0, $wpdb->num_queries - $queries, 'Healthy cron: no query.' );
+		$this->assertSame( 0, $writes, 'Healthy cron: no write.' );
+
+		$this->last_tick_hours_ago( 3 );
+		$writes = $this->state_writes(
+			function (): void {
+				for ( $i = 0; $i < 10; $i++ ) {
+					$this->alert->check_on_front_load();
+					$this->alert->check_on_admin_load();
+				}
+			}
+		);
+
+		$this->assertSame( 1, $writes, 'Outage: one flag write, however many loads.' );
 	}
 
 	public function test_activation_schedules_the_hourly_check(): void {
