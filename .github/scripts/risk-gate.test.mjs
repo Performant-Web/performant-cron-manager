@@ -422,3 +422,21 @@ test( 'high still needs mike-approved: the reviewer app\'s lead-approved is not 
 	assert.equal( r.ok, false );
 	assert.equal( r.tier, 'high' );
 } );
+
+// Factory DECISIONS row 111: before the first release the developer's own
+// medium PR merges on green. Everything else waits as before.
+test( 'pre-launch: the agent\'s medium PR on an issue needs no approval; nothing else changes', () => {
+	const base = { labels: [ 'risk:medium' ], files: [ 'src/Thing.php' ], events: [], approvers: [ 'Mike-pw' ], pushedAt: null };
+	const agent = { ...base, author: 'performant-agent[bot]', headRef: 'agent/12-thing', stage: 'pre-launch' };
+	const r = decide( agent );
+	assert.equal( r.ok, true );
+	assert.equal( r.state, 'success' );
+	assert.match( r.message, /merges on green/ );
+	assert.equal( decide( { ...agent, stage: '' } ).state, 'pending', 'not pre-launch' );
+	assert.equal( decide( { ...agent, headRef: 'agent-selftest/gate-1' } ).state, 'pending', 'not an issue branch' );
+	assert.equal( decide( { ...agent, author: 'someone' } ).state, 'pending', 'not our agent' );
+	assert.equal( decide( { ...agent, author: 'Mike-pw' } ).state, 'pending', 'a person\'s PR is still reviewed' );
+	assert.equal( decide( { ...agent, labels: [ 'risk:high' ] } ).state, 'pending', 'high waits for Mike' );
+	assert.equal( decide( { ...agent, files: [ '.github/workflows/ci.yml' ] } ).tier, 'high' );
+	assert.equal( decide( { ...agent, labels: [ 'risk:medium', 'needs-human' ] } ).state, 'pending', 'needs-human waits for Mike' );
+} );

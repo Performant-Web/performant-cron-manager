@@ -96,6 +96,10 @@ jobs:
           # Approvals count only if added after the last push (#148).
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           APPROVERS: Mike-pw
+          # Until the first wordpress.org submission (factory DECISIONS row 111): the
+          # developer's medium PRs merge on green. Remove STAGE at the release gate.
+          STAGE: pre-launch
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           RISK_GATE_POSTED: ${{ runner.temp }}/risk-gate-posted
         run: node base/.github/scripts/risk-gate.mjs
 
