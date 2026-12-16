@@ -234,3 +234,52 @@
 .perfcron-missed [hidden] {
 	display: none !important;
 }
+
+/* Hook names (#229): a break only after each underscore, so a name never splits inside a word.
+ * The Hook column keeps room for one; the code rule above breaks anywhere, which this overrides. */
+.perfcron-table .perfcron-hook {
+	min-width: 12em;
+}
+
+.perfcron-table .perfcron-hook code {
+	word-break: normal;
+}
+
+/* The Error column: the first line of an error, so it takes under a third of a 1366 px table (#229). */
+.perfcron-table td.perfcron-error {
+	width: 30%;
+}
+
+/* Phone width (#229): WordPress's responsive list-table pattern. The primary cell stays; the others
+ * stack under it, each labelled with its column heading (data-colname, set by table.js). */
+@media screen and (max-width: 782px) {
+	.perfcron-table thead {
+		display: none;
+	}
+
+	.perfcron-table tr {
+		display: block;
+		padding: 8px 0;
+		border-bottom: 1px solid #c3c4c7;
+	}
+
+	.perfcron-table td {
+		display: block;
+		width: auto;
+		border: 0;
+	}
+
+	.perfcron-table td[data-colname]:not([data-colname=""])::before {
+		content: attr(data-colname);
+		display: block;
+		font-weight: 600;
+	}
+
+	.perfcron-table td.perfcron-error {
+		width: auto;
+	}
+
+	.perfcron-table .perfcron-actions {
+		white-space: normal;
+	}
+}

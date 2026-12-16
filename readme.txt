@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Log and Events tables: an error shows its first line, with a stack trace under "Details"; the Error column is narrower; hook names wrap only between their underscores; on a phone the tables stack, each cell labelled with its column.
 * Multisite: a network activation sets up every site (its run log table and two scheduled events), and sites created later are set up too, so no site shows "Run log unavailable: table missing" until its first cron run. On a network of over 10,000 sites, each site is set up on its first cron run or when Tools > Cron Manager is opened there.
 * Events tab: an Edit button on each event (except orphaned ones) changes its next run, in your site's time, and its recurrence. The hook and arguments stay as they are; WordPress core's events ask first, and every edit is logged.
 * WP-CLI: `wp performant-cron status` and `events` finish on large sites (such as WooCommerce at PHP's usual 128 MB limit): they raise the memory limit as wp-admin does and read events one at a time. A command that still cannot finish exits 2 with "Could not check cron", no longer 1, which means cron has stopped. Monitors: use `wp performant-cron status --quiet; [ $? -eq 1 ] && notify`.

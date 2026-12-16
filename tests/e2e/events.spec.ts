@@ -175,6 +175,17 @@ test.describe( 'Events screen', () => {
 		await expect( page.locator( '#perfcron-diagnostics' ) ).toBeInViewport();
 	} );
 
+	test( 'at 390 px the table stacks: no horizontal overflow, and every cell has its column label', async ( { admin, page } ) => {
+		await page.setViewportSize( { width: 390, height: 844 } );
+		await admin.visitAdminPage( SCREEN );
+		const orphan = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } );
+		await expect( orphan ).toBeVisible();
+		const overflow = await page.evaluate( () => document.documentElement.scrollWidth > document.documentElement.clientWidth );
+		expect( overflow ).toBe( false );
+		expect( await orphan.locator( 'td:not([data-colname])' ).count() ).toBe( 0 );
+		await expect( orphan.locator( 'td' ).nth( 1 ) ).toHaveAttribute( 'data-colname', /.+/ );
+	} );
+
 	test( 'has no axe-core violations', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		await expect( page.locator( '#perfcron-events tbody tr' ).first() ).toBeVisible();
