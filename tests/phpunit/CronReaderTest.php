@@ -241,4 +241,25 @@ class CronReaderTest extends WP_UnitTestCase {
 		remove_filter( 'perfcron_overdue_grace', $grace );
 		$this->assertSame( array( 'overdue' ), $statuses, 'The CLI and the screen share perfcron_overdue_grace.' );
 	}
+
+	/**
+	 * #228: the CLI streams each(), the REST list filters described(): both give the same events.
+	 */
+	public function test_each_matches_filter_over_described(): void {
+		add_action( 'perfcron_test_handled', '__return_null' );
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_handled', array( 'late' ) );
+		wp_schedule_single_event( time() + 60, 'perfcron_test_nobody' );
+		wp_schedule_single_event( time() + 120, 'perfcron_test_handled', array( 'soon' ) );
+		$reader = new CronReader();
+		$owners = new OwnerResolver();
+		$now    = time();
+
+		foreach ( array( array( '', '', '' ), array( 'overdue', '', '' ), array( '', 'orphaned', '' ), array( '', '', ' HANDLED ' ), array( 'paused', '', '' ) ) as $filters ) {
+			$this->assertSame(
+				CronReader::filter( $reader->described( $owners, $now ), ...$filters ),
+				iterator_to_array( $reader->each( $owners, $now, ...$filters ), false ),
+				implode( '|', $filters )
+			);
+		}
+	}
 }

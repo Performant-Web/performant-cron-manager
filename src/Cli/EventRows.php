@@ -31,18 +31,17 @@ final class EventRows {
 	public function __construct( private CronReader $reader, private OwnerResolver $owners ) {}
 
 	/**
-	 * Matching events, soonest first.
+	 * Matching events, soonest first, one row at a time, so a large cron array is never held twice (#228).
 	 *
 	 * @param string $status Only this status ('' for all).
 	 * @param string $owner  Only this owner type ('' for all).
 	 * @param string $search Only hooks containing this, case-insensitive ('' for all).
-	 * @return array<int, array<string, mixed>>
+	 * @return \Generator<int, array<string, mixed>, void, void>
 	 */
-	public function rows( string $status = '', string $owner = '', string $search = '' ): array {
-		$now  = time();
-		$rows = array();
-		foreach ( $this->reader->matching( $this->owners, $now, $status, $owner, $search ) as $event ) {
-			$rows[] = array(
+	public function rows( string $status = '', string $owner = '', string $search = '' ): \Generator {
+		$now = time();
+		foreach ( $this->reader->each( $this->owners, $now, $status, $owner, $search ) as $event ) {
+			yield array(
 				'hook'              => $event['hook'],
 				'owner'             => $event['owner']['label'],
 				'status'            => $event['status'],
@@ -59,6 +58,16 @@ final class EventRows {
 				'key'               => $event['key'],
 			);
 		}
-		return $rows;
+	}
+
+	/**
+	 * How many events match, without building their rows (`--format=count`).
+	 *
+	 * @param string $status Only this status ('' for all).
+	 * @param string $owner  Only this owner type ('' for all).
+	 * @param string $search Only hooks containing this, case-insensitive ('' for all).
+	 */
+	public function count( string $status = '', string $owner = '', string $search = '' ): int {
+		return iterator_count( $this->reader->each( $this->owners, time(), $status, $owner, $search ) );
 	}
 }

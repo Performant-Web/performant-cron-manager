@@ -48,7 +48,7 @@ class CronReaderEdgeCasesTest extends WP_UnitTestCase {
 		wp_schedule_single_event( self::BEFORE_DST, 'perfcron_test_dst', array( 'before' ) );
 		wp_schedule_single_event( self::AFTER_DST, 'perfcron_test_dst', array( 'after' ) );
 
-		$rows = ( new EventRows( new CronReader(), new OwnerResolver() ) )->rows();
+		$rows = iterator_to_array( ( new EventRows( new CronReader(), new OwnerResolver() ) )->rows(), false );
 
 		$this->assertSame( '2027-03-28 01:30:00 CET', $rows[0]['next_run'] );
 		$this->assertSame( '2027-03-28 03:30:00 CEST', $rows[1]['next_run'] );

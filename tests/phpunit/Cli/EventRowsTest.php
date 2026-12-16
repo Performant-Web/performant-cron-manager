@@ -35,7 +35,7 @@ class EventRowsTest extends WP_UnitTestCase {
 	 * @return array<int, array<string, mixed>>
 	 */
 	private function rows( string $status = '', string $owner = '', string $search = '' ): array {
-		return ( new EventRows( new CronReader(), new OwnerResolver() ) )->rows( $status, $owner, $search );
+		return iterator_to_array( ( new EventRows( new CronReader(), new OwnerResolver() ) )->rows( $status, $owner, $search ), false );
 	}
 
 	public function test_rows_carry_every_field_soonest_first(): void {
@@ -83,5 +83,25 @@ class EventRowsTest extends WP_UnitTestCase {
 		$this->assertCount( 2, $this->rows( '', 'core' ) );
 		$this->assertCount( 2, $this->rows( '', '', 'HANDLED' ) );
 		$this->assertSame( array(), $this->rows( 'paused' ) );
+	}
+
+	/**
+	 * #228: rows come one at a time, so the command never holds every row next to the cron array,
+	 * and `--format=count` counts the same events without building rows.
+	 */
+	public function test_rows_are_yielded_one_at_a_time_and_count_matches(): void {
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_handled' );
+		wp_schedule_single_event( time() + 60, 'perfcron_test_nobody' );
+		wp_schedule_single_event( time() + 120, 'perfcron_test_handled', array( 'later' ) );
+		$events = new EventRows( new CronReader(), new OwnerResolver() );
+
+		$rows = $events->rows();
+		$this->assertInstanceOf( \Generator::class, $rows );
+		$this->assertSame( 'perfcron_test_handled', $rows->current()['hook'] );
+
+		$this->assertSame( 3, $events->count() );
+		$this->assertSame( 2, $events->count( '', '', 'handled' ) );
+		$this->assertSame( 1, $events->count( 'overdue' ) );
+		$this->assertSame( 0, $events->count( 'paused' ) );
 	}
 }

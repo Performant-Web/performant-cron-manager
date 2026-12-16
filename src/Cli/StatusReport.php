@@ -93,22 +93,24 @@ final class StatusReport {
 	 * @return array{events: int, overdue: int, paused: int, orphaned: int, next_event: string}
 	 */
 	private function events( int $now ): array {
-		$events = $this->reader->matching( $this->owners, $now );
-		$counts = array_count_values( array_column( $events, 'status' ) );
+		$counts = array(
+			'events'   => 0,
+			'overdue'  => 0,
+			'paused'   => 0,
+			'orphaned' => 0,
+		);
 		$next   = '';
-		foreach ( $events as $event ) {
-			if ( $event['timestamp'] >= $now ) {
+		// One event at a time: a large site's cron array is never held twice (#228).
+		foreach ( $this->reader->each( $this->owners, $now ) as $event ) {
+			++$counts['events'];
+			if ( isset( $counts[ $event['status'] ] ) ) {
+				++$counts[ $event['status'] ];
+			}
+			if ( '' === $next && $event['timestamp'] >= $now ) {
 				$next = sprintf( '%s (%s)', $event['hook'], Format::relative( $event['timestamp'], $now ) );
-				break;
 			}
 		}
-		return array(
-			'events'     => count( $events ),
-			'overdue'    => $counts['overdue'] ?? 0,
-			'paused'     => $counts['paused'] ?? 0,
-			'orphaned'   => $counts['orphaned'] ?? 0,
-			'next_event' => $next,
-		);
+		return $counts + array( 'next_event' => $next );
 	}
 
 	/**

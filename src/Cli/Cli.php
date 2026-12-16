@@ -17,6 +17,26 @@ use WP_CLI\Formatter;
  */
 final class Cli {
 
+	// The errors that stop PHP: the shutdown handler turns them into exit code 2 (#228).
+	private const FATAL = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
+
+	// Freed when PHP has run out of memory, so the shutdown handler has room to say so.
+	private const RESERVE_BYTES = 64 * 1024;
+
+	/**
+	 * Whether a command is still checking: a fatal error now means "could not check".
+	 *
+	 * @var bool
+	 */
+	private bool $checking = false;
+
+	/**
+	 * Memory held back for the shutdown handler: only ever freed, never read.
+	 *
+	 * @var string
+	 */
+	private string $reserve = ''; // @phpstan-ignore property.onlyWritten
+
 	/**
 	 * Create the command.
 	 *
@@ -41,8 +61,9 @@ final class Cli {
 	 * Reads only; makes no HTTP request (the loopback spawn test is in the full diagnosis on the
 	 * Tools → Cron Manager screen). Each problem is printed as a warning with its cause and fix.
 	 *
-	 * Exits 1 when the status is `fail` (cron has stopped, or will not run), so it can drive a
-	 * monitor: `wp performant-cron status --quiet || notify`. Warnings exit 0.
+	 * Exit codes, so it can drive a monitor (`wp performant-cron status --quiet; [ $? -eq 1 ] && notify`):
+	 * 0 checked, and cron is running (warnings too); 1 checked, and the status is `fail` (cron has
+	 * stopped, or will not run); 2 could not check (a PHP fatal error, such as running out of memory).
 	 *
 	 * ## OPTIONS
 	 *
@@ -94,6 +115,7 @@ final class Cli {
 	 * @param array<string, string> $assoc_args Options.
 	 */
 	public function status( array $args, array $assoc_args ): void {
+		$this->start();
 		$report = $this->status->build();
 		$fields = $report['fields'];
 		$format = $assoc_args['format'] ?? 'table';
@@ -107,6 +129,7 @@ final class Cli {
 			/* translators: 1: check label, 2: what is wrong, 3: how to fix it. */
 			WP_CLI::warning( sprintf( __( '%1$s: %2$s Fix: %3$s', 'performant-cron-manager' ), $problem['label'], $problem['cause'], $problem['fix'] ) );
 		}
+		$this->checking = false;
 		if ( 'fail' === $report['fields']['status'] ) {
 			WP_CLI::error( __( 'Cron is not running. The warnings above say why.', 'performant-cron-manager' ) );
 		}
@@ -116,7 +139,8 @@ final class Cli {
 	 * Lists scheduled WP-Cron events with who owns them and their status, soonest first.
 	 *
 	 * The owner is found from the code that handles each hook (plugin, theme, must-use plugin or
-	 * core). Times are in the site timezone.
+	 * core). Times are in the site timezone. Exits 0, or 2 when it could not read the events (a PHP
+	 * fatal error, such as running out of memory).
 	 *
 	 * ## OPTIONS
 	 *
@@ -199,8 +223,54 @@ final class Cli {
 	 * @param array<string, string> $assoc_args Options.
 	 */
 	public function events( array $args, array $assoc_args ): void {
-		$rows = $this->events->rows( $assoc_args['status'] ?? '', $assoc_args['owner'] ?? '', $assoc_args['search'] ?? '' );
-		( new Formatter( $assoc_args, EventRows::DEFAULT_FIELDS ) )->display_items( $rows );
+		$this->start();
+		$filters = array( $assoc_args['status'] ?? '', $assoc_args['owner'] ?? '', $assoc_args['search'] ?? '' );
+		if ( 'count' === ( $assoc_args['format'] ?? '' ) ) {
+			WP_CLI::line( (string) $this->events->count( ...$filters ) );
+		} else {
+			// A generator: WP-CLI keeps only the fields it prints, never every row twice (#228).
+			( new Formatter( $assoc_args, EventRows::DEFAULT_FIELDS ) )->display_items( $this->events->rows( ...$filters ) );
+		}
+		$this->checking = false;
+	}
+
+	/**
+	 * Before a command reads anything: raise the memory limit as wp-admin does, and make a fatal
+	 * error exit 2, so a monitor can tell "could not check" from "cron has stopped" (exit 1, #228).
+	 */
+	private function start(): void {
+		wp_raise_memory_limit( 'admin' );
+		$this->reserve  = str_repeat( ' ', self::RESERVE_BYTES );
+		$this->checking = true;
+		// WordPress's fatal error handler (which WP-CLI turns on) runs first and exits 1 through
+		// wp_die(): its message filter is our way in. The shutdown function covers sites without it.
+		add_filter(
+			'wp_php_error_message',
+			function ( $message, $error ) {
+				$this->crashed( is_array( $error ) ? $error : null );
+				return $message;
+			},
+			1,
+			2
+		);
+		register_shutdown_function( fn() => $this->crashed( error_get_last() ) );
+	}
+
+	/**
+	 * After a fatal error during a command: say we could not check, on STDERR, and exit 2.
+	 *
+	 * @param array<string, mixed>|null $error The error, from error_get_last().
+	 */
+	private function crashed( ?array $error ): void {
+		if ( ! $this->checking || null === $error || 0 === ( (int) ( $error['type'] ?? 0 ) & self::FATAL ) ) {
+			return;
+		}
+		$this->checking = false;
+		$this->reserve  = '';
+		$message        = is_string( $error['message'] ?? null ) ? $error['message'] : '';
+		/* translators: %s: PHP's error message, such as "Allowed memory size of 134217728 bytes exhausted". */
+		fwrite( STDERR, 'Error: ' . sprintf( __( 'Could not check cron: %s', 'performant-cron-manager' ), $message ) . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.Security.EscapeOutput.OutputNotEscaped -- WP_CLI::error() can't be used after a fatal error; plain text to a terminal.
+		exit( 2 );
 	}
 
 	/**

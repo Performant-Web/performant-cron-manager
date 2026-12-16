@@ -86,7 +86,30 @@ final class CronReader {
 	 * @return array<int, array{key: string, hook: string, args: array<int|string, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool, owner: array{type: string, slug: string, label: string, also: list<string>}, status: string}>
 	 */
 	public function matching( OwnerResolver $owners, int $now, string $status = '', string $owner = '', string $search = '' ): array {
-		return self::filter( $this->described( $owners, $now ), $status, $owner, $search );
+		return iterator_to_array( $this->each( $owners, $now, $status, $owner, $search ), false );
+	}
+
+	/**
+	 * The events matching() returns, one at a time: the caller never holds a second copy of the
+	 * list, which a large site's WP-CLI run can't afford (#228).
+	 *
+	 * @param OwnerResolver $owners Owner resolver.
+	 * @param int           $now    Current Unix time.
+	 * @param string        $status Only this status ('' for all).
+	 * @param string        $owner  Only this owner: a type, or `<type>:<slug>` ('' for all).
+	 * @param string        $search Only events whose hook or owner label contains this ('' for all).
+	 * @return \Generator<int, array{key: string, hook: string, args: array<int|string, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool, owner: array{type: string, slug: string, label: string, also: list<string>}, status: string}, void, void>
+	 */
+	public function each( OwnerResolver $owners, int $now, string $status = '', string $owner = '', string $search = '' ): \Generator {
+		$grace  = self::overdue_grace();
+		$search = strtolower( trim( $search ) );
+		foreach ( $this->events() as $event ) {
+			$event['owner']  = $owners->resolve( $event['hook'] );
+			$event['status'] = self::status( $event['paused'], $event['owner']['type'], $event['timestamp'], $now, $grace );
+			if ( self::matches( $event, $status, $owner, $search ) ) {
+				yield $event;
+			}
+		}
 	}
 
 	/**
@@ -118,18 +141,23 @@ final class CronReader {
 	 * @return array<int, T>
 	 */
 	public static function filter( array $events, string $status = '', string $owner = '', string $search = '' ): array {
-		$search  = strtolower( trim( $search ) );
-		$matches = array();
-		foreach ( $events as $event ) {
-			if ( '' !== $search && ! str_contains( strtolower( $event['hook'] ), $search ) && ! str_contains( strtolower( $event['owner']['label'] ), $search ) ) {
-				continue;
-			}
-			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && ! self::owned_by( $event['owner'], $owner ) ) ) {
-				continue;
-			}
-			$matches[] = $event;
+		$search = strtolower( trim( $search ) );
+		return array_values( array_filter( $events, static fn( array $event ) => self::matches( $event, $status, $owner, $search ) ) );
+	}
+
+	/**
+	 * Whether one event matches every filter given; $search is already trimmed and lowercased.
+	 *
+	 * @param array{hook: string, owner: array{type: string, slug: string, label: string, also: list<string>}, status: string} $event  Event with owner and status.
+	 * @param string                                                                                                           $status Status filter.
+	 * @param string                                                                                                           $owner  Owner filter.
+	 * @param string                                                                                                           $search Search, lowercased.
+	 */
+	private static function matches( array $event, string $status, string $owner, string $search ): bool {
+		if ( '' !== $search && ! str_contains( strtolower( $event['hook'] ), $search ) && ! str_contains( strtolower( $event['owner']['label'] ), $search ) ) {
+			return false;
 		}
-		return $matches;
+		return ( '' === $status || $status === $event['status'] ) && ( '' === $owner || self::owned_by( $event['owner'], $owner ) );
 	}
 
 	/**

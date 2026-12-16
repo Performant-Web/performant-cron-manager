@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* WP-CLI: `wp performant-cron status` and `events` finish on large sites (such as WooCommerce at PHP's usual 128 MB limit): they raise the memory limit as wp-admin does and read events one at a time. A command that still cannot finish exits 2 with "Could not check cron", no longer 1, which means cron has stopped. Monitors: use `wp performant-cron status --quiet; [ $? -eq 1 ] && notify`.
 * Cron-stopped email: it now goes out on the next visit to your site, front end or admin, on any server, after the visitor has the page. Before, on most servers it waited until someone opened Tools > Cron Manager.
 * Diagnosis, Overview and Site Health: a problem with a guide on performantweb.com has a "Learn more" link to it, after the fix. It is an ordinary link; nothing is sent from your site.
 * Overview: when the run log table is missing, a Repair button beside "Run log unavailable: table missing" creates it again, as on the Log tab, and the overview reloads.
@@ -49,7 +50,7 @@ Performant Cron Manager is in development and not yet released.
 * Cron-stopped email: one plain-text email to the site admin (or the address you set), with the likely cause and its fix. It goes out on the next visit to your site, front end or admin, after cron has been stopped for 2 hours (1–24, configurable), once the visitor has the page. One more goes out when tasks run again. On by default; turn it off in the settings.
 * Log tab: when the run-log table is missing, the error offers Repair, which creates the table again (existing rows are kept when it is there).
 * Settings tab (Tools > Cron Manager > Settings) with a Send test email button: it shows whether WordPress could send the email and, if not, the mail error. The last alert and test send results are shown there too.
-* WP-CLI: `wp performant-cron status` (is cron running, last run, event counts, problems with their fix; exits 1 when cron has stopped) and `wp performant-cron events` (every event with its owner and status; filter by status, owner or hook).
+* WP-CLI: `wp performant-cron status` (is cron running, last run, event counts, problems with their fix; exit codes for a monitor: 0 checked and cron is running, 1 cron has stopped, 2 could not check, such as out of memory; `wp performant-cron status --quiet; [ $? -eq 1 ] && notify`) and `wp performant-cron events` (every event with its owner and status; filter by status, owner or hook).
 * Action Scheduler clean-up (REST, for the screen's form): deletes complete, failed or canceled actions older than 7 days by default, 500 at a time through Action Scheduler's own store, never pending or in-progress; each batch is logged, and it waits while a queue runner holds Action Scheduler's lock.
 * Diagnosis tab (Tools > Cron Manager > Diagnosis): one Run diagnosis button runs every check, including a test request to wp-cron.php, and shows each result as Passed, Warning, Failed or Couldn't run, with the cause and the fix for anything that didn't pass. Opening the tab runs nothing. Run now's background-request message links to it.
 * Site Health: "Cron is running" and, when Action Scheduler is present, "No past-due actions" tests in Tools → Site Health, with the cause and fix of any problem.
