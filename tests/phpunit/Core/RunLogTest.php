@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager\Tests\Core;
 
+use Performant\CronManager\Core\RunLog\LastFailure;
 use Performant\CronManager\Core\RunLog\RunLog;
 use WP_UnitTestCase;
 
@@ -321,9 +322,7 @@ class RunLogTest extends WP_UnitTestCase {
 	 * real failure can't reliably exceed 500: the long message goes in directly.
 	 */
 	public function test_stored_error_is_cut_to_500_characters(): void {
-		$remember = new \ReflectionMethod( RunLog::class, 'remember_failure' );
-		$remember->setAccessible( true );
-		$remember->invoke( $this->log, 'write', str_repeat( 'é', 900 ) );
+		( new LastFailure() )->remember( 'write', str_repeat( 'é', 900 ) );
 		$this->assertSame( str_repeat( 'é', 500 ), $this->log->last_failure()['error'] ?? null );
 	}
 
