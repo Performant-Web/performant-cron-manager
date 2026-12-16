@@ -140,8 +140,11 @@ final class StoppedAlert {
 		if ( 'pending' !== $state['status'] || ! $state['enabled'] ) {
 			return;
 		}
-		$sent = $this->mail( $this->stopped_subject(), $this->stopped_body( $state['since'] ) );
-		$this->save( array_merge( $this->state(), array( 'status' => $sent ? 'sent' : 'failed' ) ) );
+		// #295: the status and the delivery share one save (SPEC §8 F8: one write per change of state).
+		$delivery               = $this->mail( $this->stopped_subject(), $this->stopped_body( $state['since'] ) );
+		$state['status']        = $delivery['sent'] ? 'sent' : 'failed';
+		$state['last']['alert'] = $delivery;
+		$this->save( $state );
 	}
 
 	/**
@@ -151,17 +154,20 @@ final class StoppedAlert {
 	 * @return array{sent: bool, to: string, error: string|null}
 	 */
 	public function send_test(): array {
-		$sent = $this->mail(
+		$delivery = $this->mail(
 			/* translators: %s: site name. */
 			sprintf( __( '[%s] Test email from Cron Manager', 'performant-cron-manager' ), $this->site_name() ),
 			implode( "\n", array_merge( array( __( 'This is a test. If you can read it, the cron-stopped alert can reach this address.', 'performant-cron-manager' ) ), $this->footer() ) ),
 			'test'
 		);
-		$last = $this->state()['last']['test'];
+		// read(), not state(): state() would write the option when it is absent, and this send writes once.
+		$state                 = $this->read();
+		$state['last']['test'] = $delivery;
+		$this->save( $state );
 		return array(
-			'sent'  => $sent,
+			'sent'  => $delivery['sent'],
 			'to'    => $this->recipient(),
-			'error' => $sent ? null : $last['error'],
+			'error' => $delivery['sent'] ? null : $delivery['error'],
 		);
 	}
 
@@ -176,9 +182,9 @@ final class StoppedAlert {
 			return;
 		}
 		if ( 'sent' === $state['status'] && $state['enabled'] ) {
-			$this->mail( $this->recovered_subject(), $this->recovered_body( $state['since'], (int) $tick ) );
+			$state['last']['alert'] = $this->mail( $this->recovered_subject(), $this->recovered_body( $state['since'], (int) $tick ) );
 		}
-		$this->save( array_merge( $this->state(), array_intersect_key( self::IDLE, array_flip( array( 'status', 'since', 'flagged_at' ) ) ) ) );
+		$this->save( array_merge( $state, array_intersect_key( self::IDLE, array_flip( array( 'status', 'since', 'flagged_at' ) ) ) ) );
 	}
 
 	/**
@@ -220,11 +226,22 @@ final class StoppedAlert {
 	 * @return State
 	 */
 	public function state(): array {
+		$state = $this->read();
+		if ( ! is_array( get_option( self::STATE_OPTION, null ) ) ) {
+			$this->save( $state );
+		}
+		return $state;
+	}
+
+	/**
+	 * The stored state in a known shape, without writing it. The idle state with the settings when absent.
+	 *
+	 * @return State
+	 */
+	private function read(): array {
 		$stored = get_option( self::STATE_OPTION, null );
 		if ( ! is_array( $stored ) ) {
-			$state = $this->with_settings( self::IDLE );
-			$this->save( $state );
-			return $state;
+			return $this->with_settings( self::IDLE );
 		}
 		return array(
 			'status'     => (string) ( $stored['status'] ?? '' ),
@@ -280,14 +297,16 @@ final class StoppedAlert {
 	}
 
 	/**
-	 * Send one plain-text email to the alert address, keep the result as the last `alert` or `test`
-	 * delivery, and log a failed alert in the run log (context `alert`).
+	 * Send one plain-text email to the alert address and return its delivery record. It does not store
+	 * the record: the caller saves it with the state change it belongs to (#295: one write each).
+	 * A failed alert is logged in the run log (context `alert`).
 	 *
 	 * @param string $subject Subject.
 	 * @param string $body    Body.
 	 * @param string $kind    `alert` or `test`.
+	 * @return Delivery
 	 */
-	private function mail( string $subject, string $body, string $kind = 'alert' ): bool {
+	private function mail( string $subject, string $body, string $kind = 'alert' ): array {
 		$error   = '';
 		$capture = static function ( WP_Error $e ) use ( &$error ): void {
 			$error = $e->get_error_message();
@@ -295,13 +314,11 @@ final class StoppedAlert {
 		add_action( 'wp_mail_failed', $capture );
 		$sent = wp_mail( $this->recipient(), $subject, $body );
 		remove_action( 'wp_mail_failed', $capture );
-		$state                  = $this->state();
-		$state['last'][ $kind ] = array(
+		$delivery = array(
 			'time'  => time(),
 			'sent'  => $sent,
 			'error' => $sent ? '' : $error,
 		);
-		$this->save( $state );
 		if ( ! $sent && 'alert' === $kind ) {
 			$this->log->record(
 				array(
@@ -316,7 +333,7 @@ final class StoppedAlert {
 				)
 			);
 		}
-		return $sent;
+		return $delivery;
 	}
 
 	/**

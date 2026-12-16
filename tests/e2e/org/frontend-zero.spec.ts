@@ -223,10 +223,10 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		const logged = writing();
 		console.log( `Writes of ours during the outage:\n${ logged.map( ( s ) => `${ s.label } ${ s.url }: ${ s.writes.join( ', ' ) }` ).join( '\n' ) }` );
 		// One load wrote, and only the alert state; the other loads in the hour wrote nothing. That load
-		// wrote the flag, then the send's result, which today is stored in two writes (#295: make it one).
+		// wrote the flag, then the send's result: two writes, the status and its result in one save.
 		expect( logged ).toHaveLength( 1 );
 		expect( logged[ 0 ].writes.every( ( option ) => option === 'perfcron_alert_state' ) ).toBe( true );
-		expect( logged[ 0 ].writes.length ).toBeLessThanOrEqual( 3 );
+		expect( logged[ 0 ].writes.length ).toBe( 2 );
 	} );
 
 	test( 'self-check: one extra get_posts() on init while active fails the query comparison', async () => {

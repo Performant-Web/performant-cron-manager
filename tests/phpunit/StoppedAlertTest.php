@@ -260,6 +260,64 @@ class StoppedAlertTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $writes );
 	}
 
+	/**
+	 * #295: the flag and the send's result are two writes. The result and the new status share one save.
+	 */
+	public function test_an_outage_send_stores_its_result_in_one_write(): void {
+		$this->alert->state();
+		$this->last_tick_hours_ago( 3 );
+
+		$writes = $this->state_writes(
+			function (): void {
+				$this->alert->flag_if_stale( time() ); // The flag: one write.
+				$this->alert->send_pending(); // The result: one write.
+			}
+		);
+
+		$this->assertSame( 2, $writes );
+		$state = get_option( StoppedAlert::STATE_OPTION );
+		$this->assertSame( 'sent', $state['status'] );
+		$this->assertTrue( $state['last']['alert']['sent'] );
+	}
+
+	/**
+	 * #295: a refused send still stores its result in the same single write as the status.
+	 */
+	public function test_a_refused_outage_send_is_stored_in_one_write(): void {
+		$this->alert->state();
+		$this->last_tick_hours_ago( 3 );
+		$this->mail_result = false;
+
+		$writes = $this->state_writes(
+			function (): void {
+				$this->alert->flag_if_stale( time() );
+				$this->alert->send_pending();
+			}
+		);
+
+		$this->assertSame( 2, $writes );
+		$state = get_option( StoppedAlert::STATE_OPTION );
+		$this->assertSame( 'failed', $state['status'] );
+		$this->assertFalse( $state['last']['alert']['sent'] );
+		$this->assertSame( 'SMTP connect() failed.', $state['last']['alert']['error'] );
+	}
+
+	/**
+	 * #295: the recovery email and the idle state are one write.
+	 */
+	public function test_recovery_after_a_sent_outage_writes_the_state_once(): void {
+		$this->alert->state();
+		$this->last_tick_hours_ago( 3 );
+		$this->alert->flag_if_stale( time() );
+		$this->alert->send_pending();
+
+		$writes = $this->state_writes( fn () => $this->alert->recovered( time() ) );
+
+		$this->assertSame( 1, $writes );
+		$this->assertCount( 2, $this->mails, 'The stopped email, then the recovery email.' );
+		$this->assertSame( '', get_option( StoppedAlert::STATE_OPTION )['status'] );
+	}
+
 	public function test_never_alerts_without_a_recorded_tick(): void {
 		delete_option( TickRecorder::LAST_TICK_OPTION );
 
