@@ -470,7 +470,8 @@ class RunLogTest extends WP_UnitTestCase {
 	 * #186: each cron request's start since a time, oldest first, once per run_id; other contexts are not ticks.
 	 */
 	public function test_cron_ticks_since_lists_each_cron_run_once_oldest_first(): void {
-		$at   = static fn( int $ago ): string => gmdate( 'Y-m-d H:i:s', time() - $ago );
+		$now  = time(); // Once: a second boundary between writing and asserting must not move the expected times.
+		$at   = static fn( int $ago ): string => gmdate( 'Y-m-d H:i:s', $now - $ago );
 		$rows = array(
 			// run_id, seconds ago, context.
 			array( 'aaaaaaaaaaaaaaaa', 600, 'cron' ),
@@ -492,7 +493,7 @@ class RunLogTest extends WP_UnitTestCase {
 			);
 		}
 
-		$ticks = $this->log->cron_ticks_since( time() - DAY_IN_SECONDS );
+		$ticks = $this->log->cron_ticks_since( $now - DAY_IN_SECONDS );
 
 		$this->assertSame( array( strtotime( $at( 7200 ) . ' UTC' ), strtotime( $at( 600 ) . ' UTC' ) ), $ticks );
 	}
