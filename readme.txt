@@ -48,6 +48,22 @@ Performant Cron Manager sends nothing from your site: no tracking, no usage stat
 
 == Frequently Asked Questions ==
 
+= "Action Scheduler: past-due actions found" =
+
+Action Scheduler, used by WooCommerce and many other plugins, shows this when actions that should already have run are still waiting, usually because WP-Cron isn't running or one action keeps failing. Cron Manager's "No past-due actions" Site Health test and its Action Scheduler tab show how many are waiting, how late the oldest is and why failed actions failed, and the "Cron is running" test checks the most common cause. Read the full guide: [how to fix past-due Action Scheduler actions](https://performantweb.com/guides/past-due-actions).
+
+= "There was a problem spawning a call to the WP-Cron system on your site" =
+
+WordPress starts cron by having the site call its own `wp-cron.php`, and this message means that call failed: usually HTTP authentication, a firewall, security plugin or Cloudflare rule, or a host that blocks loopback requests. Tools → Cron Manager → Diagnosis makes the same call, names which cause it is and gives the fix, often a server cron. Read the full guide: [why WP-Cron isn't running and how to fix it](https://performantweb.com/guides/wp-cron-not-running).
+
+= "Missed schedule" on scheduled posts =
+
+A post shows "Missed schedule" when the cron event that should have published it didn't run on time, almost always because WP-Cron isn't running. Cron Manager lists missed posts on its Events tab with a Publish now button, tells you why cron isn't running and emails you when it stops. Read the full guide: [how to fix "Missed schedule" posts](https://performantweb.com/guides/missed-schedule).
+
+= How does WordPress cron work? =
+
+WP-Cron isn't a real server cron: WordPress checks for due tasks when someone visits the site, then runs them in a background request to `wp-cron.php`, so on a quiet site tasks run late, and if that request is blocked they don't run at all. A server cron that calls `wp-cron.php` every few minutes makes it reliable. Read the full guide: [WordPress cron explained](https://performantweb.com/guides/wordpress-cron-explained).
+
 = How do I get help? =
 
 Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the text into your post on the support forum. It lists versions, settings and recent cron runs, with no email addresses, passwords or links beyond your site's domain.
