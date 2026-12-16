@@ -1,0 +1,35 @@
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "landingPage": "/wp-admin/tools.php?page=performant-cron-manager",
+  "login": true,
+  "preferredVersions": {
+    "php": "8.3",
+    "wp": "latest"
+  },
+  "steps": [
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "wordpress.org/plugins",
+        "slug": "action-scheduler"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "wordpress.org/plugins",
+        "slug": "performant-cron-manager"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "runPHP",
+      "code": "<?php\nif ( ! defined( 'ABSPATH' ) ) { require_once '/wordpress/wp-load.php'; }\n\n// Must-use file: gives the recurring event a real owner (not orphaned). Demo data only.\n$perfcron_demo_mu = <<<'PHP'\n<?php\nadd_action( 'performant_demo_send_digest', static function () {} );\nadd_action( 'performant_demo_sync_stock', static function () {} );\nPHP;\nwp_mkdir_p( WPMU_PLUGIN_DIR );\nfile_put_contents( WPMU_PLUGIN_DIR . '/performant-demo.php', $perfcron_demo_mu . PHP_EOL );\n\n// One event two hours past due: shows as overdue.\nwp_schedule_single_event( time() - 2 * HOUR_IN_SECONDS, 'performant_demo_send_digest' );\n\n// A recurring event due in 30 minutes, handled by the must-use file.\nwp_schedule_event( time() + 30 * MINUTE_IN_SECONDS, 'hourly', 'performant_demo_sync_stock' );\n\n// One failed Action Scheduler action, failed through Action Scheduler's own API.\n$perfcron_demo_id = as_enqueue_async_action( 'performant_demo_import', array(), 'performant-demo' );\nActionScheduler::store()->mark_failure( $perfcron_demo_id );\nActionScheduler::logger()->log( $perfcron_demo_id, 'Demo: the import service timed out.' );\n"
+    }
+  ]
+}
