@@ -25,6 +25,7 @@ Performant Cron Manager is in development and not yet released.
 * Events tab: a new Last run column shows whether each event's latest run failed (with the error's first line), succeeded, was skipped while paused, or had no handler.
 * Log: a run of an event that nothing handles (orphaned) is logged as "No handler", with the reason, no longer as a 0 ms success. The Log's status filter lists it, and it is not counted as a failure. Run now of such an event says the same.
 * Events tab: a WordPress core event that a plugin also hooks (such as `wp_scheduled_delete` with WooCommerce) is shown as WordPress core, with the plugin on an "Also:" line, is listed under the core owner filter, and asks for confirmation before Pause, Run now, Edit or Delete, like every core event.
+* Right-to-left admins: our screens are mirrored, with the Overview status border on the right as in WordPress's own notices.
 * Every error our screens show links to Copy diagnostics: the Overview header when it needs attention or cron is not working, and the error state of the Events, Log and Action Scheduler lists.
 * Events tab: every event that still has a handler has a Delete button. The confirmation lists exactly what goes (hook, arguments, next run, recurrence) and says when the plugin, theme or WordPress core may schedule it again; the deletion is written to the log.
 * Overview: when the run log can't be written, or its table couldn't be created on activation, a red notice gives the time, the database's error and the fix. It clears once a later run is logged.
