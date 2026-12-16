@@ -6,6 +6,10 @@
 #                        PHPCS and PHPStan on them, PHPUnit for the changed
 #                        classes (the whole suite when the mapping is unclear),
 #                        one Playwright spec if admin UI files changed
+#   bin/check --gate     what CI requires of a pull request before the plugin's
+#                        first release (factory DECISIONS row 111): everything
+#                        in --full, but only the Playwright specs changed
+#                        against the base; the whole suite runs nightly
 #   bin/check --full     everything: PHPUnit single site and multisite, the
 #                        query budget (wp profile), Plugin Check on the
 #                        distributable, every Playwright spec
@@ -43,12 +47,13 @@ die() {
 }
 
 usage() {
-	sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+	sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--fast) MODE=fast ;;
+	--gate) MODE=gate ;;
 	--full) MODE=full ;;
 	--base)
 		[ $# -ge 2 ] || die "--base needs a git ref"
@@ -337,6 +342,18 @@ check_debug_log() {
 	fi
 }
 
+# --gate: the specs this change adds or edits, and no others. The whole suite is
+# the nightly's (dev-nightly.yml) and the release gate's.
+check_e2e_changed() {
+	local -a specs
+	mapfile -t specs < <(changed_files | grep -E '^tests/e2e/.*\.spec\.ts$' || true)
+	if [ ${#specs[@]} -gt 0 ]; then
+		check_e2e "${specs[@]}"
+	else
+		skip Playwright "no spec changed against $BASE; the whole suite runs nightly"
+	fi
+}
+
 # --- Run -------------------------------------------------------------------------
 
 main() {
@@ -350,14 +367,14 @@ main() {
 	mkdir -p "$LOGS"
 	offset="$(debug_log_size)"
 
-	if [ "$MODE" = full ]; then
+	if [ "$MODE" = full ] || [ "$MODE" = gate ]; then
 		check_phpcs
 		check_phpstan
 		check_phpunit "PHPUnit" phpunit.log ""
 		check_phpunit "PHPUnit multisite" phpunit-multisite.log "WP_MULTISITE=1"
 		check_budget
 		check_plugin_check
-		check_e2e
+		if [ "$MODE" = gate ]; then check_e2e_changed; else check_e2e; fi
 	else
 		local -a changed php lintable analysable classes specs
 		mapfile -t changed < <(changed_files)
