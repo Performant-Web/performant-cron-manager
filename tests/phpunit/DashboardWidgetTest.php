@@ -58,7 +58,7 @@ class DashboardWidgetTest extends WP_UnitTestCase {
 	private function widget(): DashboardWidget {
 		global $wpdb;
 		$report = new StatusReport( new CronReader(), new OwnerResolver(), new RunLog( $wpdb ) );
-		return new DashboardWidget( Plugin::settings(), $report, new ActionSchedulerAdapter() );
+		return new DashboardWidget( Plugin::settings(), $report, new ActionSchedulerAdapter( static fn(): bool => false ) ); // Another test's Action Scheduler stub may already be loaded.
 	}
 
 	private function registered(): bool {
