@@ -24,6 +24,19 @@
 		return node;
 	}
 
+	// A hook name: a break opportunity only after each `_` (#229), added as DOM nodes, never as HTML.
+	function hookName( hook ) {
+		const code = el( 'code' );
+		const parts = String( hook ).split( '_' );
+		parts.forEach( ( part, i ) => {
+			code.append( i < parts.length - 1 ? part + '_' : part );
+			if ( i < parts.length - 1 ) {
+				code.append( el( 'wbr' ) );
+			}
+		} );
+		return code;
+	}
+
 	// A start or next-run time: the relative phrase, with the site-timezone time beneath it.
 	function timeCell( timestamp, relative, local ) {
 		const cell = el( 'td' );
@@ -121,6 +134,16 @@
 			return node;
 		}
 
+		// On a phone the table stacks (#229): each cell carries its column's heading for the CSS to show.
+		function labelCells() {
+			const headings = table.tHead ? Array.from( table.tHead.rows[ 0 ].cells, ( th ) => th.textContent ) : [];
+			Array.from( body.rows ).forEach( ( tr ) =>
+				Array.from( tr.cells ).forEach( ( td, i ) => {
+					td.dataset.colname = headings[ i ] || '';
+				} )
+			);
+		}
+
 		function show( result, params ) {
 			const failure = options.failure && options.failure( result );
 			if ( failure ) {
@@ -137,6 +160,7 @@
 				options.onResult( result );
 			}
 			body.replaceChildren( ...items.map( options.row ) );
+			labelCells();
 			state.className = 'perfcron-state';
 			if ( items.length === 0 ) {
 				const filtered = options.filterKeys.some( ( key ) => params.has( key ) );
@@ -181,5 +205,5 @@
 		return { reload: () => load( page ) };
 	}
 
-	window.perfcronTable = { format, el, timeCell, list, appendDiagnosticsLink };
+	window.perfcronTable = { format, el, timeCell, hookName, list, appendDiagnosticsLink };
 } )();

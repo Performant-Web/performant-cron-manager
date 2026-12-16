@@ -121,6 +121,7 @@ final class LogScreen {
 			// Run now records no owner (SafeRunner); "Unknown" would claim we looked and found none.
 			'notRecorded'  => __( 'Not recorded', 'performant-cron-manager' ),
 			'noError'      => __( 'None', 'performant-cron-manager' ),
+			'details'      => __( 'Details', 'performant-cron-manager' ),
 			'previous'     => __( 'Previous page', 'performant-cron-manager' ),
 			'next'         => __( 'Next page', 'performant-cron-manager' ),
 			/* translators: 1: current page, 2: number of pages. */

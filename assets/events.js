@@ -63,7 +63,7 @@
 		tr.dataset.key = event.key;
 		tr.dataset.status = event.status;
 		tr.append(
-			el( 'td', el( 'code', event.hook ) ),
+			el( 'td', helpers.hookName( event.hook ), 'perfcron-hook' ),
 			ownerCell( event.owner || {} ),
 			el( 'td', recurrence( event ) ),
 			timeCell( event.next_run, event.next_run_relative, event.next_run_local ),

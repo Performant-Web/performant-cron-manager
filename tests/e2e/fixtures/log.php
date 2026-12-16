@@ -27,6 +27,9 @@ if ( 'remove' === $perfcron_e2e_action ) {
 set_transient( 'doing_cron', sprintf( '%.22F', microtime( true ) + 5 * MINUTE_IN_SECONDS ) );
 if ( 'drop' === $perfcron_e2e_action ) {
 	$perfcron_e2e_log->drop_table();
+	// drop_table() forgets the schema version, and then our screen's load would set the table up again (SiteSetup::maybe_run).
+	// A table that vanished on a site that was set up keeps its version: that is the case Repair is for.
+	update_option( 'perfcron_db_version', PERFCRON_DB_VERSION, false );
 	return;
 }
 if ( 'add' !== $perfcron_e2e_action ) {
@@ -52,7 +55,7 @@ $perfcron_e2e_row = static function ( string $hook, int $ago, array $fields = ar
 };
 // 63 rows: two pages of 50. Newest first: the failed run, the run-now row (no owner), then the ok run.
 for ( $perfcron_e2e_i = 0; $perfcron_e2e_i < 60; $perfcron_e2e_i++ ) {
-	$perfcron_e2e_row( 'perfcron_e2e_log_bulk', 3600 + $perfcron_e2e_i );
+	$perfcron_e2e_row( 'perfcron_e2e_log_bulk_hook_for_wrap_test', 3600 + $perfcron_e2e_i );
 }
 $perfcron_e2e_row( 'perfcron_e2e_log_ok', 120, array( 'duration_ms' => 250 ) );
 $perfcron_e2e_row(
@@ -69,6 +72,6 @@ $perfcron_e2e_row(
 	array(
 		'duration_ms' => 1500,
 		'status'      => 'failed',
-		'error'       => 'Something broke (thing.php:12)',
+		'error'       => "Something broke (thing.php:12)\n#0 /var/www/html/wp-content/plugins/thing/thing.php(12): run_the_thing_with_a_long_name(array(1, 2, 3))\n#1 {main}",
 	)
 );

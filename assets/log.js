@@ -17,8 +17,24 @@
 	if ( ! data || ! helpers || ! form || ! table || ! state || ! pager ) {
 		return;
 	}
-	const { el, timeCell } = helpers;
+	const { el, timeCell, hookName } = helpers;
 	const text = data.text;
+
+	// The first line of an error shows; a stack trace or any further lines sit under Details (#229).
+	function errorCell( error ) {
+		if ( ! error ) {
+			return el( 'td', text.noError, 'perfcron-muted' );
+		}
+		const [ first, ...rest ] = String( error ).split( '\n' );
+		const cell = el( 'td', null, 'perfcron-error' );
+		cell.append( el( 'span', first, 'perfcron-error-first' ) );
+		if ( rest.length > 0 ) {
+			const details = el( 'details' );
+			details.append( el( 'summary', text.details ), el( 'pre', rest.join( '\n' ) ) );
+			cell.append( details );
+		}
+		return cell;
+	}
 
 	function row( run ) {
 		const tr = el( 'tr' );
@@ -26,12 +42,12 @@
 		tr.dataset.status = run.status;
 		tr.append(
 			timeCell( run.started_at, run.started_at_relative, run.started_at_local ),
-			el( 'td', el( 'code', run.hook ) ),
+			el( 'td', hookName( run.hook ), 'perfcron-hook' ),
 			run.owner ? el( 'td', run.owner ) : el( 'td', text.notRecorded, 'perfcron-muted' ),
 			el( 'td', run.duration, 'perfcron-number' ),
 			el( 'td', run.peak_mem, 'perfcron-number' ),
 			el( 'td', el( 'span', data.statuses[ run.status ] || run.status, 'perfcron-status perfcron-status-' + run.status ) ),
-			run.error ? el( 'td', run.error, 'perfcron-error' ) : el( 'td', text.noError, 'perfcron-muted' )
+			errorCell( run.error )
 		);
 		return tr;
 	}

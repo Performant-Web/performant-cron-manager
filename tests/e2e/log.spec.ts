@@ -49,7 +49,7 @@ test.describe( 'Log screen', () => {
 		await expect( failed.nth( 3 ) ).toHaveText( '1.5 s' );
 		await expect( failed.nth( 4 ) ).toHaveText( '20 MB' );
 		await expect( failed.nth( 5 ) ).toHaveText( 'Failed' );
-		await expect( failed.nth( 6 ) ).toHaveText( 'Something broke (thing.php:12)' );
+		await expect( failed.nth( 6 ) ).toContainText( 'Something broke (thing.php:12)' );
 
 		await expect( rows.nth( 1 ) ).toContainText( 'perfcron_e2e_log_run_now' );
 		await expect( rows.nth( 1 ).locator( 'td' ).nth( 2 ) ).toHaveText( 'Not recorded' );
@@ -67,7 +67,7 @@ test.describe( 'Log screen', () => {
 		await expect( rows ).toHaveCount( 50 );
 		await expect( page.getByLabel( 'Hook' ).locator( 'option' ) ).toHaveText( [
 			'All',
-			'perfcron_e2e_log_bulk',
+			'perfcron_e2e_log_bulk_hook_for_wrap_test',
 			'perfcron_e2e_log_failed',
 			'perfcron_e2e_log_ok',
 			'perfcron_e2e_log_run_now',
@@ -165,6 +165,61 @@ test.describe( 'Log screen', () => {
 		fail = false;
 		await page.getByRole( 'button', { name: 'Try again' } ).click();
 		await expect( page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_log_failed' } ) ).toBeVisible();
+	} );
+
+	test( 'shows a multi-line error as its first line, with the rest under Details', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const cell = page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_log_failed' } ).locator( 'td.perfcron-error' );
+		await expect( cell.locator( '.perfcron-error-first' ) ).toHaveText( 'Something broke (thing.php:12)' );
+
+		const details = cell.locator( 'details' );
+		await expect( details.locator( 'summary' ) ).toHaveText( 'Details' );
+		await expect( details.locator( 'pre' ) ).toBeHidden();
+		await details.locator( 'summary' ).click();
+		await expect( details.locator( 'pre' ) ).toContainText( '#0 /var/www/html/wp-content/plugins/thing/thing.php(12)' );
+	} );
+
+	test( 'at 1366 px the Error column takes under 40% of the table', async ( { admin, page } ) => {
+		await page.setViewportSize( { width: 1366, height: 900 } );
+		await admin.visitAdminPage( SCREEN );
+		const row = page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_log_failed' } );
+		await expect( row ).toBeVisible();
+		const errorBox = await row.locator( 'td.perfcron-error' ).boundingBox();
+		const tableBox = await page.locator( '#perfcron-log' ).boundingBox();
+		expect( errorBox && tableBox ).toBeTruthy();
+		expect( errorBox!.width / tableBox!.width ).toBeLessThan( 0.4 );
+	} );
+
+	test( 'a 40-character hook name never breaks inside a word', async ( { admin, page } ) => {
+		await page.setViewportSize( { width: 1366, height: 900 } );
+		await admin.visitAdminPage( SCREEN );
+		const code = page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_log_bulk_hook_for_wrap_test' } ).first().locator( 'td code' );
+		await expect( code ).toHaveText( 'perfcron_e2e_log_bulk_hook_for_wrap_test' );
+		// Each word's text node must sit on one line: more than one client rect means a break inside it.
+		const brokenWords = await code.evaluate( ( node ) => {
+			const walker = document.createTreeWalker( node, NodeFilter.SHOW_TEXT );
+			const broken: string[] = [];
+			for ( let n = walker.nextNode(); n; n = walker.nextNode() ) {
+				const range = document.createRange();
+				range.selectNodeContents( n );
+				if ( range.getClientRects().length > 1 ) {
+					broken.push( n.textContent || '' );
+				}
+			}
+			return broken;
+		} );
+		expect( brokenWords ).toEqual( [] );
+	} );
+
+	test( 'at 390 px the table stacks: no horizontal overflow, and every cell has its column label', async ( { admin, page } ) => {
+		await page.setViewportSize( { width: 390, height: 844 } );
+		await admin.visitAdminPage( SCREEN );
+		await expect( page.locator( '#perfcron-log tbody tr' ).first() ).toBeVisible();
+		const overflow = await page.evaluate( () => document.documentElement.scrollWidth > document.documentElement.clientWidth );
+		expect( overflow ).toBe( false );
+		const unlabelled = await page.locator( '#perfcron-log tbody tr' ).first().locator( 'td:not([data-colname])' ).count();
+		expect( unlabelled ).toBe( 0 );
+		await expect( page.locator( '#perfcron-log tbody tr' ).first().locator( 'td' ).nth( 0 ) ).toHaveAttribute( 'data-colname', 'Started' );
 	} );
 
 	test( 'has no axe-core violations', async ( { admin, page } ) => {
