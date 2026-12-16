@@ -34,7 +34,7 @@ on:
         type: string
         default: ""
       cause:
-        description: "Why this run: merge, ready, changes (queue.yml), clock (the scheduler Worker) or hand"
+        description: "Why this run: merge, ready, changes (queue.yml), redo (this workflow), clock (the scheduler Worker) or hand"
         type: string
         default: hand
 
@@ -315,7 +315,9 @@ jobs:
     if: needs.pick.outputs.mode == 'redo'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    # actions: write only to start the next run (the last step), as queue.yml does.
+    permissions:
+      actions: write
     env:
       TARGET: ${{ needs.pick.outputs.repo }}
       ISSUE_NUMBER: ${{ needs.pick.outputs.number }}
@@ -342,6 +344,13 @@ jobs:
           gh pr close "$PR_NUMBER" -R "$TARGET" --delete-branch --comment "Closed to be done again from \`main\`: $REASON"
           gh issue edit "$ISSUE_NUMBER" -R "$TARGET" --remove-label agent-working,agent-waiting-ci
           gh issue comment "$ISSUE_NUMBER" -R "$TARGET" --body "Agent redo ${REDO} of 2: $REASON The next run starts this issue fresh."
+
+      # A redo writes no code, so nothing would start the next run until the
+      # clock's next tick. Start it now; it waits in this workflow's queue.
+      - name: Start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run developer.yml -R "$GITHUB_REPOSITORY" -f cause=redo
 
   hand-off:
     needs: pick
