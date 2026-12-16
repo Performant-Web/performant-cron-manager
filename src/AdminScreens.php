@@ -193,13 +193,16 @@ final class AdminScreens {
 			'runPath'        => '/performant-cron/v1/events/run',
 			'deletePath'     => '/performant-cron/v1/events/delete',
 			'pausePath'      => '/performant-cron/v1/events/pause',
+			'editPath'       => '/performant-cron/v1/events/edit',
+			// Edit's "Next run" is site time (F2, #170): a zone name or a manual ±HH:MM offset.
+			'timezone'       => wp_timezone_string(),
 			'overdueGrace'   => CronReader::overdue_grace(),
 			'diagnosisUrl'   => $this->tab_url( 'diagnosis' ),
 			'diagnosticsUrl' => self::diagnostics_url(),
 			'perPage'        => 50,
 			'schedules'      => $schedules,
 			'statuses'       => $this->statuses(),
-			'text'           => array_merge( $this->text(), $this->run_text(), $this->remove_text(), $this->delete_text(), $this->pause_text() ),
+			'text'           => array_merge( $this->text(), $this->run_text(), $this->remove_text(), $this->delete_text(), $this->pause_text(), $this->edit_text() ),
 		);
 	}
 
@@ -425,6 +428,29 @@ final class AdminScreens {
 			'pauseError'  => __( "Couldn't pause the event: %s", 'performant-cron-manager' ),
 			/* translators: %s: error message from the server. */
 			'resumeError' => __( "Couldn't resume the event: %s", 'performant-cron-manager' ),
+		);
+	}
+
+	/**
+	 * Edit's dialog (#170): the next run and the recurrence only, never the hook or args.
+	 *
+	 * @return array<string, string>
+	 */
+	private function edit_text(): array {
+		return array(
+			'edit'         => __( 'Edit', 'performant-cron-manager' ),
+			/* translators: %s: the event's hook name. */
+			'editTitle'    => __( 'Edit the schedule of %s', 'performant-cron-manager' ),
+			/* translators: %s: the site's timezone, such as Europe/Berlin or +02:00. */
+			'siteTime'     => __( 'Site time (%s).', 'performant-cron-manager' ),
+			'nonRepeating' => __( 'Non-repeating', 'performant-cron-manager' ),
+			'save'         => __( 'Save', 'performant-cron-manager' ),
+			'saveAnyway'   => __( 'Save anyway', 'performant-cron-manager' ),
+			'noTime'       => __( 'Enter the date and time of the next run.', 'performant-cron-manager' ),
+			/* translators: %s: the event's hook name. */
+			'saved'        => __( 'Saved %s.', 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			'editError'    => __( "Couldn't save the event: %s.", 'performant-cron-manager' ),
 		);
 	}
 
