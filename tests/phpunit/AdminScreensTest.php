@@ -17,6 +17,7 @@ use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\CronReader;
 use Performant\CronManager\DiagnosisScreen;
 use Performant\CronManager\LogScreen;
+use Performant\CronManager\MissedScreen;
 use Performant\CronManager\OverviewScreen;
 use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\Plugin;
@@ -60,12 +61,13 @@ class AdminScreensTest extends WP_UnitTestCase {
 			new ActionSchedulerScreen( new ActionSchedulerAdapter( static fn(): bool => $action_scheduler ) ),
 			new OverviewScreen( new CronReader(), new OwnerResolver(), $log, new ActionSchedulerAdapter( static fn(): bool => false ) ),
 			new SettingsScreen( Plugin::settings(), new StoppedAlert( $log ) ),
-			new DiagnosisScreen( new CopyDiagnosticsSection( Plugin::diagnostics() ) )
+			new DiagnosisScreen( new CopyDiagnosticsSection( Plugin::diagnostics() ) ),
+			new MissedScreen()
 		);
 	}
 
 	public function tear_down() {
-		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, CopyDiagnosticsSection::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
+		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, CopyDiagnosticsSection::SCRIPT, MissedScreen::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
 			wp_dequeue_script( $handle );
 			wp_deregister_script( $handle );
 		}

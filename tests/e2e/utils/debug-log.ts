@@ -155,3 +155,8 @@ export function e2ePerf( action: 'install' | 'urls' | 'read' | 'sql' | 'reset' |
 	const quoted = args.map( ( arg ) => ` '${ arg.replace( /'/g, `'\\''` ) }'` ).join( '' );
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/perf.php ${ action }${ quoted }` );
 }
+
+/** Test-only missed scheduled posts for the Events screen (tests/e2e/fixtures/missed.php). */
+export function e2eMissed( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/missed.php ${ action }` );
+}

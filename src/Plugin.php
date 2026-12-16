@@ -92,6 +92,7 @@ final class Plugin {
 		( new RestController( new CronReader(), $owners, $log, $queue, $alert ) )->add_to( $rest );
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
 		( new EventActions( $log, $owners ) )->add_to( $rest );
+		( new MissedSchedule( $log ) )->add_to( $rest );
 		$rest->hook();
 
 		// Before TickRecorder: it records the tick (and so ends an outage) as soon as it is hooked.
@@ -109,7 +110,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue );
 			$settings = new SettingsScreen( self::settings(), $alert );
-			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen( new CopyDiagnosticsSection( self::diagnostics() ) ) ) )->hook();
+			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen( new CopyDiagnosticsSection( self::diagnostics() ) ), new MissedScreen() ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
 			( new SiteHealthInfo( self::diagnostics() ) )->hook();
 			$dashboard->hook();
