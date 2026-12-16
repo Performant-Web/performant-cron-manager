@@ -208,6 +208,71 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$this->assertSame( $result['error'], $row['error'] );
 	}
 
+	/**
+	 * The loopback answers as it does when admin-ajax has no callback for the hook (#270).
+	 */
+	private function loopback_has_no_handler(): void {
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args ) {
+				// The loopback redeemed the token; it can't call serve() here, where the hook has a callback.
+				delete_transient( 'perfcron_run_' . strtok( (string) $args['body']['token'], '.' ) );
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode(
+						array(
+							'status'      => 'no_handler',
+							'context'     => 'run_now_loopback',
+							'duration_ms' => 0,
+							'error'       => '',
+						)
+					),
+					'headers'  => array(),
+				);
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * #270: the background request has no callback (core's update hooks in admin-ajax), this one does.
+	 */
+	public function test_hook_handled_only_here_runs_inline_once(): void {
+		$next = time() + 3600;
+		wp_schedule_event( $next, 'hourly', self::HOOK, array( 'u' ) );
+		$before = _get_cron_array();
+		$this->loopback_has_no_handler();
+
+		$result = $this->runner->run( self::HOOK, array( 'u' ) );
+
+		$this->assertSame( 'ok', $result['status'] );
+		$this->assertSame( 'run_now_inline', $result['context'] );
+		$this->assertSame( "Ran directly because WordPress doesn't load this event's handler in a background request.", $result['message'] );
+		$this->assertSame( array( array( 'u' ) ), $this->calls, 'The hook runs once, here.' );
+		$rows = $this->log->recent( 5 );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'run_now_inline', $rows[0]['context'] );
+		$this->assertSame( 'ok', $rows[0]['status'] );
+		$this->assertSame( $next, wp_next_scheduled( self::HOOK, array( 'u' ) ) );
+		$this->assertSame( $before, _get_cron_array() );
+	}
+
+	public function test_hook_handled_nowhere_logs_one_no_handler_row(): void {
+		$this->loopback_has_no_handler();
+
+		$result = $this->runner->run( 'perfcron_test_handled_nowhere', array() );
+
+		$this->assertSame( 'no_handler', $result['status'] );
+		$this->assertSame( 'run_now_loopback', $result['context'] );
+		$this->assertSame( 'Nothing handles this event: no plugin or theme added a callback.', $result['error'] );
+		$rows = $this->log->recent( 5 );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'perfcron_test_handled_nowhere', $rows[0]['hook'] );
+		$this->assertSame( 'run_now_loopback', $rows[0]['context'] );
+		$this->assertSame( 'no_handler', $rows[0]['status'] );
+	}
+
 	public function test_consumed_token_with_no_response_does_not_run_twice(): void {
 		// The loopback started the hook (token consumed) but the response never came back.
 		add_filter(

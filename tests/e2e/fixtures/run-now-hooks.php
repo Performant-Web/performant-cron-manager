@@ -16,6 +16,10 @@ add_action(
 		throw new RuntimeException( 'perfcron e2e boom' );
 	}
 );
+// Handled only outside admin-ajax, as core's update hooks are (#270): the loopback finds no callback.
+if ( ! wp_doing_ajax() ) {
+	add_action( 'perfcron_e2e_run_not_in_ajax', static function (): void {} );
+}
 
 add_filter(
 	'pre_http_request',

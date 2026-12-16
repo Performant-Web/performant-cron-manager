@@ -79,6 +79,23 @@ test.describe( 'Run now', () => {
 		expect( JSON.parse( e2eRunNow( 'list' ) ) ).toEqual( [ { next_run: nextRun, schedule: 'hourly' } ] );
 	} );
 
+	// #270: like core's update hooks, this fixture hook has a callback only outside admin-ajax.
+	test( 'runs directly when only this request handles the hook, and logs one row', async ( { admin, page, requestUtils } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'perfcron_e2e_run_not_in_ajax' );
+
+		await row.getByRole( 'button', { name: 'Run now' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveText(
+			/^Ran in [\d.,]+ s\. Ran directly because WordPress doesn't load this event's handler in a background request\.$/
+		);
+		const runs = await runsOf( requestUtils, 'perfcron_e2e_run_not_in_ajax' );
+		expect( runs.map( ( run ) => [ run.context, run.status ] ) ).toEqual( [ [ 'run_now_inline', 'ok' ] ] );
+		await admin.visitAdminPage( `tools.php?page=${ SLUG }&tab=log` );
+		const logRows = page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_run_not_in_ajax' } );
+		await expect( logRows ).toHaveCount( 1 );
+		await expect( logRows.first() ).toContainText( 'Succeeded' );
+	} );
+
 	test( 'shows Failed with the message and file:line when the hook throws', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const row = await rowFor( page, 'perfcron_e2e_run_throws' );
@@ -93,7 +110,7 @@ test.describe( 'Run now', () => {
 	} );
 
 	// wp_scheduled_delete, not wp_version_check: core adds its update hooks' callbacks only outside
-	// admin-ajax, so in the Run now loopback wp_version_check has no handler (#232).
+	// admin-ajax, so wp_version_check would run inline (#270), not in the background request.
 	test( 'asks before running a core hook; Cancel sends nothing more', async ( { admin, page, requestUtils } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const row = await rowFor( page, 'wp_scheduled_delete' );

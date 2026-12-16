@@ -108,7 +108,9 @@ final class SafeRunner {
 			? null
 			: json_decode( wp_remote_retrieve_body( $reply ), true );
 		if ( is_array( $decoded ) && isset( $decoded['status'], $decoded['context'] ) && 'invalid' !== $decoded['status'] ) {
-			return $this->shape( $decoded, __( 'Ran in a background request.', 'performant-cron-manager' ) );
+			return 'no_handler' === $decoded['status']
+				? $this->run_where_handled( $hook, $args )
+				: $this->shape( $decoded, __( 'Ran in a background request.', 'performant-cron-manager' ) );
 		}
 
 		// The loopback failed. If it already took the token, the hook started over there: don't run it twice.
@@ -123,6 +125,30 @@ final class SafeRunner {
 		}
 		$result = $this->execute( $hook, $args, self::CTX_INL );
 		return $this->shape( $result, __( "Ran directly because this site can't call itself; see Diagnosis.", 'performant-cron-manager' ) );
+	}
+
+	/**
+	 * The background request had no callback for the hook (#270). WordPress adds some core
+	 * handlers, such as the update checks, only outside admin-ajax, so run it here if this
+	 * request has one; otherwise log the one no_handler row the loopback left to us.
+	 *
+	 * @param string       $hook Hook name.
+	 * @param array<mixed> $args Arguments.
+	 * @return array{status: string, context: string, duration_ms: int, error: string, message: string}
+	 */
+	private function run_where_handled( string $hook, array $args ): array {
+		if ( has_action( $hook ) ) {
+			$result = $this->execute( $hook, $args, self::CTX_INL );
+			return $this->shape( $result, __( "Ran directly because WordPress doesn't load this event's handler in a background request.", 'performant-cron-manager' ) );
+		}
+		$result = array(
+			'status'      => 'no_handler',
+			'context'     => self::CTX_LOOP,
+			'duration_ms' => 0,
+			'error'       => TickRecorder::no_handler_error(),
+		);
+		$this->record( $hook, OwnerResolver::stored( $this->owners->resolve( $hook ) ), microtime( true ), $result );
+		return $this->shape( $result, __( 'Ran in a background request.', 'performant-cron-manager' ) );
 	}
 
 	/**
@@ -164,6 +190,10 @@ final class SafeRunner {
 		$job = get_transient( 'perfcron_run_' . $parts[0] );
 		if ( ! is_array( $job ) || ! $this->forget_token( $token ) ) {
 			return $invalid;
+		}
+		if ( ! has_action( (string) $job['hook'] ) ) {
+			// Nothing to fire here; the caller runs it if its own request has a callback (#270).
+			return array( 'status' => 'no_handler' ) + $invalid;
 		}
 		return $this->execute( (string) $job['hook'], (array) $job['args'], self::CTX_LOOP );
 	}

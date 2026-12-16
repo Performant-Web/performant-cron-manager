@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Run now: an event whose handler WordPress loads only outside background requests, such as core's update checks (`wp_version_check`), now runs directly and says so, instead of being reported as "No handler".
 * Log tab: the Owner column uses the same labels as Events ("Plugin: WooCommerce", "WordPress core"), Run now rows record their owner, and a new "Ran from" column says what ran each row (Cron, WP-CLI, Run now, Admin, Clean-up or Alert).
 * Log and Events tables: an error shows its first line, with a stack trace under "Details"; the Error column is narrower; hook names wrap only between their underscores; on a phone the tables stack, each cell labelled with its column.
 * Multisite: a network activation sets up every site (its run log table and two scheduled events), and sites created later are set up too, so no site shows "Run log unavailable: table missing" until its first cron run. On a network of over 10,000 sites, each site is set up on its first cron run or when Tools > Cron Manager is opened there.

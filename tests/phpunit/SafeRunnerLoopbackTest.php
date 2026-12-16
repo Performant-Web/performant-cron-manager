@@ -136,6 +136,29 @@ class SafeRunnerLoopbackTest extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 'failed', $this->log->recent( 1 )[0]['status'] );
 	}
 
+	/**
+	 * #270: no callback in this request (core adds its update hooks only outside admin-ajax):
+	 * fire nothing, log nothing, and let the caller decide.
+	 */
+	public function test_hook_with_no_callback_here_fires_nothing_and_logs_nothing(): void {
+		$token = $this->runner->issue_token( 'perfcron_test_no_callback_here', array() );
+
+		$reply = $this->post_token( $token );
+
+		$this->assertSame( 0, did_action( 'perfcron_test_no_callback_here' ), 'Nothing is fired.' );
+		$this->assertSame(
+			array(
+				'status'      => 'no_handler',
+				'context'     => 'run_now_loopback',
+				'duration_ms' => 0,
+				'error'       => '',
+			),
+			$reply
+		);
+		$this->assertSame( array(), $this->log->recent( 5 ) );
+		$this->assertSame( 'invalid', $this->runner->serve( $token )['status'], 'The token is still used up.' );
+	}
+
 	public function test_bad_token_runs_nothing(): void {
 		add_action(
 			self::HOOK,
