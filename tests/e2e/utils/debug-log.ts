@@ -103,6 +103,11 @@ export function e2eCliStatus( action: 'healthy' | 'stale' | 'heavy' | 'exhaust' 
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/cli-status.php ${ action }` );
 }
 
+/** Test-only run-log rows, and a dropped table, for the WP-CLI log spec (tests/e2e/fixtures/cli-log.php). */
+export function e2eCliLog( action: 'add' | 'drop' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/cli-log.php ${ action }` );
+}
+
 /** Test-only Action Scheduler actions for the Action Scheduler tab (tests/e2e/fixtures/action-scheduler.php). */
 export function e2eActionScheduler( action: 'add' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/action-scheduler.php ${ action }` );

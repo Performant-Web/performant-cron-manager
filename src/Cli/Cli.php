@@ -1,6 +1,6 @@
 <?php
 /**
- * WP-CLI commands (SPEC §9 #14): `wp performant-cron status` and `wp performant-cron events`.
+ * WP-CLI commands (SPEC §9 #14): `wp performant-cron status`, `events` and `log`.
  *
  * @package Performant\CronManager
  */
@@ -13,7 +13,7 @@ use WP_CLI\Formatter;
 // WP-CLI turns every public, non-static method into a subcommand and reads its options from the docblock.
 
 /**
- * Inspect WP-Cron: is it running, and what is scheduled, by whom.
+ * Inspect WP-Cron: is it running, what is scheduled, by whom, and what has run.
  */
 final class Cli {
 
@@ -42,23 +42,25 @@ final class Cli {
 	 *
 	 * @param StatusReport $status Status report.
 	 * @param EventRows    $events Event rows.
+	 * @param LogRows      $log    Run-log rows.
 	 */
-	public function __construct( private StatusReport $status, private EventRows $events ) {}
+	public function __construct( private StatusReport $status, private EventRows $events, private LogRows $log ) {}
 
 	/**
 	 * Register `wp performant-cron`. Only runs under WP-CLI.
 	 *
 	 * @param StatusReport $status Status report.
 	 * @param EventRows    $events Event rows.
+	 * @param LogRows      $log    Run-log rows.
 	 */
-	public static function register( StatusReport $status, EventRows $events ): void {
-		$command = new self( $status, $events );
+	public static function register( StatusReport $status, EventRows $events, LogRows $log ): void {
+		$command = new self( $status, $events, $log );
 		WP_CLI::add_command( 'performant-cron', $command );
 		// Running one of ours: start now, on plugins_loaded. What still loads before the command
 		// runs (init, and WooCommerce building its WP-CLI commands from every REST route) can
 		// take more than a 128 MB CLI limit on its own (#228).
 		$args = WP_CLI::get_runner()->arguments;
-		if ( 'performant-cron' === ( $args[0] ?? '' ) && in_array( $args[1] ?? '', array( 'status', 'events' ), true ) ) {
+		if ( 'performant-cron' === ( $args[0] ?? '' ) && in_array( $args[1] ?? '', array( 'status', 'events', 'log' ), true ) ) {
 			$command->start();
 		}
 	}
@@ -240,6 +242,111 @@ final class Cli {
 			( new Formatter( $assoc_args, EventRows::DEFAULT_FIELDS ) )->display_items( $this->events->rows( ...$filters ) );
 		}
 		$this->checking = false;
+	}
+
+	/**
+	 * Lists the run log, newest first: what ran, when, how long it took, and any error.
+	 *
+	 * The same rows and filters as the Log tab on Tools → Cron Manager. Times are in the site
+	 * timezone. Exits 0 (an empty log too), or 1 when the run log can't be read (its table is
+	 * missing), with the fix.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--hook=<hook>]
+	 * : Only runs of this hook (the exact name).
+	 *
+	 * [--status=<status>]
+	 * : Only rows with this status.
+	 * ---
+	 * options:
+	 *   - ok
+	 *   - failed
+	 *   - no_handler
+	 *   - skipped
+	 *   - deleted
+	 *   - edited
+	 *   - paused
+	 *   - resumed
+	 * ---
+	 *
+	 * [--limit=<number>]
+	 * : Most rows to print, newest first; 0 for every matching row. `--format=count` always counts every row.
+	 * ---
+	 * default: 50
+	 * ---
+	 *
+	 * [--field=<field>]
+	 * : Print the value of a single field for each row.
+	 *
+	 * [--fields=<fields>]
+	 * : Limit the output to specific fields.
+	 *
+	 * [--format=<format>]
+	 * : Render output in a particular format. Table and CSV show an error's first line only.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - csv
+	 *   - json
+	 *   - yaml
+	 *   - count
+	 * ---
+	 *
+	 * ## AVAILABLE FIELDS
+	 *
+	 * These fields are shown by default:
+	 *
+	 * * started_at
+	 * * hook
+	 * * owner
+	 * * status
+	 * * duration_ms
+	 * * peak_mem_kb
+	 * * context
+	 * * error
+	 *
+	 * These fields are optionally available:
+	 *
+	 * * id
+	 * * run_id
+	 * * started_at_utc
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     # The last 50 runs.
+	 *     $ wp performant-cron log
+	 *
+	 *     # Every failed run, with the whole error.
+	 *     $ wp performant-cron log --status=failed --limit=0 --format=json
+	 *
+	 *     # How many times has one hook run?
+	 *     $ wp performant-cron log --hook=wp_version_check --format=count
+	 *
+	 * @param string[]              $args       Positional arguments (none).
+	 * @param array<string, string> $assoc_args Options.
+	 */
+	public function log( array $args, array $assoc_args ): void {
+		$this->start();
+		$limit = (string) ( $assoc_args['limit'] ?? LogRows::DEFAULT_LIMIT );
+		if ( ! ctype_digit( $limit ) ) {
+			$this->checking = false;
+			WP_CLI::error( __( '--limit must be a whole number, 0 or more.', 'performant-cron-manager' ) );
+		}
+		$hook           = (string) ( $assoc_args['hook'] ?? '' );
+		$status         = (string) ( $assoc_args['status'] ?? '' );
+		$format         = (string) ( $assoc_args['format'] ?? 'table' );
+		$rows           = 'count' === $format ? $this->log->count( $hook, $status ) : $this->log->read( $hook, $status, (int) $limit, $format );
+		$this->checking = false;
+		if ( null === $rows ) {
+			WP_CLI::error( $this->log->failure() );
+		}
+		if ( is_int( $rows ) ) {
+			WP_CLI::line( (string) $rows );
+			return;
+		}
+		( new Formatter( $assoc_args, LogRows::DEFAULT_FIELDS ) )->display_items( $rows );
 	}
 
 	/**

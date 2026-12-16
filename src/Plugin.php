@@ -9,6 +9,7 @@ namespace Performant\CronManager;
 
 use Performant\CronManager\Cli\Cli;
 use Performant\CronManager\Cli\EventRows;
+use Performant\CronManager\Cli\LogRows;
 use Performant\CronManager\Cli\StatusReport;
 use Performant\CronManager\Core\Lifecycle\Lifecycle;
 use Performant\CronManager\Core\Lifecycle\SiteSetup;
@@ -118,7 +119,7 @@ final class Plugin {
 		$log->hook();
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			Cli::register( new StatusReport( new CronReader(), $owners, new RunLog( $wpdb ) ), new EventRows( new CronReader(), $owners ) );
+			Cli::register( new StatusReport( new CronReader(), $owners, new RunLog( $wpdb ) ), new EventRows( new CronReader(), $owners ), new LogRows( new RunLog( $wpdb ), $owners ) );
 		}
 
 		$dashboard = new DashboardWidget( self::settings(), new StatusReport( new CronReader(), $owners, $log ), $queue );
