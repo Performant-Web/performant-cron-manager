@@ -6,6 +6,8 @@
  * Every other row has Delete (#176): the same dialog and route, then only its row leaves the table.
  * A repeating event's Pause / Resume button calls POST /events/pause and updates its row in place:
  * pausing never moves the schedule, so nothing else in the row changes.
+ * Edit (#170) opens a dialog for the next run (site time) and the recurrence, calls POST /events/edit,
+ * then redraws its row from GET /events, since the event's key changes with its next run.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from AdminScreens::screen_data().
  */
 ( function () {
@@ -119,6 +121,12 @@
 			toggle.type = 'button';
 			toggle.addEventListener( 'click', () => setPaused( event, toggle, result, ! paused, false ) );
 			cell.append( ' ', toggle );
+		}
+		if ( ! orphaned ) {
+			const editor = el( 'button', text.edit, 'button button-small perfcron-edit' );
+			editor.type = 'button';
+			editor.addEventListener( 'click', () => askEdit( event, editor, result ) );
+			cell.append( ' ', editor );
 		}
 		if ( ! orphaned ) {
 			const remover = el( 'button', text.delete, 'button button-small perfcron-delete' );
@@ -338,9 +346,10 @@
 		}
 	}
 
-	// A modal <dialog>, made fresh each time: focus starts on Cancel, Escape closes it, and focus
-	// goes back to the row's button. Resolves true for the OK button.
-	function ask( button, title, body, okLabel ) {
+	// A modal <dialog>, made fresh each time: focus starts on Cancel (or `options.focus`), Escape
+	// closes it, and focus goes back to the row's button. Resolves true for the OK button. With
+	// `options.submit( ok )`, OK closes the dialog only once that promise resolves true (Edit).
+	function ask( button, title, body, okLabel, options = {} ) {
 		const dialog = el( 'dialog', null, 'perfcron-confirm' );
 		const heading = el( 'p', title, 'perfcron-confirm-title' );
 		heading.id = 'perfcron-confirm-text';
@@ -351,8 +360,22 @@
 		ok.value = 'ok';
 		const cancel = el( 'button', text.cancel, 'button' );
 		cancel.value = 'cancel';
-		cancel.autofocus = true;
+		cancel.autofocus = ! options.focus;
 		choices.append( ok, ' ', cancel );
+		let busy = false;
+		choices.addEventListener( 'submit', ( submitted ) => {
+			if ( ! options.submit || submitted.submitter !== ok ) {
+				return;
+			}
+			submitted.preventDefault();
+			if ( ! busy ) {
+				busy = true;
+				options.submit( ok ).then( ( done ) => {
+					busy = false;
+					return done && dialog.close( 'ok' );
+				} );
+			}
+		} );
 		dialog.append( heading, ...body, choices );
 		table.closest( '.perfcron' ).append( dialog );
 		return new Promise( ( resolve ) => {
@@ -368,7 +391,140 @@
 				{ once: true }
 			);
 			dialog.showModal();
+			if ( options.focus ) {
+				options.focus.focus();
+			}
 		} );
+	}
+
+	// #170: the next run is site time, never the browser's: a zone name or a manual ±HH:MM offset.
+	const fixedOffset = /^([+-])(\d{2}):(\d{2})$/.exec( data.timezone || '' );
+	const zoneParts = fixedOffset ? null : new Intl.DateTimeFormat( 'en-US', { timeZone: data.timezone || 'UTC', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' } );
+
+	// Milliseconds the site's clock is ahead of UTC at this moment.
+	function siteOffset( ms ) {
+		if ( fixedOffset ) {
+			return ( fixedOffset[ 1 ] === '-' ? -1 : 1 ) * ( fixedOffset[ 2 ] * 3600 + fixedOffset[ 3 ] * 60 ) * 1000;
+		}
+		const whole = Math.floor( ms / 1000 ) * 1000;
+		const part = {};
+		zoneParts.formatToParts( new Date( whole ) ).forEach( ( p ) => ( part[ p.type ] = Number( p.value ) ) );
+		return Date.UTC( part.year, part.month - 1, part.day, part.hour % 24, part.minute, part.second ) - whole;
+	}
+
+	// Unix time → the datetime-local value, in site time.
+	function toInput( timestamp ) {
+		return new Date( timestamp * 1000 + siteOffset( timestamp * 1000 ) ).toISOString().slice( 0, 19 );
+	}
+
+	// The datetime-local value, in site time → Unix time. The offset is looked up twice, at the guess
+	// and at the result, so a time on the far side of a DST change gets that side's offset.
+	function fromInput( value ) {
+		const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec( value );
+		if ( ! m ) {
+			return 0;
+		}
+		const wall = Date.UTC( m[ 1 ], m[ 2 ] - 1, m[ 3 ], m[ 4 ], m[ 5 ], m[ 6 ] || 0 );
+		const first = wall - siteOffset( wall );
+		return Math.round( ( wall - siteOffset( first ) ) / 1000 );
+	}
+
+	function field( tag, id, label ) {
+		const control = el( tag );
+		control.id = id;
+		const name = el( 'label', label );
+		name.htmlFor = id;
+		const wrap = el( 'p', null, 'perfcron-field' );
+		wrap.append( name, el( 'br' ), control );
+		return { wrap, control };
+	}
+
+	function scheduleSelect( event ) {
+		const every = field( 'select', 'perfcron-edit-schedule', text.recurrence );
+		const choices = Object.assign( {}, data.schedules );
+		if ( event.schedule && ! choices[ event.schedule ] ) {
+			choices[ event.schedule ] = recurrence( event ); // A schedule whose plugin is gone.
+		}
+		Object.keys( choices ).forEach( ( name ) => {
+			const option = el( 'option', choices[ name ] );
+			option.value = name;
+			every.control.append( option );
+		} );
+		const once = el( 'option', text.nonRepeating );
+		once.value = '';
+		every.control.append( once );
+		every.control.value = event.schedule || '';
+		return every;
+	}
+
+	// #170: the next run and the recurrence only; the hook and args never change. Core's events
+	// answer 409 first: the dialog says so and the next Save sends `confirmed`.
+	function askEdit( event, button, result ) {
+		result.className = 'perfcron-run-result';
+		result.replaceChildren();
+		const when = field( 'input', 'perfcron-edit-next', text.nextRun );
+		Object.assign( when.control, { type: 'datetime-local', step: 1, required: true, value: toInput( event.next_run ) } );
+		const hint = el( 'p', format( text.siteTime, data.timezone ), 'description' );
+		hint.id = 'perfcron-edit-next-hint';
+		when.control.setAttribute( 'aria-describedby', hint.id );
+		const every = scheduleSelect( event );
+		const message = el( 'p', null, 'perfcron-edit-message' );
+		message.setAttribute( 'role', 'alert' );
+		let confirmed = false;
+		let saved = null;
+		const say = ( words, failed ) => {
+			message.className = 'perfcron-edit-message' + ( failed ? ' perfcron-run-failed' : '' );
+			message.textContent = words;
+		};
+		const submit = ( ok ) => {
+			const timestamp = fromInput( when.control.value );
+			if ( ! timestamp ) {
+				say( text.noTime, true );
+				when.control.focus();
+				return Promise.resolve( false );
+			}
+			const body = { key: event.key, schedule: every.control.value, timestamp, confirmed };
+			return window.wp
+				.apiFetch( { path: data.editPath, method: 'POST', data: body } )
+				.then( ( answer ) => ( saved = answer ) && true )
+				.catch( ( error ) => {
+					if ( error && error.code === 'perfcron_confirm_required' && ! confirmed ) {
+						confirmed = true;
+						say( text.coreOwned, false );
+						ok.textContent = text.saveAnyway;
+						ok.focus();
+						return false;
+					}
+					say( format( text.editError, String( ( error && error.message ) || error ).replace( /\.$/, '' ) ), true );
+					return false;
+				} );
+		};
+		const body = [ when.wrap, hint, every.wrap, message ];
+		return ask( button, format( text.editTitle, event.hook ), body, text.save, { focus: when.control, submit } )
+			.then( ( yes ) => yes && saved && redraw( button.closest( 'tr' ), saved.key, event.hook ) );
+	}
+
+	// The row's key, next run, recurrence and status all change, so it comes again from GET /events.
+	function redraw( tr, key, hook ) {
+		const message = format( text.saved, hook );
+		const query = new URLSearchParams( { search: hook, per_page: 100 } );
+		return window.wp
+			.apiFetch( { path: data.path + '?' + query } )
+			.then( ( answer ) => {
+				const found = ( answer.events || [] ).find( ( item ) => item.key === key );
+				if ( ! found ) {
+					throw new Error( 'not listed' );
+				}
+				const fresh = row( found );
+				tr.replaceWith( fresh );
+				fresh.querySelector( '.perfcron-run-result' ).append( message );
+				window.wp.a11y.speak( message, 'polite' );
+				fresh.querySelector( '.perfcron-edit' ).focus();
+			} )
+			.catch( () => {
+				showNotice( message, false );
+				list.reload();
+			} );
 	}
 
 	// #233: under each type in the Owner select, one entry per plugin, theme or mu-plugin that has

@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Events tab: an Edit button on each event (except orphaned ones) changes its next run, in your site's time, and its recurrence. The hook and arguments stay as they are; WordPress core's events ask first, and every edit is logged.
 * WP-CLI: `wp performant-cron status` and `events` finish on large sites (such as WooCommerce at PHP's usual 128 MB limit): they raise the memory limit as wp-admin does and read events one at a time. A command that still cannot finish exits 2 with "Could not check cron", no longer 1, which means cron has stopped. Monitors: use `wp performant-cron status --quiet; [ $? -eq 1 ] && notify`.
 * Cron-stopped email: it now goes out on the next visit to your site, front end or admin, on any server, after the visitor has the page. Before, on most servers it waited until someone opened Tools > Cron Manager.
 * Diagnosis, Overview and Site Health: a problem with a guide on performantweb.com has a "Learn more" link to it, after the fix. It is an ordinary link; nothing is sent from your site.

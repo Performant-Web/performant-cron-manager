@@ -337,6 +337,36 @@ class AdminScreensTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * #170: Edit posts to EventActions' edit route, and the script turns the entered site time into
+	 * a Unix time with the site's timezone, never the browser's.
+	 */
+	public function test_screen_data_carries_the_edit_route_timezone_and_texts_translated(): void {
+		$translate = static fn( string $translation, string $text, string $domain ): string => 'performant-cron-manager' === $domain ? '[x] ' . $text : $translation;
+		add_filter( 'gettext', $translate, 10, 3 );
+		update_option( 'timezone_string', 'Europe/Berlin' );
+
+		$data = $this->screens->screen_data();
+		remove_filter( 'gettext', $translate );
+		update_option( 'timezone_string', '' );
+
+		$this->assertSame( '/performant-cron/v1/events/edit', $data['editPath'] );
+		$this->assertSame( 'Europe/Berlin', $data['timezone'] );
+		foreach ( array( 'edit', 'editTitle', 'nonRepeating', 'save', 'saveAnyway', 'saved', 'editError', 'siteTime' ) as $key ) {
+			$this->assertStringStartsWith( '[x] ', $data['text'][ $key ] ?? '', $key );
+		}
+	}
+
+	public function test_screen_data_sends_a_manual_offset_as_plus_minus_hh_mm(): void {
+		update_option( 'timezone_string', '' );
+		update_option( 'gmt_offset', -5.5 );
+
+		$data = $this->screens->screen_data();
+		update_option( 'gmt_offset', 0 );
+
+		$this->assertSame( '-05:30', $data['timezone'] );
+	}
+
 	public function test_events_table_has_an_actions_column_and_the_script_can_speak(): void {
 		$_GET['tab'] = 'events';
 		ob_start();
