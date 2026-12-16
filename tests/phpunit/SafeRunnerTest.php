@@ -123,6 +123,32 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$this->assertSame( 'ok', $rows[0]['status'] );
 	}
 
+	/**
+	 * #230: Run now rows carry the owner as cron rows do. This test's callback lives in this
+	 * plugin's folder, so it is a fixture plugin hook whose slug is the folder name.
+	 */
+	public function test_run_now_records_the_plugin_slug_as_owner(): void {
+		$expected = ( new OwnerResolver() )->owner_for_file( __FILE__ );
+		$this->assertSame( 'plugin', $expected['type'] );
+
+		$this->serve_loopback();
+		$this->runner->run( self::HOOK, array() );
+		remove_all_filters( 'pre_http_request' );
+		$this->block_loopback();
+		$this->runner->run( self::HOOK, array() );
+
+		$rows = $this->log->recent( 5 );
+		$this->assertCount( 2, $rows );
+		$this->assertSame( array( $expected['slug'], $expected['slug'] ), array_column( $rows, 'owner' ) );
+		$this->assertEqualsCanonicalizing( array( 'run_now_loopback', 'run_now_inline' ), array_column( $rows, 'context' ) );
+	}
+
+	public function test_run_now_of_a_hook_nothing_handles_records_orphaned(): void {
+		$this->block_loopback();
+		$this->runner->run( 'perfcron_test_nobody_handles_this', array() );
+		$this->assertSame( 'orphaned', $this->log->recent( 1 )[0]['owner'] );
+	}
+
 	public function test_blocked_loopback_runs_inline(): void {
 		$next = time() + 600;
 		wp_schedule_single_event( $next, self::HOOK, array( 'x' ) );

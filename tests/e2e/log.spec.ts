@@ -35,7 +35,7 @@ test.describe( 'Log screen', () => {
 		await expect( page.locator( 'script[src*="assets/events.js"]' ) ).toHaveCount( 0 );
 	} );
 
-	test( 'lists runs newest first with times, owner, duration, memory, status and error', async ( { admin, page } ) => {
+	test( 'lists runs newest first with times, owner, what ran it, duration, memory, status and error', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const rows = page.locator( '#perfcron-log tbody tr' );
 		await expect( rows ).toHaveCount( 50 );
@@ -45,20 +45,42 @@ test.describe( 'Log screen', () => {
 		await expect( rows.nth( 0 ) ).toContainText( 'perfcron_e2e_log_failed' );
 		await expect( failed.nth( 0 ).locator( 'time' ) ).toHaveText( /ago$/ );
 		await expect( failed.nth( 0 ).locator( '.perfcron-muted' ) ).toHaveText( /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d / );
+		// Not installed on the tests site, so the slug as stored (#230).
 		await expect( failed.nth( 2 ) ).toHaveText( 'e2e-plugin' );
-		await expect( failed.nth( 3 ) ).toHaveText( '1.5 s' );
-		await expect( failed.nth( 4 ) ).toHaveText( '20 MB' );
-		await expect( failed.nth( 5 ) ).toHaveText( 'Failed' );
-		await expect( failed.nth( 6 ) ).toContainText( 'Something broke (thing.php:12)' );
+		await expect( failed.nth( 3 ) ).toHaveText( 'Cron' );
+		await expect( failed.nth( 4 ) ).toHaveText( '1.5 s' );
+		await expect( failed.nth( 5 ) ).toHaveText( '20 MB' );
+		await expect( failed.nth( 6 ) ).toHaveText( 'Failed' );
+		await expect( failed.nth( 7 ) ).toContainText( 'Something broke (thing.php:12)' );
 
 		await expect( rows.nth( 1 ) ).toContainText( 'perfcron_e2e_log_run_now' );
+		// A row logged before Run now recorded its owner.
 		await expect( rows.nth( 1 ).locator( 'td' ).nth( 2 ) ).toHaveText( 'Not recorded' );
+		await expect( rows.nth( 1 ).locator( 'td' ).nth( 3 ) ).toHaveText( 'Run now' );
 
 		const ok = rows.nth( 2 ).locator( 'td' );
 		await expect( rows.nth( 2 ) ).toContainText( 'perfcron_e2e_log_ok' );
-		await expect( ok.nth( 3 ) ).toHaveText( '250 ms' );
-		await expect( ok.nth( 5 ) ).toHaveText( 'Succeeded' );
-		await expect( ok.nth( 6 ) ).toHaveText( 'None' );
+		await expect( ok.nth( 4 ) ).toHaveText( '250 ms' );
+		await expect( ok.nth( 6 ) ).toHaveText( 'Succeeded' );
+		await expect( ok.nth( 7 ) ).toHaveText( 'None' );
+	} );
+
+	test( 'a Run now row shows the plugin that owns the hook and that Run now ran it (#230)', async ( { admin, page, requestUtils } ) => {
+		// One of this plugin's own cron hooks: its owner is an installed plugin, with no fixture to load.
+		// Pruning keeps 7 days, so the spec's rows (all newer) stay.
+		const result = ( await requestUtils.rest( {
+			path: '/performant-cron/v1/events/run',
+			method: 'POST',
+			data: { hook: 'perfcron_prune_log' },
+		} ) ) as { status: string };
+		expect( result.status ).toBe( 'ok' );
+
+		await admin.visitAdminPage( SCREEN );
+		const row = page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_prune_log' } );
+		await expect( row ).toHaveCount( 1 );
+		await expect( row.locator( 'td' ).nth( 2 ) ).toHaveText( 'Plugin: Performant Cron Manager' );
+		await expect( row.locator( 'td' ).nth( 3 ) ).toHaveText( 'Run now' );
+		await test.info().attach( 'log-run-now-row', { body: await row.screenshot(), contentType: 'image/png' } );
 	} );
 
 	test( 'filters by hook (a select of logged hooks) and status', async ( { admin, page } ) => {
