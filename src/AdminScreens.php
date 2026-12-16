@@ -9,8 +9,8 @@ namespace Performant\CronManager;
 
 /**
  * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Overview (F1, OverviewScreen,
- * server-rendered, the default), Events (F2), filled by assets/events.js from GET /events, with
- * missed posts above it (F7, MissedScreen), Log (F6, LogScreen), only when Action Scheduler is
+ * server-rendered, the default, with the missed-posts block, F7, MissedScreen), Events (F2), filled
+ * by assets/events.js from GET /events, Log (F6, LogScreen), only when Action Scheduler is
  * loaded, Action Scheduler (F5, ActionSchedulerScreen), Diagnosis (F4, DiagnosisScreen) and
  * Settings (F8, SettingsScreen). Only the open tab's scripts load; the list tabs load them on top
  * of assets/table.js, the helpers they share.
@@ -36,7 +36,7 @@ final class AdminScreens {
 	 * @param OverviewScreen        $overview        The Overview tab.
 	 * @param SettingsScreen        $settings_screen The Settings tab.
 	 * @param DiagnosisScreen       $diagnosis       The Diagnosis tab.
-	 * @param MissedScreen          $missed_screen   The missed-posts block on the Events tab.
+	 * @param MissedScreen          $missed_screen   The missed-posts block on the Overview tab.
 	 */
 	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen, private OverviewScreen $overview, private SettingsScreen $settings_screen, private DiagnosisScreen $diagnosis, private MissedScreen $missed_screen ) {}
 
@@ -73,10 +73,13 @@ final class AdminScreens {
 		}
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
-		if ( 'overview' === $this->current_tab() ) {
-			return; // Server-rendered: no script, except Repair's while the run log table is missing (OverviewScreen).
-		}
 		wp_register_script( self::TABLE_SCRIPT, $base . 'table.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
+		if ( 'overview' === $this->current_tab() ) {
+			// Server-rendered, apart from the missed-posts block (F7) and Repair's while the run log table is missing (OverviewScreen).
+			wp_enqueue_script( MissedScreen::SCRIPT, $base . 'missed.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
+			wp_add_inline_script( MissedScreen::SCRIPT, 'window.perfcronMissed = ' . wp_json_encode( $this->missed_screen->screen_data() ) . ';', 'before' );
+			return;
+		}
 		$scripts = array(
 			'events'    => array( self::SCRIPT, 'events.js', 'perfcronEvents', $this ),
 			'log'       => array( LogScreen::SCRIPT, 'log.js', 'perfcronLog', $this->log_screen ),
@@ -97,10 +100,6 @@ final class AdminScreens {
 		if ( DiagnosisScreen::SCRIPT === $handle ) {
 			// Copy diagnostics (#156): its messages are in the button's data-* attributes.
 			wp_enqueue_script( CopyDiagnosticsSection::SCRIPT, $base . 'copy-diagnostics.js', array( 'wp-a11y' ), PERFCRON_VERSION, true );
-		}
-		if ( self::SCRIPT === $handle ) {
-			wp_enqueue_script( MissedScreen::SCRIPT, $base . 'missed.js', array( self::TABLE_SCRIPT ), PERFCRON_VERSION, true );
-			wp_add_inline_script( MissedScreen::SCRIPT, 'window.perfcronMissed = ' . wp_json_encode( $this->missed_screen->screen_data() ) . ';', 'before' );
 		}
 	}
 
@@ -218,7 +217,7 @@ final class AdminScreens {
 		$this->render_tabs();
 		$tab = $this->current_tab();
 		if ( 'overview' === $tab ) {
-			$this->overview->render();
+			$this->overview->render( $this->missed_screen );
 		} elseif ( 'log' === $tab ) {
 			$this->log_screen->render();
 		} elseif ( 'as' === $tab ) {
@@ -228,7 +227,6 @@ final class AdminScreens {
 		} elseif ( 'settings' === $tab ) {
 			$this->settings_screen->render();
 		} else {
-			$this->missed_screen->render();
 			$this->render_events();
 		}
 		echo '</div>';

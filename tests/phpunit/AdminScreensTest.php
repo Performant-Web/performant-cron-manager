@@ -142,7 +142,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 
 		$this->screens->enqueue( $suffix );
 		$this->assertTrue( wp_style_is( AdminScreens::SCRIPT, 'enqueued' ), 'The overview has its style.' );
-		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ), 'The overview is server-rendered: no script.' );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ), 'The overview is server-rendered: only the missed-posts script.' );
 		$this->assertFalse( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
 
 		$this->tear_down();
@@ -163,6 +163,39 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertContains( AdminScreens::TABLE_SCRIPT, wp_scripts()->registered[ LogScreen::SCRIPT ]->deps );
 		$this->assertStringContainsString( 'perfcronLog', implode( '', wp_scripts()->get_data( LogScreen::SCRIPT, 'before' ) ) );
+	}
+
+	/**
+	 * SPEC §8 F7 (#314): the missed-posts block is on the Overview, after the status header, and
+	 * not on the Events tab.
+	 */
+	public function test_missed_posts_block_is_on_the_overview_only(): void {
+		$this->screens->add_menu();
+		$suffix = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );
+
+		$this->screens->enqueue( $suffix );
+		$this->assertTrue( wp_script_is( MissedScreen::SCRIPT, 'enqueued' ) );
+		$this->assertTrue( wp_script_is( AdminScreens::TABLE_SCRIPT, 'enqueued' ) );
+		$this->assertContains( AdminScreens::TABLE_SCRIPT, wp_scripts()->registered[ MissedScreen::SCRIPT ]->deps );
+		$this->assertStringContainsString( 'window.perfcronMissed', implode( '', wp_scripts()->get_data( MissedScreen::SCRIPT, 'before' ) ) );
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( 'id="perfcron-missed"', $html );
+		$this->assertLessThan( strpos( $html, 'id="perfcron-missed"' ), strpos( $html, 'perfcron-overview-title' ), 'After the status header.' );
+		$this->assertGreaterThan( strpos( $html, 'id="perfcron-missed"' ), strpos( $html, 'perfcron-counts' ), 'Before the counts.' );
+
+		$this->tear_down();
+		$this->set_up();
+		$this->screens->add_menu();
+		$_GET['tab'] = 'events';
+		$this->screens->enqueue( $suffix );
+		$this->assertFalse( wp_script_is( MissedScreen::SCRIPT, 'enqueued' ) );
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertStringNotContainsString( 'id="perfcron-missed"', $html );
+		$this->assertStringContainsString( 'id="perfcron-events"', $html );
 	}
 
 	public function test_tabs_mark_the_open_one_and_unknown_tabs_fall_back_to_the_overview(): void {

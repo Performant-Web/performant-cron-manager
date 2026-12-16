@@ -30,7 +30,7 @@ WordPress starts cron by having the site call its own `wp-cron.php`, and this me
 
 ### "Missed schedule" on scheduled posts
 
-A post shows "Missed schedule" when the cron event that should have published it didn't run on time, almost always because WP-Cron isn't running. Cron Manager doesn't publish missed posts yet. Today it shows each scheduled post's `publish_future_post` event as overdue on the events screen, tells you why cron isn't running and emails you when it stops. Read the full guide: [how to fix "Missed schedule" posts](https://performantweb.com/guides/missed-schedule).
+A post shows "Missed schedule" when the cron event that should have published it didn't run on time, almost always because WP-Cron isn't running. Cron Manager lists missed posts on its Overview with a Publish now button, tells you why cron isn't running and emails you when it stops. Read the full guide: [how to fix "Missed schedule" posts](https://performantweb.com/guides/missed-schedule).
 
 ### How does WordPress cron work?
 

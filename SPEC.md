@@ -162,7 +162,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 **F7 Missed schedule.**
 - Detect posts of any public post type with status `future` and a publish date (`post_date_gmt`) more than the overdue grace past (`perfcron_overdue_grace`, the same grace as overdue events; #127).
 - "Publish now" asks first, listing the posts, then publishes each one through core's own `check_and_publish_future_post()` (the `publish_future_post` callback, so `wp_publish_post` and every normal hook fire as on a scheduled publish), at most 50 per request. A post that is no longer missed is skipped and reported. Each publish is logged: hook `publish_future_post`, context `missed_publish`.
-- Shown as a "Missed scheduled posts" block at the top of the Events tab, only when there are any (it moves to the Overview with F1).
+- Shown as a "Missed scheduled posts" block on the Overview, after the status header, only when there are any.
 
 **F8 Free alert: cron stopped.**
 - If no cron tick has been recorded for 2 h (configurable 1–24 h), email the alert address once per outage (no repeats while still down), then again only after recovery and a new failure. When a tick is recorded after an alert went out, one "running again" email follows. The address defaults to `admin_email` and can be changed (setting `alert_email`). Plain text like core's emails: the subject is prefixed with the site name; the body says when cron last ran, what is waiting, the top cause and fix from the quick diagnosis, a link to our screen, and one line on how to turn the email off. No links off-site, no marketing.

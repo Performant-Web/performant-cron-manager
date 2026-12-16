@@ -1,6 +1,6 @@
 <?php
 /**
- * The "Missed scheduled posts" block on the Events tab (SPEC §8 F7, §9 component 12 `AdminScreens`).
+ * The "Missed scheduled posts" block on the Overview tab (SPEC §8 F7, §9 component 12 `AdminScreens`).
  *
  * @package Performant\CronManager
  */
@@ -8,9 +8,9 @@
 namespace Performant\CronManager;
 
 /**
- * Prints a hidden block above the events; assets/missed.js fills it from GET /missed and shows it
- * only when there are missed posts. Publish now lists the posts in a confirmation first, then
- * calls POST /missed/publish. Moves to the Overview once F1 ships.
+ * Prints a hidden block after the Overview's status header; assets/missed.js fills it from
+ * GET /missed and shows it only when there are missed posts. Publish now lists the posts in a
+ * confirmation first, then calls POST /missed/publish.
  */
 final class MissedScreen {
 
