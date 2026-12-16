@@ -72,7 +72,7 @@ final class AdminScreens {
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
 		if ( 'overview' === $this->current_tab() ) {
-			return; // Server-rendered: no script.
+			return; // Server-rendered: no script, except Repair's while the run log table is missing (OverviewScreen).
 		}
 		wp_register_script( self::TABLE_SCRIPT, $base . 'table.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		$scripts = array(

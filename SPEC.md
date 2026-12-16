@@ -188,7 +188,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 | 9 | `MissedSchedule` | Find and publish missed `future` posts |
 | 10 | `StoppedAlert` | Free cron-stopped email with debounce, recovery, test send |
 | 11 | `SiteHealthTests` | Register the two Site Health tests (direct, admin requests only, badge "Performance"). "Cron is running" (`perfcron_cron_running`) runs the diagnosis without the spawn test: pass → good, warn or a check that could not run → recommended, fail → critical, each problem with the same cause and fix as the Diagnosis screen. "No past-due actions" (`perfcron_as_past_due`, only when Action Scheduler is loaded): none → good, any → recommended (never critical), with the count and how late the oldest is. Each links to its Cron Manager tab (#130) |
-| 12 | `AdminScreens` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu) |
+| 12 | `AdminScreens`, `DashboardWidget` | Overview, Events, Action Scheduler, Log, Diagnosis, Settings (one Tools submenu). `DashboardWidget` (#174): the "Cron status" widget, only when the `dashboard_widget` setting is on (off by default) and only for `manage_options` (not on the network dashboard). Hooked on `wp_dashboard_setup` in admin, where the capability is checked before the setting is read, so no other admin page reads `perfcron_settings`. It shows `wp performant-cron status`'s record (`StatusReport`, no spawn test, no HTTP): the status as a word and a Dashicon (`yes-alt`, `warning`, `dismiss`) with "Cron ran <time> ago" or "Cron hasn't run yet"; when the status isn't pass, up to three problems' causes, then "and <n> more"; the non-zero overdue, paused and orphaned counts, and Action Scheduler's past-due actions when it is loaded; and an "Open Cron Manager" link. No actions, no auto-refresh |
 | 13 | `RestController` | Routes for the screens (list, run, delete, diagnose, clean-up), all `manage_options` + nonce |
 | 14 | `Cli` | WP-CLI commands |
 | 15 | `Pro\Alerts`, `Pro\Heartbeat`, `Pro\Network`, `Pro\Retention` | Premium-only (stripped from the free build) |
@@ -210,7 +210,7 @@ Hosted service (Pro): **Heartbeat Worker** on Cloudflare (cron trigger every min
 
 **Actions/filters for developers:** `perfcron_owner_resolved` (filter the owner label), `perfcron_overdue_grace` (seconds past due before an event shows as overdue; default 600), `perfcron_diagnosis_checks` (add checks), `perfcron_event_failed` (action, for custom alerting), `perfcron_tick_recorded` (action, with the tick time).
 
-**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
+**Admin UI:** one submenu under Tools ("Cron Manager"); no top-level menu, no dashboard notices, no admin-bar items, and the Dashboard widget only when the user turns it on. Every list has empty, loading and error states. Accessible (keyboard, labels, contrast; axe-core clean).
 
 ## 10. Performance budget
 
@@ -271,7 +271,11 @@ Edge cases to test: events with identical hooks and different arguments; events 
 3. Free cron-stopped email: on by default, can be turned off (DECISIONS.md row 26).
 4. Paused runs are logged as "skipped (paused)" (DECISIONS.md row 27).
 5. **Search volumes** for "cron manager", "wp cron not working" and "missed schedule" are unknown (not measured). Decides: check in a keyword tool or Search Console before the readme is final (research agent).
-6. **WP-CLI command name** `wp performant-cron`: check for clashes with other plugins' commands before release (build agent).
+6. **WP-CLI command name** `wp performant-cron`: resolved 2026-12-16: no clash found. Nothing else registers `performant-cron`, or a top-level `performant` command with `cron` under it. Sources, all checked 2026-12-16:
+   - WordPress.org plugin API, `query_plugins` with `search=performant-cron` (18 results) and `search=performant` (150 results): only `performant-translations`, `performant-transients` and `twoo-performant` have "performant" in the slug, and none of the three calls `WP_CLI::add_command`. This was checked in their current zips from downloads.wordpress.org.
+   - WP-CLI package index: the index's source list, [`wp-cli/package-index` `repositories.txt`](https://github.com/wp-cli/package-index/blob/master/repositories.txt) (54 packages). None has "performant" or "cron" in its name. `wp package browse` and wp-cli.org were not reachable from the build sandbox.
+   - GitHub code search: `"add_command( 'performant-cron'"` and `"performant-cron" add_command` each found 1 file (this plugin's `src/Cli/Cli.php`). `"add_command('performant-cron'"`, `"add_command( 'performant'"` and `"add_command('performant'"` found 0. `add_command "performant"` found 121 files. In the PHP files among them, the only command with "performant" in its name is our sibling plugin's `wp performant-log`, which is a different top-level command.
+   - WP-CLI's bundled commands (`wp help` on the dev stack): no command other than ours starts with `performant`.
 7. Re-check all competitor figures before the WordPress.org submission (research agent).
 8. If the directory's name-similarity check objects to "Performant Cron Manager" (vs Advanced Cron Manager), fall back to **Performant Cron Monitor** (`performant-cron-monitor`, free on WordPress.org 2026-12-06). Decides: the lead or Mike, at submission.
 

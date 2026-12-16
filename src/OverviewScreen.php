@@ -17,6 +17,8 @@ use Performant\CronManager\Diagnosis\Diagnosis;
  */
 final class OverviewScreen {
 
+	public const REPAIR_SCRIPT = 'perfcron-overview-repair';
+
 	/**
 	 * Create the tab.
 	 *
@@ -213,6 +215,7 @@ final class OverviewScreen {
 			</p>
 			<?php $this->render_cause( $status['top_cause'] ); ?>
 			<?php $this->render_reasons( $status['reasons'] ); ?>
+			<?php $this->render_repair( null === $status['log_failures'] ); ?>
 			<?php $this->render_help( $status['level'] ); ?>
 		</section>
 		<?php
@@ -251,6 +254,28 @@ final class OverviewScreen {
 			echo '</li>';
 		}
 		echo '</ul>';
+	}
+
+	/**
+	 * Print Repair while the run-log table is missing (SPEC §8 F6). It calls POST /log/repair, as
+	 * the Log tab's does, and its script loads only then: the overview needs none otherwise.
+	 * The button stays hidden until the script shows it, so it never does nothing.
+	 *
+	 * @param bool $table_missing Whether reading the log failed.
+	 */
+	private function render_repair( bool $table_missing ): void {
+		if ( ! $table_missing ) {
+			return;
+		}
+		wp_enqueue_script( self::REPAIR_SCRIPT, plugins_url( 'assets/overview-repair.js', PERFCRON_FILE ), array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
+		printf(
+			'<p class="perfcron-log-repair"><button type="button" id="perfcron-log-repair" class="button button-primary" data-path="%1$s" data-working="%2$s" data-failed="%3$s" hidden>%4$s</button> <span id="perfcron-log-repair-state" role="status" aria-live="polite"></span></p>',
+			esc_attr( '/performant-cron/v1/log/repair' ),
+			esc_attr__( 'Repairing the run log table…', 'performant-cron-manager' ),
+			/* translators: %s: error message from the server. */
+			esc_attr__( 'Could not repair the run log: %s', 'performant-cron-manager' ),
+			esc_html__( 'Repair', 'performant-cron-manager' )
+		);
 	}
 
 	/**

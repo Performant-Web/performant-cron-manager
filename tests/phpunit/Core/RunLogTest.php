@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager\Tests\Core;
 
+use Performant\CronManager\Core\RunLog\LastFailure;
 use Performant\CronManager\Core\RunLog\RunLog;
 use WP_UnitTestCase;
 
@@ -321,9 +322,7 @@ class RunLogTest extends WP_UnitTestCase {
 	 * real failure can't reliably exceed 500: the long message goes in directly.
 	 */
 	public function test_stored_error_is_cut_to_500_characters(): void {
-		$remember = new \ReflectionMethod( RunLog::class, 'remember_failure' );
-		$remember->setAccessible( true );
-		$remember->invoke( $this->log, 'write', str_repeat( 'é', 900 ) );
+		( new LastFailure() )->remember( 'write', str_repeat( 'é', 900 ) );
 		$this->assertSame( str_repeat( 'é', 500 ), $this->log->last_failure()['error'] ?? null );
 	}
 
@@ -471,7 +470,8 @@ class RunLogTest extends WP_UnitTestCase {
 	 * #186: each cron request's start since a time, oldest first, once per run_id; other contexts are not ticks.
 	 */
 	public function test_cron_ticks_since_lists_each_cron_run_once_oldest_first(): void {
-		$at   = static fn( int $ago ): string => gmdate( 'Y-m-d H:i:s', time() - $ago );
+		$now  = time(); // Once: a second boundary between writing and asserting must not move the expected times.
+		$at   = static fn( int $ago ): string => gmdate( 'Y-m-d H:i:s', $now - $ago );
 		$rows = array(
 			// run_id, seconds ago, context.
 			array( 'aaaaaaaaaaaaaaaa', 600, 'cron' ),
@@ -493,7 +493,7 @@ class RunLogTest extends WP_UnitTestCase {
 			);
 		}
 
-		$ticks = $this->log->cron_ticks_since( time() - DAY_IN_SECONDS );
+		$ticks = $this->log->cron_ticks_since( $now - DAY_IN_SECONDS );
 
 		$this->assertSame( array( strtotime( $at( 7200 ) . ' UTC' ), strtotime( $at( 600 ) . ' UTC' ) ), $ticks );
 	}
