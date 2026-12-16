@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* WP-CLI: `wp performant-cron diagnose` runs the full diagnosis from the shell, the loopback spawn test included: one row per check with its cause and fix, in the usual formats. It exits 1 when a check fails, as `status` does.
 * WP-CLI: `wp performant-cron log` lists the run log, newest first, with the Log tab's hook and status filters, `--limit` (50 by default, 0 for all) and the usual `--format`, `--fields` and `--field` options. A missing run log table is an error with the fix, never an empty list.
 * Run now: an event whose handler WordPress loads only outside background requests, such as core's update checks (`wp_version_check`), now runs directly and says so, instead of being reported as "No handler".
 * Log tab: the Owner column uses the same labels as Events ("Plugin: WooCommerce", "WordPress core"), Run now rows record their owner, and a new "Ran from" column says what ran each row (Cron, WP-CLI, Run now, Admin, Clean-up or Alert).

@@ -22,6 +22,9 @@ namespace {
 		public static function warning( $message ): void {}
 
 		/** @param string $message Message. */
+		public static function success( $message ): void {}
+
+		/** @param string $message Message. */
 		public static function line( $message = '' ): void {}
 
 		/**

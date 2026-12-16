@@ -1,6 +1,6 @@
 <?php
 /**
- * WP-CLI commands (SPEC §9 #14): `wp performant-cron status`, `events` and `log`.
+ * WP-CLI commands (SPEC §9 #14): `wp performant-cron status`, `diagnose`, `events` and `log`.
  *
  * @package Performant\CronManager
  */
@@ -40,27 +40,29 @@ final class Cli {
 	/**
 	 * Create the command.
 	 *
-	 * @param StatusReport $status Status report.
-	 * @param EventRows    $events Event rows.
-	 * @param LogRows      $log    Run-log rows.
+	 * @param StatusReport  $status    Status report.
+	 * @param EventRows     $events    Event rows.
+	 * @param LogRows       $log       Run-log rows.
+	 * @param DiagnosisRows $diagnosis Full-diagnosis records.
 	 */
-	public function __construct( private StatusReport $status, private EventRows $events, private LogRows $log ) {}
+	public function __construct( private StatusReport $status, private EventRows $events, private LogRows $log, private DiagnosisRows $diagnosis ) {}
 
 	/**
 	 * Register `wp performant-cron`. Only runs under WP-CLI.
 	 *
-	 * @param StatusReport $status Status report.
-	 * @param EventRows    $events Event rows.
-	 * @param LogRows      $log    Run-log rows.
+	 * @param StatusReport  $status    Status report.
+	 * @param EventRows     $events    Event rows.
+	 * @param LogRows       $log       Run-log rows.
+	 * @param DiagnosisRows $diagnosis Full-diagnosis records.
 	 */
-	public static function register( StatusReport $status, EventRows $events, LogRows $log ): void {
-		$command = new self( $status, $events, $log );
+	public static function register( StatusReport $status, EventRows $events, LogRows $log, DiagnosisRows $diagnosis ): void {
+		$command = new self( $status, $events, $log, $diagnosis );
 		WP_CLI::add_command( 'performant-cron', $command );
 		// Running one of ours: start now, on plugins_loaded. What still loads before the command
 		// runs (init, and WooCommerce building its WP-CLI commands from every REST route) can
 		// take more than a 128 MB CLI limit on its own (#228).
 		$args = WP_CLI::get_runner()->arguments;
-		if ( 'performant-cron' === ( $args[0] ?? '' ) && in_array( $args[1] ?? '', array( 'status', 'events', 'log' ), true ) ) {
+		if ( 'performant-cron' === ( $args[0] ?? '' ) && in_array( $args[1] ?? '', array( 'status', 'diagnose', 'events', 'log' ), true ) ) {
 			$command->start();
 		}
 	}
@@ -68,8 +70,8 @@ final class Cli {
 	/**
 	 * Shows whether cron is running: last run, wp-config constants, event counts and anything wrong.
 	 *
-	 * Reads only; makes no HTTP request (the loopback spawn test is in the full diagnosis on the
-	 * Tools → Cron Manager screen). Each problem is printed as a warning with its cause and fix.
+	 * Reads only; makes no HTTP request (the loopback spawn test is in the full diagnosis:
+	 * `wp performant-cron diagnose`, or the Diagnosis tab on Tools → Cron Manager). Each problem is printed as a warning with its cause and fix.
 	 *
 	 * Exit codes, so it can drive a monitor (`wp performant-cron status --quiet; [ $? -eq 1 ] && notify`):
 	 * 0 checked, and cron is running (warnings too); 1 checked, and the status is `fail` (cron has
@@ -142,6 +144,85 @@ final class Cli {
 		$this->checking = false;
 		if ( 'fail' === $report['fields']['status'] ) {
 			WP_CLI::error( __( 'Cron is not running. The warnings above say why.', 'performant-cron-manager' ) );
+		}
+	}
+
+	/**
+	 * Runs the full diagnosis, the loopback spawn test included: one row per check, with its cause and fix.
+	 *
+	 * The same checks, in the same order, as the Diagnosis tab on Tools → Cron Manager. Makes one HTTP
+	 * request: the spawn test POSTs to this site's own wp-cron.php, as WordPress does to start cron (it
+	 * starts a normal cron run; nothing is sent off the site). Takes up to 10 seconds. For the instant
+	 * check with no HTTP request, use `wp performant-cron status`.
+	 *
+	 * Each check that did not pass is printed to STDERR as a warning with its cause and fix. Exit codes,
+	 * as `status`: 0 checked (`pass`, `warn` or `error`); 1 checked, and the worst result is `fail`;
+	 * 2 could not check (a PHP fatal error, such as running out of memory).
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--field=<field>]
+	 * : Print the value of a single field for each check.
+	 *
+	 * [--fields=<fields>]
+	 * : Limit the output to specific fields.
+	 *
+	 * [--format=<format>]
+	 * : Render output in a particular format. Table and CSV show `details` as JSON.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - csv
+	 *   - json
+	 *   - yaml
+	 *   - count
+	 * ---
+	 *
+	 * ## AVAILABLE FIELDS
+	 *
+	 * These fields are shown by default:
+	 *
+	 * * id
+	 * * label
+	 * * status: pass, warn, fail or error (the check could not run).
+	 * * cause
+	 * * fix
+	 *
+	 * These fields are optionally available:
+	 *
+	 * * details: the facts behind the result (status codes, times).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     # Why isn't cron running?
+	 *     $ wp performant-cron diagnose
+	 *
+	 *     # Everything, for a support ticket.
+	 *     $ wp performant-cron diagnose --format=json
+	 *
+	 *     # Only the loopback spawn test's result.
+	 *     $ wp performant-cron diagnose --fields=id,status,details --format=yaml
+	 *
+	 * @param string[]              $args       Positional arguments (none).
+	 * @param array<string, string> $assoc_args Options.
+	 */
+	public function diagnose( array $args, array $assoc_args ): void {
+		$this->start();
+		$format         = (string) ( $assoc_args['format'] ?? 'table' );
+		$report         = $this->diagnosis->build( $format );
+		$this->checking = false;
+		( new Formatter( $assoc_args, DiagnosisRows::DEFAULT_FIELDS ) )->display_items( $report['rows'] );
+
+		foreach ( $report['problems'] as $problem ) {
+			WP_CLI::warning( $problem );
+		}
+		if ( $report['fails'] ) {
+			WP_CLI::error( __( 'Cron is not running. The warnings above say why.', 'performant-cron-manager' ) );
+		}
+		// STDOUT: only for people, so JSON, YAML, CSV and count stay parseable.
+		if ( array() === $report['problems'] && 'table' === $format ) {
+			WP_CLI::success( __( 'No problems found.', 'performant-cron-manager' ) );
 		}
 	}
 
