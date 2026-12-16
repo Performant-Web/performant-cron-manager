@@ -4,8 +4,8 @@ import { clearDebugLog, e2eNoNags, e2ePerf, ourLogLines, readDebugLog, wpCli } f
 
 // Org pain suite (factory QUALITY §3 frontend-zero.spec, §5 performance harness). SPEC §6.4, §10
 // rows 1–2, §12 P11: our plugin adds no queries to front-end pages (their time is recorded for the
-// table, not asserted), no queries to admin pages other than ours, and during a cron outage at most one write of its
-// alert state (F8). Each URL is requested with the plugin inactive, then active, after a warm-up,
+// table, not asserted), no queries to admin pages other than ours, and during a cron outage one
+// flag of its alert state and one send, recorded, on a single load (F8). Each URL is requested with the plugin inactive, then active, after a warm-up,
 // and the medians the harness logged (tests/e2e/fixtures/perf-harness.php) are compared. The two
 // sides alternate in blocks of 10 requests (see compare()).
 const SLUG = 'performant-cron-manager';
@@ -208,19 +208,25 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		expect( overBudget( result, false ) ).toEqual( [] );
 	} );
 
-	test( 'admin pages during a cron outage: at most one write of the alert state', async () => {
+	test( 'admin pages during a cron outage: one flag and one send, both on one load', async () => {
 		test.setTimeout( 300_000 );
 		// Flagging needs a baseline state (created on the first admin load after activation).
 		await load( administrator, [ '/wp-admin/index.php' ], 'warm-up', 1 );
 		e2eNoNags( 'outage' );
 		e2ePerf( 'reset' );
 		await load( administrator, adminPaths, 'outage', ADMIN_RUNS );
-		const writes = samples().flatMap( ( s ) => s.writes.map( ( option ) => `${ s.label } ${ s.url }: ${ option }` ) );
-		console.log( `Writes of ours during the outage:\n${ writes.join( '\n' ) || '(none)' }` );
-		expect( writes.length ).toBeLessThanOrEqual( 1 );
-		expect( writes.every( ( write ) => write.endsWith( ': perfcron_alert_state' ) ) ).toBe( true );
-		// The check did run: the outage is flagged.
-		expect( e2ePerf( 'alert-status' ).trim() ).toBe( 'pending' );
+		// SPEC §8 F8: the load that flags the outage (pending) sends at shutdown, after the response,
+		// and records the result: sent, or failed on a site without mail. The harness logs after that.
+		await expect.poll( () => e2ePerf( 'alert-status' ).trim(), { timeout: 15_000 } ).toMatch( /^(sent|failed)$/ );
+		const writing = () => samples().filter( ( s ) => s.writes.length > 0 );
+		await expect.poll( () => writing().length, { timeout: 15_000 } ).toBeGreaterThan( 0 );
+		const logged = writing();
+		console.log( `Writes of ours during the outage:\n${ logged.map( ( s ) => `${ s.label } ${ s.url }: ${ s.writes.join( ', ' ) }` ).join( '\n' ) }` );
+		// One load wrote, and only the alert state; the other loads in the hour wrote nothing. That load
+		// wrote the flag, then the send's result, which today is stored in two writes (#295: make it one).
+		expect( logged ).toHaveLength( 1 );
+		expect( logged[ 0 ].writes.every( ( option ) => option === 'perfcron_alert_state' ) ).toBe( true );
+		expect( logged[ 0 ].writes.length ).toBeLessThanOrEqual( 3 );
 	} );
 
 	test( 'self-check: one extra get_posts() on init while active fails the query comparison', async () => {

@@ -54,31 +54,40 @@ add_action(
 		$time    = ( microtime( true ) - (float) $_SERVER['REQUEST_TIME_FLOAT'] ) * 1000;
 		$queries = (int) $wpdb->num_queries;
 		$label   = sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_PERFCRON_PERF'] ?? '' ) );
-		$writes  = $GLOBALS['perfcron_perf_writes'];
-		if ( '' === $label && array() === $writes ) {
-			return;
-		}
-		$query_time = 0.0;
-		$sql        = array();
+		$url     = (string) ( $_SERVER['REQUEST_URI'] ?? '' );
+		$memory  = memory_get_peak_usage();
+		$sql     = array();
+		$qtime   = 0.0;
 		foreach ( (array) $wpdb->queries as $query ) {
-			$query_time += (float) ( $query[1] ?? 0 );
+			$qtime += (float) ( $query[1] ?? 0 );
 			// The start of each query, so the spec can show which ones differ when the counts do.
 			$sql[] = substr( (string) preg_replace( '/\s+/', ' ', (string) ( $query[0] ?? '' ) ), 0, 120 );
 		}
-		$entry = array(
-			'label'      => $label,
-			'url'        => (string) ( $_SERVER['REQUEST_URI'] ?? '' ),
-			'queries'    => $queries,
-			'query_time' => round( $query_time * 1000, 3 ),
-			'memory'     => memory_get_peak_usage(),
-			'time'       => round( $time, 3 ),
-			'writes'     => $writes,
-			'sql'        => $sql,
+		// Written last, after every `shutdown` callback (F8 sends there, after the response, and
+		// records the result), so the writes those make are logged too. PHP runs a shutdown function
+		// registered during shutdown after the ones already registered, WordPress's included.
+		register_shutdown_function(
+			static function () use ( $label, $url, $queries, $qtime, $memory, $time, $sql ) {
+				$writes = $GLOBALS['perfcron_perf_writes'];
+				if ( '' === $label && array() === $writes ) {
+					return;
+				}
+				$entry   = array(
+					'label'      => $label,
+					'url'        => $url,
+					'queries'    => $queries,
+					'query_time' => round( $qtime * 1000, 3 ),
+					'memory'     => $memory,
+					'time'       => round( $time, 3 ),
+					'writes'     => $writes,
+					'sql'        => $sql,
+				);
+				$uploads = wp_upload_dir( null, false );
+				$folder  = trailingslashit( $uploads['basedir'] ) . 'perfcron-perf';
+				wp_mkdir_p( $folder );
+				file_put_contents( $folder . '/log.jsonl', wp_json_encode( $entry ) . "\n", FILE_APPEND | LOCK_EX );
+			}
 		);
-		$uploads = wp_upload_dir( null, false );
-		$folder  = trailingslashit( $uploads['basedir'] ) . 'perfcron-perf';
-		wp_mkdir_p( $folder );
-		file_put_contents( $folder . '/log.jsonl', wp_json_encode( $entry ) . "\n", FILE_APPEND | LOCK_EX );
 	},
 	PHP_INT_MAX
 );
