@@ -3,7 +3,7 @@
  * Test-only: set up tests/e2e/cli-log.spec.ts on the tests site.
  * Run with `wp eval-file <this file> add|drop|remove`. `add` stores three runs of the spec's hooks,
  * one failed with a two-line error; `drop` drops the run log table; `remove` creates the table
- * again if it is gone and deletes the spec's rows.
+ * again if it is gone (forgetting the write failure that left behind) and deletes the spec's rows.
  *
  * @package Performant\CronManager
  */
@@ -24,6 +24,9 @@ if ( 'drop' === $perfcron_e2e_action ) {
 }
 if ( ! $perfcron_e2e_log->table_exists() ) {
 	$perfcron_e2e_log->create_table();
+	// A cron request spawned while the table was gone stored a write failure, and with no newer row
+	// the Overview stays amber for every spec after this one: put the site back as it was.
+	delete_transient( RunLog::FAILURE_TRANSIENT );
 }
 $wpdb->query( "DELETE FROM {$perfcron_e2e_log->table()} WHERE hook LIKE 'perfcron\\_e2e\\_log\\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 if ( 'add' === $perfcron_e2e_action ) {
