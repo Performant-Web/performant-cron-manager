@@ -68,6 +68,14 @@ WP-Cron isn't a real server cron: WordPress checks for due tasks when someone vi
 
 Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the text into your post on the support forum. It lists versions, settings and recent cron runs, with no email addresses, passwords or links beyond your site's domain.
 
+== Screenshots ==
+
+1. Is my cron running? The Overview shows when cron last ran, what is past due and what has failed, and why it needs attention.
+2. What is scheduled, and by whom? Every event with the plugin or theme that owns it, with overdue and orphaned events marked.
+3. Why did cron stop? The diagnosis names the cause, such as a blocked loopback request, and how to fix it.
+4. Action Scheduler: pending, past-due and failed actions, with the past-due ones listed by hook and group.
+5. The run log: every cron run's duration, memory and errors with file and line.
+
 == Changelog ==
 
 = 0.1.0 =
