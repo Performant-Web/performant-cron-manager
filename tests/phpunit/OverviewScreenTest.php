@@ -52,6 +52,7 @@ class OverviewScreenTest extends WP_UnitTestCase {
 	public function tear_down() {
 		remove_all_filters( 'perfcron_diagnosis_checks' );
 		remove_all_actions( 'perfcron_test_late' );
+		wp_dequeue_script( OverviewScreen::REPAIR_SCRIPT );
 		parent::tear_down();
 		$this->log->drop_table();
 		delete_transient( RunLog::FAILURE_TRANSIENT ); // After the commit, so the rollback can't bring it back.
@@ -344,6 +345,25 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 'green', $status['level'] );
 		$this->assertSame( array(), $status['reasons'] );
 		$this->assertStringNotContainsString( 'perfcron-overview-reasons', $this->html( $this->screen() ) );
+	}
+
+	/**
+	 * SPEC §8 F6: a missing table shows Repair on the overview, calling POST /log/repair; only
+	 * then does the overview load a script.
+	 */
+	public function test_missing_run_log_offers_repair_and_loads_its_script(): void {
+		$this->log->drop_table();
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'id="perfcron-log-repair"', $html );
+		$this->assertStringContainsString( 'data-path="/performant-cron/v1/log/repair"', $html );
+		$this->assertStringContainsString( '>Repair</button>', $html );
+		$this->assertTrue( wp_script_is( OverviewScreen::REPAIR_SCRIPT, 'enqueued' ) );
+	}
+
+	public function test_present_run_log_has_no_repair_and_no_script(): void {
+		$html = $this->html( $this->screen() );
+		$this->assertStringNotContainsString( 'perfcron-log-repair', $html );
+		$this->assertFalse( wp_script_is( OverviewScreen::REPAIR_SCRIPT, 'enqueued' ) );
 	}
 
 	public function test_amber_lists_a_missing_run_log(): void {

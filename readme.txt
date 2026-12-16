@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Overview: when the run log table is missing, a Repair button beside "Run log unavailable: table missing" creates it again, as on the Log tab, and the overview reloads.
 * Events tab: the Owner filter lists each plugin, theme and must-use plugin that has events, with its count, so you can see one plugin's events. Search finds events by their owner's name too ("WooCommerce" finds all of its events), on the screen and in `wp performant-cron events --search`.
 * Site links point to performantweb.com.
 * Dashboard widget (off by default; turn it on in Tools > Cron Manager > Settings): a "Cron status" box on the Dashboard for administrators, with when cron last ran, up to three problems, the overdue, paused and orphaned counts, past-due Action Scheduler actions, and a link to Cron Manager.
