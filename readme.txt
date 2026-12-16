@@ -13,6 +13,16 @@ See every scheduled task and background job, run them safely, and know when cron
 
 Performant Cron Manager is in development and not yet released.
 
+== Privacy ==
+
+Performant Cron Manager sends nothing from your site: no tracking, no usage statistics, no error reports, and no outside services. It stores a log of your scheduled tasks (task name, which plugin or theme it belongs to, when it ran, how long it took, memory used, and any PHP error with its file and line) for 7 days, up to 5,000 runs, and its own settings. If you enter an alert email address, it is stored in the settings; otherwise alerts go to the site admin email through your site's own mail. Deleting the plugin removes all of it, unless you tick "Keep the run log and settings when the plugin is deleted".
+
+== Frequently Asked Questions ==
+
+= How do I get help? =
+
+Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the text into your post on the support forum. It lists versions, settings and recent cron runs, with no email addresses, passwords or links beyond your site's domain.
+
 == Changelog ==
 
 = 0.1.0 =
