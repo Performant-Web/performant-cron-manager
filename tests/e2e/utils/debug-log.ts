@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 // wp-content/debug.log of the site under test, read and cleared through wp-env's tests-cli
 // container, or directly when the tests run inside the site's own container (bin/check sets
@@ -83,6 +83,24 @@ export function e2eCliCron( action: 'add' | 'state' | 'remove' ): string {
 /** Run WP-CLI on the tests site and return its output; a non-zero exit is not an error (status exits 1 when cron has stopped). */
 export function wpCli( command: string ): string {
 	return testsCli( `wp ${ command } || true` );
+}
+
+/**
+ * Run WP-CLI on the tests site with PHP's CLI memory limit at `memoryLimit` (as on most hosts),
+ * and return its exit code, STDOUT and STDERR apart (#228: monitors read the exit code).
+ */
+export function wpCliExit( command: string, memoryLimit = '128M' ): { code: number | null; stdout: string; stderr: string } {
+	const script = `php -d memory_limit=${ memoryLimit } "$(command -v wp)" ${ command }`;
+	const root = process.env.PERFCRON_WP_ROOT;
+	const result = root
+		? spawnSync( 'sh', [ '-c', script ], { cwd: root, encoding: 'utf8' } )
+		: spawnSync( 'npx', [ 'wp-env', 'run', 'tests-cli', 'sh', '-c', script ], { encoding: 'utf8' } );
+	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** Test-only cron states and memory use for the WP-CLI status spec (tests/e2e/fixtures/cli-status.php). */
+export function e2eCliStatus( action: 'healthy' | 'stale' | 'heavy' | 'exhaust' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/cli-status.php ${ action }` );
 }
 
 /** Test-only Action Scheduler actions for the Action Scheduler tab (tests/e2e/fixtures/action-scheduler.php). */

@@ -21,6 +21,9 @@ namespace {
 		/** @param string $message Message. */
 		public static function warning( $message ): void {}
 
+		/** @param string $message Message. */
+		public static function line( $message = '' ): void {}
+
 		/**
 		 * @param string   $message Message.
 		 * @param bool|int $exit    Exit code.
