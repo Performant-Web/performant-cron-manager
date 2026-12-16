@@ -136,11 +136,26 @@ final class Plugin {
 		}
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );
+		add_filter( 'plugin_action_links_' . plugin_basename( PERFCRON_FILE ), array( self::class, 'action_links' ) );
 
 		/**
 		 * Fires once the plugin has loaded its components.
 		 */
 		do_action( 'perfcron_loaded' );
+	}
+
+	/**
+	 * The Plugins list row: a "Cron Manager" link to our screen, first, for users who can open it (#235).
+	 *
+	 * @param array<int|string, string> $links The row's action links.
+	 * @return array<int|string, string>
+	 */
+	public static function action_links( array $links ): array {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return $links;
+		}
+		$link = sprintf( '<a href="%1$s">%2$s</a>', esc_url( admin_url( 'tools.php?page=' . AdminScreens::SLUG ) ), esc_html__( 'Cron Manager', 'performant-cron-manager' ) );
+		return array_merge( array( 'perfcron' => $link ), $links );
 	}
 
 	/**

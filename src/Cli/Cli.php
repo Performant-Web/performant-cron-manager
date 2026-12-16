@@ -138,8 +138,7 @@ final class Cli {
 		( new Formatter( $assoc_args, array_keys( $fields ) ) )->display_item( $fields );
 
 		foreach ( $report['problems'] as $problem ) {
-			/* translators: 1: check label, 2: what is wrong, 3: how to fix it. */
-			WP_CLI::warning( sprintf( __( '%1$s: %2$s Fix: %3$s', 'performant-cron-manager' ), $problem['label'], $problem['cause'], $problem['fix'] ) );
+			WP_CLI::warning( DiagnosisRows::problem( $problem ) );
 		}
 		$this->checking = false;
 		if ( 'fail' === $report['fields']['status'] ) {

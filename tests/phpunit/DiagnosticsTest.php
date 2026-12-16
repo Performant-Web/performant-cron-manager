@@ -203,8 +203,14 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		wp_schedule_single_event( time() - 3 * HOUR_IN_SECONDS, 'perfcron_diag_overdue' );
 		$problems = $this->section( $this->text(), 'Problems' );
 		$this->assertNotSame( array( 'None' ), $problems );
-		foreach ( $problems as $line ) {
+		foreach ( $problems as $i => $line ) {
+			if ( str_starts_with( $line, '*/5 * * * * wget ' ) ) {
+				// #235: the server cron line on its own (its URL redacted), after the fix that points to it.
+				$this->assertStringContainsString( ' Fix: ', $problems[ $i - 1 ] );
+				continue;
+			}
 			$this->assertMatchesRegularExpression( '/^.+ \((warn|fail|error)\): .+/', $line );
+			$this->assertStringNotContainsString( 'wget', $line );
 		}
 	}
 

@@ -74,12 +74,9 @@ final class TrafficCheck implements Check {
 				__( 'Cron only runs when someone visits the site, and in the last day it ran about every %s, so scheduled tasks run late.', 'performant-cron-manager' ),
 				human_time_diff( 0, $gap )
 			),
-			sprintf(
-				/* translators: %s: a crontab line. */
-				__( 'Set up a server cron that calls wp-cron.php every 5 minutes: %s', 'performant-cron-manager' ),
-				ServerCron::line()
-			),
-			$details
+			__( 'Set up a server cron that calls wp-cron.php every 5 minutes, with this line:', 'performant-cron-manager' ),
+			$details,
+			ServerCron::line()
 		);
 	}
 

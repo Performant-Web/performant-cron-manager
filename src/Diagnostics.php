@@ -110,7 +110,7 @@ final class Diagnostics {
 	}
 
 	/**
-	 * One line per check that did not pass.
+	 * One line per check that did not pass, then its line to copy (the server cron line) on its own.
 	 *
 	 * @param array<int, array<string, mixed>> $problems Status report problems.
 	 * @return string[]
@@ -123,6 +123,9 @@ final class Diagnostics {
 				$line .= ' Fix: ' . $problem['fix'];
 			}
 			$lines[] = $line;
+			if ( is_string( $problem['command'] ?? null ) ) {
+				$lines[] = $problem['command'];
+			}
 		}
 		return $lines ? $lines : array( 'None' );
 	}

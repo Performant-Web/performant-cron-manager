@@ -16,6 +16,33 @@ add_action(
 		throw new RuntimeException( 'perfcron e2e boom' );
 	}
 );
+// #235: an overdue single event whose run takes it off the schedule, as a real cron run of a single
+// event does. Real cron leaves it alone (below), so it is still listed when the spec clicks Run now.
+add_action(
+	'perfcron_e2e_run_once',
+	static function (): void {
+		wp_clear_scheduled_hook( 'perfcron_e2e_run_once' );
+	}
+);
+add_filter(
+	'pre_get_ready_cron_jobs',
+	static function ( $ready ) {
+		if ( null !== $ready ) {
+			return $ready;
+		}
+		$ready = array();
+		foreach ( _get_cron_array() as $time => $hooks ) {
+			if ( $time > microtime( true ) ) {
+				break;
+			}
+			unset( $hooks['perfcron_e2e_run_once'] );
+			if ( $hooks ) {
+				$ready[ $time ] = $hooks;
+			}
+		}
+		return $ready;
+	}
+);
 // Handled only outside admin-ajax, as core's update hooks are (#270): the loopback finds no callback.
 if ( ! wp_doing_ajax() ) {
 	add_action( 'perfcron_e2e_run_not_in_ajax', static function (): void {} );

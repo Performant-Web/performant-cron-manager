@@ -51,6 +51,12 @@ final class SettingsScreen {
 				'noError'      => __( 'No error was reported.', 'performant-cron-manager' ),
 				/* translators: %s: error message from the server. */
 				'requestError' => __( 'Could not send the test email: %s', 'performant-cron-manager' ),
+				// The "Last test email" line after a send, as delivery() words it (#235).
+				'lastTest'     => __( 'Last test email', 'performant-cron-manager' ),
+				/* translators: 1: "Last alert email" or "Last test email", 2: date and time. */
+				'sentAt'       => __( '%1$s: sent at %2$s.', 'performant-cron-manager' ),
+				/* translators: 1: "Last alert email" or "Last test email", 2: date and time, 3: the mail error. */
+				'notSentAt'    => __( '%1$s: not sent at %2$s. %3$s', 'performant-cron-manager' ),
 			),
 		);
 	}

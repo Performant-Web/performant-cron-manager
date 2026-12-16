@@ -31,7 +31,7 @@ if ( 'block' === $perfcron_e2e_action || 'unblock' === $perfcron_e2e_action ) {
 	return;
 }
 
-foreach ( array( 'perfcron_e2e_run_ok', 'perfcron_e2e_run_throws', 'perfcron_e2e_run_not_in_ajax' ) as $perfcron_e2e_hook ) {
+foreach ( array( 'perfcron_e2e_run_ok', 'perfcron_e2e_run_throws', 'perfcron_e2e_run_not_in_ajax', 'perfcron_e2e_run_once' ) as $perfcron_e2e_hook ) {
 	wp_unschedule_hook( $perfcron_e2e_hook );
 }
 delete_option( 'perfcron_e2e_block_loopback' );
@@ -47,6 +47,8 @@ if ( 'add' === $perfcron_e2e_action ) {
 	wp_schedule_event( $perfcron_e2e_next, 'hourly', 'perfcron_e2e_run_ok' );
 	wp_schedule_single_event( $perfcron_e2e_next, 'perfcron_e2e_run_throws' );
 	wp_schedule_single_event( $perfcron_e2e_next, 'perfcron_e2e_run_not_in_ajax' );
+	// Overdue by an hour (#235); the hooks file keeps real cron from running it.
+	wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_e2e_run_once' );
 	if ( ! wp_next_scheduled( 'wp_scheduled_delete' ) ) {
 		wp_schedule_event( $perfcron_e2e_next, 'daily', 'wp_scheduled_delete' );
 	}

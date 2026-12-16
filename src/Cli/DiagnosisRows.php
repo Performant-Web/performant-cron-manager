@@ -39,7 +39,7 @@ final class DiagnosisRows {
 			// Exit 1 only for `fail`, as `status` does, so a monitor can use either command.
 			'fails'    => 'fail' === $diagnosis['status'],
 			'rows'     => $rows,
-			'problems' => array_values( array_map( array( $this, 'problem' ), $problems ) ),
+			'problems' => array_values( array_map( array( self::class, 'problem' ), $problems ) ),
 		);
 	}
 
@@ -64,11 +64,12 @@ final class DiagnosisRows {
 	}
 
 	/**
-	 * The warning for a check that didn't pass: its label, cause and fix (an `error` has no fix).
+	 * The warning for a check that didn't pass: its label, cause and fix (an `error` has no fix), and
+	 * the line to copy, when there is one, on a line of its own.
 	 *
 	 * @param array<string, mixed> $check Result::to_array().
 	 */
-	private function problem( array $check ): string {
+	public static function problem( array $check ): string {
 		$label = (string) $check['label'];
 		$cause = (string) $check['cause'];
 		$fix   = (string) $check['fix'];
@@ -77,6 +78,7 @@ final class DiagnosisRows {
 			return sprintf( __( '%1$s: %2$s', 'performant-cron-manager' ), $label, $cause );
 		}
 		/* translators: 1: check label, 2: what is wrong, 3: how to fix it. */
-		return sprintf( __( '%1$s: %2$s Fix: %3$s', 'performant-cron-manager' ), $label, $cause, $fix );
+		$text = sprintf( __( '%1$s: %2$s Fix: %3$s', 'performant-cron-manager' ), $label, $cause, $fix );
+		return is_string( $check['command'] ?? null ) ? $text . "\n" . $check['command'] : $text;
 	}
 }

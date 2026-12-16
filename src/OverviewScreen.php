@@ -40,7 +40,7 @@ final class OverviewScreen {
 	 * Scheduler, a missing run log table), so "unavailable" never reads as zero.
 	 *
 	 * @param int $now Current Unix time.
-	 * @return array{level: string, headline: string, last_tick: int, top_cause: array<string, mixed>|null, cron_overdue: int, as_past_due: int|null, log_failures: int|null, as_failures: int|null, log_broken: array{at: int, during: string, error: string}|null, reasons: array<int, array{text: string, fix: string|null}>}
+	 * @return array{level: string, headline: string, last_tick: int, top_cause: array<string, mixed>|null, cron_overdue: int, as_past_due: int|null, log_failures: int|null, as_failures: int|null, log_broken: array{at: int, during: string, error: string}|null, reasons: array<int, array{text: string, fix: string|null, command: string|null}>}
 	 */
 	public function status( int $now ): array {
 		$diagnosis = Diagnosis::for_site( false )->run();
@@ -81,30 +81,33 @@ final class OverviewScreen {
 	 *
 	 * @param array<int, array<string, mixed>> $checks Diagnosis checks, in registered order.
 	 * @param array<string, mixed>             $status Counts from status().
-	 * @return array<int, array{text: string, fix: string|null}>
+	 * @return array<int, array{text: string, fix: string|null, command: string|null}>
 	 */
 	private function reasons( array $checks, array $status ): array {
 		$reasons = array();
 		foreach ( $checks as $check ) {
 			if ( in_array( $check['status'], array( 'warn', 'error' ), true ) ) {
 				$reasons[] = array(
-					'text' => (string) $check['cause'],
-					'fix'  => '' !== (string) ( $check['fix'] ?? '' ) ? (string) $check['fix'] : null,
+					'text'    => (string) $check['cause'],
+					'fix'     => '' !== (string) ( $check['fix'] ?? '' ) ? (string) $check['fix'] : null,
+					'command' => is_string( $check['command'] ?? null ) ? $check['command'] : null,
 				);
 			}
 		}
 		foreach ( $this->count_rows( $status ) as $row ) {
 			if ( is_int( $row['value'] ) && $row['value'] > 0 ) {
 				$reasons[] = array(
-					'text' => sprintf( $row['reason'], number_format_i18n( $row['value'] ) ),
-					'fix'  => null,
+					'text'    => sprintf( $row['reason'], number_format_i18n( $row['value'] ) ),
+					'fix'     => null,
+					'command' => null,
 				);
 			}
 		}
 		if ( null === $status['log_failures'] ) {
 			$reasons[] = array(
-				'text' => __( 'Run log unavailable: table missing', 'performant-cron-manager' ),
-				'fix'  => null,
+				'text'    => __( 'Run log unavailable: table missing', 'performant-cron-manager' ),
+				'fix'     => null,
+				'command' => null,
 			);
 		}
 		return $reasons;
@@ -235,6 +238,9 @@ final class OverviewScreen {
 		}
 		printf( '<p class="perfcron-overview-cause"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Cause:', 'performant-cron-manager' ), esc_html( (string) $cause['cause'] ) );
 		printf( '<p class="perfcron-overview-fix"><strong>%1$s</strong> %2$s</p>', esc_html__( 'Fix:', 'performant-cron-manager' ), esc_html( (string) $cause['fix'] ) );
+		if ( is_string( $cause['command'] ?? null ) ) {
+			printf( '<p><code class="perfcron-command">%s</code></p>', esc_html( $cause['command'] ) );
+		}
 		if ( is_string( $cause['learn_more'] ?? null ) ) {
 			// Guides::link() escapes the URL and the label.
 			echo '<p class="perfcron-overview-learn-more">' . Guides::link( $cause['learn_more'], (string) $cause['label'] ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -244,7 +250,7 @@ final class OverviewScreen {
 	/**
 	 * Print why the level is amber, one reason per line, with the fix when the check gives one.
 	 *
-	 * @param array<int, array{text: string, fix: string|null}> $reasons From reasons().
+	 * @param array<int, array{text: string, fix: string|null, command: string|null}> $reasons From reasons().
 	 */
 	private function render_reasons( array $reasons ): void {
 		if ( ! $reasons ) {
@@ -255,6 +261,9 @@ final class OverviewScreen {
 			echo '<li>' . esc_html( $reason['text'] );
 			if ( null !== $reason['fix'] ) {
 				printf( ' <strong>%1$s</strong> %2$s', esc_html__( 'Fix:', 'performant-cron-manager' ), esc_html( $reason['fix'] ) );
+			}
+			if ( null !== ( $reason['command'] ?? null ) ) {
+				printf( '<br /><code class="perfcron-command">%s</code>', esc_html( $reason['command'] ) );
 			}
 			echo '</li>';
 		}

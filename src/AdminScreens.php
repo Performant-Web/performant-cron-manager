@@ -353,6 +353,8 @@ final class AdminScreens {
 			'running'   => __( 'Running…', 'performant-cron-manager' ),
 			/* translators: %s: seconds the run took, already formatted, such as 0.25. */
 			'ranIn'     => __( 'Ran in %s s.', 'performant-cron-manager' ),
+			/* translators: 1: hook name, 2: "Ran in 0.2 s." */
+			'ranGone'   => __( '%1$s: %2$s It ran once and is no longer scheduled.', 'performant-cron-manager' ),
 			/* translators: %s: the error, with file:line. */
 			'failed'    => __( 'Failed: %s', 'performant-cron-manager' ),
 			/* translators: %s: error message from the server. */

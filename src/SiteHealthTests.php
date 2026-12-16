@@ -95,7 +95,9 @@ final class SiteHealthTests {
 		foreach ( $report['checks'] as $check ) {
 			if ( 'pass' !== $check['status'] ) {
 				$guide        = $check['learn_more'] ?? null;
-				$description .= $this->problem( (string) $check['label'], (string) $check['cause'], (string) $check['fix'], is_string( $guide ) ? $guide : null );
+				$fix          = (string) $check['fix'];
+				$command      = is_string( $check['command'] ?? null ) ? $check['command'] : null;
+				$description .= $this->problem( (string) $check['label'], (string) $check['cause'], $fix, is_string( $guide ) ? $guide : null, '', $command );
 			}
 		}
 
@@ -135,12 +137,14 @@ final class SiteHealthTests {
 	 * @param string      $cause What is wrong.
 	 * @param string      $fix   What to do.
 	 * @param string|null $guide Guide URL; null for none.
-	 * @param string      $about What the link is about, when there is no label.
+	 * @param string      $about   What the link is about, when there is no label.
+	 * @param string|null $command A line to copy, shown in its own code block after the fix; null for none.
 	 */
-	private function problem( string $label, string $cause, string $fix, ?string $guide = null, string $about = '' ): string {
+	private function problem( string $label, string $cause, string $fix, ?string $guide = null, string $about = '', ?string $command = null ): string {
 		$html  = '' === $label ? '<p>' : '<p><strong>' . esc_html( $label ) . '</strong><br />';
 		$html .= esc_html( $cause ) . '</p>';
 		$html .= '' === $fix ? '' : '<p>' . esc_html( $fix ) . '</p>';
+		$html .= null === $command ? '' : '<p><code>' . esc_html( $command ) . '</code></p>';
 		return null === $guide ? $html : $html . '<p>' . Guides::link( $guide, '' === $label ? $about : $label ) . '</p>';
 	}
 

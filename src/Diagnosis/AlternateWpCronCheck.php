@@ -31,12 +31,9 @@ final class AlternateWpCronCheck implements Check {
 			'alternate_wp_cron',
 			$label,
 			__( 'ALTERNATE_WP_CRON is set in wp-config.php: cron runs by redirecting visitors, which adds a redirect to page loads. Sites usually turn it on because the site can\'t call itself.', 'performant-cron-manager' ),
-			sprintf(
-				/* translators: %s: a crontab line. */
-				__( 'Check the loopback test below. Once the site can call itself, or a server cron runs wp-cron.php (%s), remove ALTERNATE_WP_CRON from wp-config.php.', 'performant-cron-manager' ),
-				ServerCron::line()
-			),
-			array( 'enabled' => true )
+			__( 'Check the loopback test below. Once the site can call itself, or a server cron runs wp-cron.php, remove ALTERNATE_WP_CRON from wp-config.php. To set up a server cron, use this line:', 'performant-cron-manager' ),
+			array( 'enabled' => true ),
+			ServerCron::line()
 		);
 	}
 }

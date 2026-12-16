@@ -11,6 +11,7 @@
 	const state = document.getElementById( 'perfcron-settings-state' );
 	const button = document.getElementById( 'perfcron-alert-test' );
 	const result = document.getElementById( 'perfcron-alert-test-result' );
+	const lastTest = document.getElementById( 'perfcron-last-test' );
 	if ( ! data || ! window.wp || ! window.wp.apiFetch || ! form || ! state || ! button || ! result ) {
 		return;
 	}
@@ -54,12 +55,24 @@
 			} );
 	} );
 
+	// The send just happened, so "Last test email" says so now rather than after a reload (#235).
+	function showLastTest( response ) {
+		if ( ! lastTest ) {
+			return;
+		}
+		const when = new Date().toLocaleString();
+		lastTest.textContent = response.sent
+			? format( text.sentAt, text.lastTest, when )
+			: format( text.notSentAt, text.lastTest, when, response.error || text.noError );
+	}
+
 	button.addEventListener( 'click', () => {
 		button.disabled = true;
 		result.className = '';
 		result.textContent = text.sending;
 		apiFetch( { path: data.testPath, method: 'POST' } )
 			.then( ( response ) => {
+				showLastTest( response );
 				if ( response.sent ) {
 					result.className = 'perfcron-success';
 					result.textContent = format( text.sent, response.to );

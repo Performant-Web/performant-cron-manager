@@ -31,6 +31,23 @@ class PluginLoadsTest extends WP_UnitTestCase {
 		$this->assertTrue( class_exists( Plugin::class ) );
 	}
 
+	/**
+	 * The Plugins list row links to our screen, first, for an administrator only (#235).
+	 */
+	public function test_plugins_row_links_to_the_screen_for_an_administrator() {
+		$filter = 'plugin_action_links_' . plugin_basename( PERFCRON_FILE );
+		$before = array( 'deactivate' => '<a href="#">Deactivate</a>' );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$links = apply_filters( $filter, $before, plugin_basename( PERFCRON_FILE ), array(), 'all' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Core's filter.
+		$this->assertSame( array( 'perfcron', 'deactivate' ), array_keys( $links ) );
+		$this->assertStringContainsString( 'href="' . esc_url( admin_url( 'tools.php?page=performant-cron-manager' ) ) . '"', $links['perfcron'] );
+		$this->assertStringContainsString( '>Cron Manager</a>', $links['perfcron'] );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( $before, apply_filters( $filter, $before, plugin_basename( PERFCRON_FILE ), array(), 'all' ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Core's filter.
+	}
+
 	public function test_boot_runs_once() {
 		$this->assertSame( 1, did_action( 'perfcron_loaded' ) );
 	}

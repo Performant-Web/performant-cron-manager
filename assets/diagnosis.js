@@ -71,6 +71,10 @@
 			if ( check.fix ) {
 				li.append( line( text.fix, check.fix ) );
 			}
+			// The line to copy gets its own code block, with nothing after it (#235).
+			if ( check.command ) {
+				li.append( el( 'p', el( 'code', check.command, 'perfcron-command' ) ) );
+			}
 			if ( check.learn_more ) {
 				li.append( el( 'p', learnMore( check ) ) );
 			}

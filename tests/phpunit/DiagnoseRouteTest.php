@@ -69,7 +69,7 @@ class DiagnoseRouteTest extends WP_UnitTestCase {
 		$this->assertContains( $data['status'], array( 'pass', 'warn', 'fail', 'error' ) );
 		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick', 'traffic', 'spawn' ), array_column( $data['checks'], 'id' ) );
 		foreach ( $data['checks'] as $check ) {
-			$this->assertSame( array( 'id', 'label', 'status', 'cause', 'fix', 'details', 'learn_more' ), array_keys( $check ) );
+			$this->assertSame( array( 'id', 'label', 'status', 'cause', 'fix', 'command', 'details', 'learn_more' ), array_keys( $check ) );
 			$this->assertTrue( null === $check['learn_more'] || is_string( $check['learn_more'] ) );
 		}
 	}
