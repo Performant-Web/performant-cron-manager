@@ -40,6 +40,8 @@ const PIN_BUMPER = 'performant-agent[bot]';
 export const GATE_LABELS = Object.freeze( [ 'needs-human', 'lead-approved', 'mike-approved' ] );
 
 const APPROVALS = [ 'lead-approved', 'mike-approved' ];
+// risk-gate.yml's STAGE while the plugin has not been submitted to wordpress.org.
+export const PRE_LAUNCH = 'pre-launch';
 
 export function isGateLabel( name ) {
 	return typeof name === 'string' && ( name.startsWith( 'risk:' ) || GATE_LABELS.includes( name ) );
@@ -115,7 +117,7 @@ export function isTestedUpToBump( patch ) {
 	return b[ 0 ] > a[ 0 ] || ( b[ 0 ] === a[ 0 ] && b[ 1 ] > a[ 1 ] );
 }
 
-export function decide( { labels: given, files, patches = {}, events, author, approvers, pushedAt } ) {
+export function decide( { labels: given, files, patches = {}, events, author, approvers, pushedAt, stage = '', headRef = '' } ) {
 	// Approvals not added after the last push go, and the PR is judged without
 	// them. On a push's own run that is every approval present. Only the time
 	// decides, never the event: a re-run keeps its event's action (a push's
@@ -128,7 +130,7 @@ export function decide( { labels: given, files, patches = {}, events, author, ap
 	};
 	const reset = APPROVALS.filter( ( a ) => given.includes( a ) && stale( a ) );
 	const labels = given.filter( ( l ) => ! reset.includes( l ) );
-	const r = judge( { labels, files, patches, events, author, approvers } );
+	const r = judge( { labels, files, patches, events, author, approvers, stage, headRef } );
 	if ( reset.length && ! r.ok ) {
 		r.message = `New commits since approval: re-review and re-label (${ reset.join( ', ' ) } removed). ${ r.message }`;
 	}
@@ -136,7 +138,7 @@ export function decide( { labels: given, files, patches = {}, events, author, ap
 	return { ...r, reset };
 }
 
-function judge( { labels, files, patches, events, author, approvers } ) {
+function judge( { labels, files, patches, events, author, approvers, stage, headRef } ) {
 	const has = ( name ) => labels.includes( name );
 	const remover = has( 'needs-human' ) ? null : removedByOther( events, 'needs-human', approvers );
 	const needsHuman = has( 'needs-human' ) || !! remover;
@@ -172,6 +174,15 @@ function judge( { labels, files, patches, events, author, approvers } ) {
 	// is the review. Anyone else's pins.env change stays as labelled.
 	if ( author === PIN_BUMPER && ! needsHuman && files.length === 1 && files[ 0 ] === 'docker/dev/pins.env' && isPinBump( patches[ 'docker/dev/pins.env' ] ) ) {
 		tier = 'low';
+	}
+
+	// Before the plugin's first release (factory DECISIONS row 111): the
+	// developer's own medium PR on an issue (our agent's account, a branch named
+	// agent/<issue>-…) merges on green, and the review follows the merge. Nobody
+	// else's PR, no fork's, and nothing high or needs-human gets this.
+	if ( tier === 'medium' && stage === PRE_LAUNCH && author === PIN_BUMPER && /^agent\/\d+-/.test( headRef ) ) {
+		const message = 'Medium risk, before the first release: merges on green; the review follows the merge (factory DECISIONS row 111).';
+		return { tier, ok: true, state: 'success', title: 'Medium risk, before the first release: no approval needed', message };
 	}
 
 	// Mike outranks the lead, so mike-approved also passes medium (#160, the
@@ -295,7 +306,7 @@ async function main() {
 	] );
 	const files = changed.map( ( x ) => x.filename );
 	const patches = Object.fromEntries( changed.filter( ( x ) => typeof x.patch === 'string' ).map( ( x ) => [ x.filename, x.patch ] ) );
-	const r = decide( { labels, files, patches, events, author: AUTHOR, approvers: APPROVERS.split( ',' ).map( ( s ) => s.trim() ).filter( Boolean ), pushedAt: pushed } );
+	const r = decide( { labels, files, patches, events, author: AUTHOR, approvers: APPROVERS.split( ',' ).map( ( s ) => s.trim() ).filter( Boolean ), pushedAt: pushed, stage: process.env.STAGE ?? '', headRef: process.env.HEAD_REF ?? '' } );
 	console.log( `Last push (newest risk-gate.yml run for ${ HEAD_SHA }): ${ pushed ?? 'none found' }` );
 	console.log( `Risk tier: ${ r.tier }` );
 	for ( const name of r.reset ) {

@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: 9e152a80796bd91203679cb518296a6192b9e8be # skips a PR Mike approved and a diff already reviewed (ci#45)
+          ref: aaaca89235677481b21e0b9f57f52fc44868d73e # reviews a merged PR and files its findings (ci#50, factory row 111)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
@@ -219,7 +219,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/ci
-          ref: 9e152a80796bd91203679cb518296a6192b9e8be # skips a PR Mike approved and a diff already reviewed (ci#45)
+          ref: aaaca89235677481b21e0b9f57f52fc44868d73e # reviews a merged PR and files its findings (ci#50, factory row 111)
           path: _ci
           persist-credentials: false
           sparse-checkout: ops
