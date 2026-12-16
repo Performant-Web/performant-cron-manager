@@ -140,6 +140,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 **F4 Diagnosis.** One button, results within 10 s:
 - Checks: `DISABLE_WP_CRON`, `ALTERNATE_WP_CRON`, `WP_CRON_LOCK_TIMEOUT`; the last tick time; a spawn test (loopback POST to `wp-cron.php` with status, time and error); HTTP authentication detected; a blocked loopback (firewall, Cloudflare, security plugin); the `doing_cron` transient stuck; event count anomalies (thousands of single events from one hook).
 - Each failed check shows a plain cause and the fix. For example, "Your host blocks the site from calling itself. Ask the host to allow loopback requests, or set up a server cron: `*/5 * * * * wget -q -O - https://example.com/wp-cron.php?doing_wp_cron`".
+- Beside the fix, a plain "Learn more" link to the matching guide on performantweb.com (no tracking parameters, same tab), on the Diagnosis tab, the Overview's top cause and both Site Health tests. `Diagnosis\Guides` is the one map from check id to guide; a check with no guide yet has no link. `POST /diagnose`'s check objects carry it as `learn_more` (URL or `null`; always `null` for `pass` and `error`).
 - Given HTTP basic auth on the site, the diagnosis names it.
 
 **F5 Action Scheduler.** Shown only if Action Scheduler is present (WooCommerce or any plugin bundling it).

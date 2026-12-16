@@ -78,5 +78,7 @@ class DiagnosisScreenTest extends WP_UnitTestCase {
 		foreach ( array( 'error', 'overall', 'cause', 'fix', 'details' ) as $key ) {
 			$this->assertArrayHasKey( $key, $data['text'] );
 		}
+		$this->assertSame( 'Learn more', $data['text']['learnMore'] );
+		$this->assertSame( 'Learn more: %s', $data['text']['learnMoreAbout'] );
 	}
 }
