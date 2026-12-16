@@ -13,7 +13,9 @@
 // membership).
 export const TRUSTED_ASSOCIATIONS = [ 'OWNER', 'MEMBER', 'COLLABORATOR' ];
 // Bots installed on the org report author_association NONE.
-export const TRUSTED_BOTS = [ 'performant-agent[bot]', 'dependabot[bot]', 'github-actions[bot]' ];
+// performant-reviewer[bot] files review findings on merged PRs (ci#50): the
+// team's own review, which the planner must be able to read.
+export const TRUSTED_BOTS = [ 'performant-agent[bot]', 'performant-reviewer[bot]', 'dependabot[bot]', 'github-actions[bot]' ];
 // The team's accounts, trusted whatever the API reports about them.
 export const TEAM = [ 'Mike-pw' ];
 // Repo permissions that make an author part of the team.
