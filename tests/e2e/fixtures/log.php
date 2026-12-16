@@ -27,6 +27,9 @@ if ( 'remove' === $perfcron_e2e_action ) {
 set_transient( 'doing_cron', sprintf( '%.22F', microtime( true ) + 5 * MINUTE_IN_SECONDS ) );
 if ( 'drop' === $perfcron_e2e_action ) {
 	$perfcron_e2e_log->drop_table();
+	// drop_table() forgets the schema version, and then our screen's load would set the table up again (SiteSetup::maybe_run).
+	// A table that vanished on a site that was set up keeps its version: that is the case Repair is for.
+	update_option( 'perfcron_db_version', PERFCRON_DB_VERSION, false );
 	return;
 }
 if ( 'add' !== $perfcron_e2e_action ) {
