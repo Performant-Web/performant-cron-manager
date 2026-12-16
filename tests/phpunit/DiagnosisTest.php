@@ -151,6 +151,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( 'loopback_blocked', $result['details']['reason'] );
 		$this->assertStringContainsString( 'cURL error 7', $result['details']['error'] );
 		$this->assertStringContainsString( 'wp-cron.php?doing_wp_cron', $result['fix'] );
+		$this->assertSame( 'https://performantweb.com/guides/wp-cron-not-running', $result['learn_more'] );
 	}
 
 	public function test_spawn_names_http_basic_auth(): void {

@@ -69,8 +69,20 @@ class DiagnoseRouteTest extends WP_UnitTestCase {
 		$this->assertContains( $data['status'], array( 'pass', 'warn', 'fail', 'error' ) );
 		$this->assertSame( array( 'disable_wp_cron', 'alternate_wp_cron', 'lock_timeout', 'event_count', 'stuck_lock', 'last_tick', 'traffic', 'spawn' ), array_column( $data['checks'], 'id' ) );
 		foreach ( $data['checks'] as $check ) {
-			$this->assertSame( array( 'id', 'label', 'status', 'cause', 'fix', 'details' ), array_keys( $check ) );
+			$this->assertSame( array( 'id', 'label', 'status', 'cause', 'fix', 'details', 'learn_more' ), array_keys( $check ) );
+			$this->assertTrue( null === $check['learn_more'] || is_string( $check['learn_more'] ) );
 		}
+	}
+
+	public function test_a_failing_spawn_check_links_the_wp_cron_not_running_guide(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		remove_all_filters( 'pre_http_request' );
+		add_filter( 'pre_http_request', static fn() => new \WP_Error( 'http_request_failed', 'cURL error 7: Failed to connect' ) );
+
+		$checks = array_column( $this->post()->get_data()['checks'], null, 'id' );
+
+		$this->assertSame( 'fail', $checks['spawn']['status'] );
+		$this->assertSame( 'https://performantweb.com/guides/wp-cron-not-running', $checks['spawn']['learn_more'] );
 	}
 
 	public function test_editor_is_forbidden(): void {

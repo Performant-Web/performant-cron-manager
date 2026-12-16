@@ -81,18 +81,19 @@ final class Result {
 	}
 
 	/**
-	 * The REST shape.
+	 * The REST shape. `learn_more` is the guide for a problem (`warn` or `fail`), or null.
 	 *
-	 * @return array{id: string, label: string, status: string, cause: string, fix: string, details: array<string, mixed>}
+	 * @return array{id: string, label: string, status: string, cause: string, fix: string, details: array<string, mixed>, learn_more: string|null}
 	 */
 	public function to_array(): array {
 		return array(
-			'id'      => $this->id,
-			'label'   => $this->label,
-			'status'  => $this->status,
-			'cause'   => $this->cause,
-			'fix'     => $this->fix,
-			'details' => $this->details,
+			'id'         => $this->id,
+			'label'      => $this->label,
+			'status'     => $this->status,
+			'cause'      => $this->cause,
+			'fix'        => $this->fix,
+			'details'    => $this->details,
+			'learn_more' => in_array( $this->status, array( 'warn', 'fail' ), true ) ? Guides::for_check( $this->id ) : null,
 		);
 	}
 }

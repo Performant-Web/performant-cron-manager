@@ -9,6 +9,7 @@ namespace Performant\CronManager;
 
 use Closure;
 use Performant\CronManager\Diagnosis\Diagnosis;
+use Performant\CronManager\Diagnosis\Guides;
 
 /**
  * Adds two direct tests to Tools → Site Health, so owners see cron trouble where they already
@@ -93,7 +94,8 @@ final class SiteHealthTests {
 		$description = '<p>' . esc_html__( 'WordPress cron runs scheduled posts, emails, backups and other background tasks.', 'performant-cron-manager' ) . '</p>';
 		foreach ( $report['checks'] as $check ) {
 			if ( 'pass' !== $check['status'] ) {
-				$description .= $this->problem( (string) $check['label'], (string) $check['cause'], (string) $check['fix'] );
+				$guide        = $check['learn_more'] ?? null;
+				$description .= $this->problem( (string) $check['label'], (string) $check['cause'], (string) $check['fix'], is_string( $guide ) ? $guide : null );
 			}
 		}
 
@@ -123,20 +125,23 @@ final class SiteHealthTests {
 			: sprintf( __( 'These actions should already have run, so the work they do is waiting. The oldest was due %s ago.', 'performant-cron-manager' ), human_time_diff( $oldest, time() ) );
 		$fix = __( 'Action Scheduler runs on WordPress cron, so check "Cron is running" first. Then look at the past-due actions in Cron Manager to see which plugin they belong to.', 'performant-cron-manager' );
 
-		return $this->result( self::PAST_DUE_TEST, 'recommended', $label, $about . $this->problem( '', $cause, $fix ), 'action-scheduler', $link );
+		return $this->result( self::PAST_DUE_TEST, 'recommended', $label, $about . $this->problem( '', $cause, $fix, Guides::PAST_DUE, $label ), 'action-scheduler', $link );
 	}
 
 	/**
-	 * One problem as HTML: label, cause, then fix.
+	 * One problem as HTML: label, cause, fix, then the guide's "Learn more" link.
 	 *
-	 * @param string $label Check label; empty for none.
-	 * @param string $cause What is wrong.
-	 * @param string $fix   What to do.
+	 * @param string      $label Check label; empty for none.
+	 * @param string      $cause What is wrong.
+	 * @param string      $fix   What to do.
+	 * @param string|null $guide Guide URL; null for none.
+	 * @param string      $about What the link is about, when there is no label.
 	 */
-	private function problem( string $label, string $cause, string $fix ): string {
+	private function problem( string $label, string $cause, string $fix, ?string $guide = null, string $about = '' ): string {
 		$html  = '' === $label ? '<p>' : '<p><strong>' . esc_html( $label ) . '</strong><br />';
 		$html .= esc_html( $cause ) . '</p>';
-		return '' === $fix ? $html : $html . '<p>' . esc_html( $fix ) . '</p>';
+		$html .= '' === $fix ? '' : '<p>' . esc_html( $fix ) . '</p>';
+		return null === $guide ? $html : $html . '<p>' . Guides::link( $guide, '' === $label ? $about : $label ) . '</p>';
 	}
 
 	/**

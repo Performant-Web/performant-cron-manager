@@ -17,6 +17,7 @@ Performant Cron Manager is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Diagnosis, Overview and Site Health: a problem with a guide on performantweb.com has a "Learn more" link to it, after the fix. It is an ordinary link; nothing is sent from your site.
 * Overview: when the run log table is missing, a Repair button beside "Run log unavailable: table missing" creates it again, as on the Log tab, and the overview reloads.
 * Events tab: the Owner filter lists each plugin, theme and must-use plugin that has events, with its count, so you can see one plugin's events. Search finds events by their owner's name too ("WooCommerce" finds all of its events), on the screen and in `wp performant-cron events --search`.
 * Site links point to performantweb.com.

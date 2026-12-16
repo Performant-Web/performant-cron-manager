@@ -114,7 +114,9 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 'green', $status['level'] );
 		$this->assertSame( 'Cron ran 3 minutes ago', $status['headline'] );
 		$this->assertNull( $status['top_cause'] );
-		$this->assertStringContainsString( 'Cron ran 3 minutes ago', $this->html( $this->screen() ) );
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'Cron ran 3 minutes ago', $html );
+		$this->assertStringNotContainsString( 'Learn more', $html );
 	}
 
 	public function test_red_names_the_cause_and_fix_when_wp_cron_is_disabled_and_no_tick_for_two_hours(): void {
@@ -136,6 +138,19 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		$html = $this->html( $this->screen() );
 		$this->assertStringContainsString( 'DISABLE_WP_CRON is set in wp-config.php', $html );
 		$this->assertStringContainsString( 'wp-cron.php', $html, 'The fix names the server cron.' );
+		$this->assertMatchesRegularExpression(
+			'#class="perfcron-overview-fix">.*</p>\s*<p class="perfcron-overview-learn-more"><a class="perfcron-learn-more" href="https://performantweb.com/guides/wordpress-cron-explained" aria-label="Learn more: [^"]+">Learn more</a></p>#s',
+			$html,
+			'The link to the mapped guide comes after the fix.'
+		);
+	}
+
+	public function test_red_with_a_cause_that_has_no_guide_shows_no_link(): void {
+		$this->add_check( Result::fail( 'some_plugin_check', 'Theirs', 'cause one', 'fix one' ) );
+
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'fix one', $html );
+		$this->assertStringNotContainsString( 'Learn more', $html );
 	}
 
 	public function test_top_cause_is_the_first_fail_in_registered_order(): void {
