@@ -287,6 +287,25 @@ check_budget() {
 # (wordpress/plugin-check-action): the repo minus .distignore, active in place
 # of the dev copy, with Plugin Check's CLI. Errors fail, warnings only count.
 # The dev copy is re-activated however it ends.
+# The strings' i18n: wp i18n make-pot must give no warning (a placeholder string
+# without a translator comment, a wrong text domain), so wordpress.org's review
+# doesn't find them first (factory WPORG.md).
+check_i18n() {
+	local warnings first
+	if ! in_stack 'runuser -u www-data -- wp help i18n >/dev/null 2>&1' >/dev/null 2>&1; then
+		skip i18n "wp i18n not in this image"
+		return 0
+	fi
+	step i18n i18n.log 'runuser -u www-data -- wp i18n make-pot '"$PLUGIN"' /tmp/perfcron-i18n.pot --slug=performant-cron-manager --domain=performant-cron-manager --exclude=dist,vendor,node_modules,tests,docker,bin'
+	warnings="$(grep -c '^Warning:' "$LOGS/i18n.log" || true)"
+	if [ "$STATUS" = 0 ] && [ "$warnings" = 0 ]; then
+		report PASS i18n "no warnings" "$SECS"
+	else
+		first="$(grep -m1 '^Warning:' "$LOGS/i18n.log" || tail -n1 "$LOGS/i18n.log")"
+		report FAIL i18n "$warnings warning(s); first: ${first:0:120}" "$SECS"
+	fi
+}
+
 check_plugin_check() {
 	local line
 	if ! in_stack 'test -d /var/www/html/wp-content/plugins/plugin-check' >/dev/null 2>&1; then
@@ -302,6 +321,7 @@ check_plugin_check() {
 		rm -rf "$D" && mkdir -p "$D"
 		tar -cf - --exclude-from=.distignore . | tar -C "$D" -xf -
 		chown -R www-data:www-data "$D"
+		w i18n make-pot "$D" "$D/languages/performant-cron-manager.pot" --slug=performant-cron-manager --domain=performant-cron-manager >/dev/null
 		trap "w plugin deactivate plugin-check performant-cron-manager-dist $net --quiet 2>/dev/null; rm -rf $D; w plugin activate performant-cron-manager $net --quiet" EXIT
 		w plugin deactivate performant-cron-manager $net --quiet
 		w plugin activate plugin-check performant-cron-manager-dist $net --quiet
@@ -373,6 +393,7 @@ main() {
 		check_phpunit "PHPUnit" phpunit.log ""
 		check_phpunit "PHPUnit multisite" phpunit-multisite.log "WP_MULTISITE=1"
 		check_budget
+		check_i18n
 		check_plugin_check
 		if [ "$MODE" = gate ]; then check_e2e_changed; else check_e2e; fi
 	else
@@ -399,6 +420,12 @@ main() {
 					echo "${classes[*]}"
 				))::"
 			fi
+		fi
+
+		if grep -qE '^((src|assets)/.*\.(php|js)|performant-cron-manager\.php)$' <<<"$(printf '%s\n' "${changed[@]}")"; then
+			check_i18n
+		else
+			skip i18n "no PHP or JS source changed"
 		fi
 
 		mapfile -t specs < <(printf '%s\n' "${changed[@]}" | grep -E '^tests/e2e/.*\.spec\.ts$' || true)

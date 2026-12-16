@@ -106,11 +106,13 @@ final class SpawnCheck implements Check {
 	 * @param bool                 $cloudflare Whether Cloudflare answered.
 	 */
 	private function firewall( array $details, bool $cloudflare ): Result {
-		$cause = $cloudflare
+		if ( $cloudflare ) {
 			/* translators: %d: HTTP status code. */
-			? sprintf( __( 'Cloudflare answered the site\'s call to its own wp-cron.php with HTTP %d, so cron can\'t start.', 'performant-cron-manager' ), $details['status'] )
+			$cause = sprintf( __( 'Cloudflare answered the site\'s call to its own wp-cron.php with HTTP %d, so cron can\'t start.', 'performant-cron-manager' ), $details['status'] );
+		} else {
 			/* translators: %d: HTTP status code. */
-			: sprintf( __( 'The site\'s call to its own wp-cron.php got HTTP %d: a firewall or security plugin is probably blocking it, so cron can\'t start.', 'performant-cron-manager' ), $details['status'] );
+			$cause = sprintf( __( 'The site\'s call to its own wp-cron.php got HTTP %d: a firewall or security plugin is probably blocking it, so cron can\'t start.', 'performant-cron-manager' ), $details['status'] );
+		}
 		$fix = $cloudflare
 			? __( 'Add a Cloudflare rule that skips security checks for /wp-cron.php, or set up a server cron with this line:', 'performant-cron-manager' )
 			: __( 'Allow /wp-cron.php in your firewall or security plugin (or ask your host), or set up a server cron with this line:', 'performant-cron-manager' );

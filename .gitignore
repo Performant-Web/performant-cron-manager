@@ -2,6 +2,8 @@
 /node_modules/
 /artifacts/
 /dist/
+# The .pot is generated into the built plugin (npm run dist), never committed.
+/languages/
 /playwright-report/
 /test-results/
 /tests/e2e/.auth/

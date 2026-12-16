@@ -121,10 +121,12 @@ final class SiteHealthTests {
 		/* translators: %s: number of actions, already formatted. */
 		$label  = sprintf( _n( '%s Action Scheduler action is past due', '%s Action Scheduler actions are past due', $count, 'performant-cron-manager' ), number_format_i18n( $count ) );
 		$oldest = $this->action_scheduler->oldest_past_due();
-		$cause  = null === $oldest
-			? __( 'These actions should already have run, so the work they do is waiting.', 'performant-cron-manager' )
+		if ( null === $oldest ) {
+			$cause = __( 'These actions should already have run, so the work they do is waiting.', 'performant-cron-manager' );
+		} else {
 			/* translators: %s: how long ago, such as "3 hours". */
-			: sprintf( __( 'These actions should already have run, so the work they do is waiting. The oldest was due %s ago.', 'performant-cron-manager' ), human_time_diff( $oldest, time() ) );
+			$cause = sprintf( __( 'These actions should already have run, so the work they do is waiting. The oldest was due %s ago.', 'performant-cron-manager' ), human_time_diff( $oldest, time() ) );
+		}
 		$fix = __( 'Action Scheduler runs on WordPress cron, so check "Cron is running" first. Then look at the past-due actions in Cron Manager to see which plugin they belong to.', 'performant-cron-manager' );
 
 		return $this->result( self::PAST_DUE_TEST, 'recommended', $label, $about . $this->problem( '', $cause, $fix, Guides::PAST_DUE, $label ), 'action-scheduler', $link );

@@ -29,7 +29,11 @@ final class Format {
 	 */
 	public static function relative( int $timestamp, int $now ): string {
 		$distance = human_time_diff( $now, $timestamp );
+		if ( $timestamp <= $now ) {
+			/* translators: %s: time span such as "5 minutes". */
+			return sprintf( __( '%s ago', 'performant-cron-manager' ), $distance );
+		}
 		/* translators: %s: time span such as "5 minutes". */
-		return $timestamp <= $now ? sprintf( __( '%s ago', 'performant-cron-manager' ), $distance ) : sprintf( __( 'in %s', 'performant-cron-manager' ), $distance );
+		return sprintf( __( 'in %s', 'performant-cron-manager' ), $distance );
 	}
 }
