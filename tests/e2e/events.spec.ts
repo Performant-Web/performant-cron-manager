@@ -1,5 +1,5 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
-import { clearDebugLog, e2eEvents, ourLogLines, readDebugLog } from './utils/debug-log';
+import { clearDebugLog, e2eEvents, e2eLastRun, ourLogLines, readDebugLog } from './utils/debug-log';
 
 // SPEC §8 F2 and §9 Admin UI: the Events screen lists events with owner and status,
 // filters by owner and status, searches hooks, and has empty, loading and error states.
@@ -75,6 +75,27 @@ test.describe( 'Events screen', () => {
 		await page.getByRole( 'button', { name: 'Filter' } ).click();
 		await expect( rows ).toHaveCount( 0 );
 		await expect( page.getByRole( 'status' ) ).toHaveText( 'No events match these filters.' );
+	} );
+
+	// #233: the Owner filter offers each plugin with events, and search covers the owner's name.
+	test( 'filters by one plugin, and finds a plugin\'s events by its name', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const rows = page.locator( '#perfcron-events tbody tr' );
+		const owner = page.getByLabel( 'Owner' );
+		const ours = owner.locator( 'optgroup[label="Plugins"] option[value="plugin:performant-cron-manager"]' );
+		await expect( ours ).toHaveText( /^Plugin: Performant Cron Manager \(\d+\)$/ );
+
+		await owner.selectOption( 'plugin:performant-cron-manager' );
+		await expect( rows.filter( { hasText: 'perfcron_prune_log' } ) ).toBeVisible();
+		await expect( rows.filter( { hasNotText: 'Plugin: Performant Cron Manager' } ) ).toHaveCount( 0 );
+		await expect( rows.filter( { hasText: 'wp_version_check' } ) ).toHaveCount( 0 );
+		await expect( owner ).toHaveValue( 'plugin:performant-cron-manager' );
+
+		await owner.selectOption( '' );
+		await page.getByLabel( 'Search hooks' ).fill( 'performant cron' );
+		await page.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( rows.filter( { hasText: 'perfcron_check_stopped' } ) ).toBeVisible();
+		await expect( rows.filter( { hasNotText: 'Plugin: Performant Cron Manager' } ) ).toHaveCount( 0 );
 	} );
 
 	// #226: a core hook a plugin also hooks stays core's, so it keeps the core confirmation.
@@ -167,5 +188,23 @@ test.describe( 'Events screen', () => {
 			return result.violations.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
 		} );
 		expect( violations ).toEqual( [] );
+	} );
+
+	test( 'shows each event\'s last run: Failed with the error\'s first line, or a dash (#234)', async ( { admin, page } ) => {
+		e2eLastRun( 'add' );
+		try {
+			await admin.visitAdminPage( SCREEN );
+			await expect( page.getByRole( 'columnheader', { name: 'Last run' } ) ).toBeVisible();
+			const failed = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_last_failed' } ).locator( 'td' ).nth( 6 );
+			await expect( failed ).toContainText( 'Failed' );
+			await expect( failed ).toContainText( 'Uncaught Exception: e2e boom (thing.php:12)' );
+			await expect( failed ).not.toContainText( 'Stack trace' );
+			await expect( failed.locator( '.dashicons-warning' ) ).toHaveCount( 1 );
+
+			const never = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } ).locator( 'td' ).nth( 6 );
+			await expect( never ).toContainText( '—' );
+		} finally {
+			e2eLastRun( 'remove' );
+		}
 	} );
 } );

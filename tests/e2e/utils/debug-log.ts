@@ -65,6 +65,11 @@ export function e2eRunNow( action: 'add' | 'block' | 'unblock' | 'remove' | 'lis
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/run-now.php ${ action }` );
 }
 
+/** Test-only overdue event whose last logged run failed (#234, tests/e2e/fixtures/last-run.php). */
+export function e2eLastRun( action: 'add' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/last-run.php ${ action }` );
+}
+
 /** Test-only orphaned events for the Remove spec (tests/e2e/fixtures/remove.php). Returns what it prints. */
 export function e2eRemove( action: 'add' | 'remove' | 'list' | 'drop-once' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/remove.php ${ action }` );

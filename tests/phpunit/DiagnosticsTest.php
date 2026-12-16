@@ -104,9 +104,31 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		return explode( "\n", explode( "\n\n", $parts[1], 2 )[0] );
 	}
 
+	/**
+	 * The Cron section lines a fresh StatusReport gives now.
+	 *
+	 * @return string[]
+	 */
+	private function expected_cron_lines(): array {
+		$fields = ( new StatusReport( new CronReader(), new OwnerResolver(), $this->log() ) )->build()['fields'];
+		$lines  = array();
+		foreach ( $fields as $key => $value ) {
+			if ( is_bool( $value ) ) {
+				$value = $value ? 'yes' : 'no';
+			} elseif ( is_array( $value ) ) {
+				$value = implode( ', ', $value );
+			}
+			$lines[] = $key . ': ' . ( null === $value || '' === $value ? 'none' : $value );
+		}
+		return $lines;
+	}
+
 	public function test_sections_are_in_order_and_cron_matches_status_report(): void {
 		wp_schedule_single_event( time() + 300, 'perfcron_diag_event' );
-		$text = $this->text();
+		// Each build reads time() once; the block's own read lies between these two, so it matches one of them (#254).
+		$before = $this->expected_cron_lines();
+		$text   = $this->text();
+		$after  = $this->expected_cron_lines();
 
 		$positions = array_map( static fn( string $title ) => strpos( $text, "\n-- {$title} --\n" ), self::SECTIONS );
 		$this->assertNotContains( false, $positions );
@@ -114,17 +136,12 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		sort( $sorted );
 		$this->assertSame( $sorted, $positions );
 
-		$fields   = ( new StatusReport( new CronReader(), new OwnerResolver(), $this->log() ) )->build()['fields'];
-		$expected = array();
-		foreach ( $fields as $key => $value ) {
-			if ( is_bool( $value ) ) {
-				$value = $value ? 'yes' : 'no';
-			} elseif ( is_array( $value ) ) {
-				$value = implode( ', ', $value );
-			}
-			$expected[] = $key . ': ' . ( null === $value || '' === $value ? 'none' : $value );
-		}
-		$this->assertSame( $expected, $this->section( $text, 'Cron' ) );
+		$section = $this->section( $text, 'Cron' );
+		$this->assertContains(
+			$section,
+			array( $before, $after ),
+			"Cron section:\n" . implode( "\n", $section ) . "\n\nStatusReport before:\n" . implode( "\n", $before ) . "\n\nStatusReport after:\n" . implode( "\n", $after )
+		);
 	}
 
 	public function test_settings_never_print_the_alert_email(): void {

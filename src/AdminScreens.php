@@ -72,7 +72,7 @@ final class AdminScreens {
 		$base = plugins_url( 'assets/', PERFCRON_FILE );
 		wp_enqueue_style( self::SCRIPT, $base . 'events.css', array(), PERFCRON_VERSION );
 		if ( 'overview' === $this->current_tab() ) {
-			return; // Server-rendered: no script.
+			return; // Server-rendered: no script, except Repair's while the run log table is missing (OverviewScreen).
 		}
 		wp_register_script( self::TABLE_SCRIPT, $base . 'table.js', array( 'wp-api-fetch' ), PERFCRON_VERSION, true );
 		$scripts = array(
@@ -235,6 +235,7 @@ final class AdminScreens {
 			__( 'Next run', 'performant-cron-manager' ),
 			__( 'Arguments', 'performant-cron-manager' ),
 			__( 'Status', 'performant-cron-manager' ),
+			__( 'Last run', 'performant-cron-manager' ),
 			__( 'Actions', 'performant-cron-manager' ),
 		);
 		?>
@@ -322,6 +323,12 @@ final class AdminScreens {
 			'next'            => __( 'Next page', 'performant-cron-manager' ),
 			/* translators: 1: current page, 2: number of pages. */
 			'pageOf'          => __( 'Page %1$d of %2$d', 'performant-cron-manager' ),
+			// The Last run column (#234), as on the Log tab.
+			'lastRunFailed'   => __( 'Failed', 'performant-cron-manager' ),
+			'lastRunOk'       => __( 'Succeeded', 'performant-cron-manager' ),
+			'lastRunSkipped'  => __( 'Skipped (paused)', 'performant-cron-manager' ),
+			'lastNoHandler'   => __( 'No handler', 'performant-cron-manager' ),
+			'lastRunNone'     => __( 'No run logged', 'performant-cron-manager' ),
 		);
 	}
 

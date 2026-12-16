@@ -1,5 +1,6 @@
 import { request, type FullConfig } from '@playwright/test';
 import { RequestUtils } from '@wordpress/e2e-test-utils-playwright';
+import { e2eTextdomain, wpCli } from './utils/debug-log';
 
 // Log in once as the administrator (wp-stack's account in CI, see playwright.config.ts;
 // admin / password in plain wp-env) and save the session for every test.
@@ -11,4 +12,43 @@ export default async function globalSetup( config: FullConfig ) {
 	} );
 	await requestUtils.setupRest();
 	await requestContext.dispose();
+	resetToEnglish();
+}
+
+type TextdomainState = { locale: string; corePack: boolean; translation: boolean };
+
+/** Run a reset step; a failure stops the run here, with WP-CLI's output, instead of failing unrelated specs later. */
+function step< T >( name: string, run: () => T ): T {
+	try {
+		return run();
+	} catch ( error ) {
+		const output = ( error as { stdout?: string } ).stdout ?? '';
+		throw new Error( `global-setup: ${ name } failed. ${ output.trim() } ${ String( error ) }` );
+	}
+}
+
+/**
+ * The safety net for a killed textdomain.spec run (QUALITY §8.1): its afterAll puts the site back to
+ * English, but a run killed while the site is German leaves de_DE and core's German pack behind, and
+ * smoke and events then fail on German text. Every step is a no-op on a clean English site.
+ */
+function resetToEnglish(): void {
+	const started = Date.now();
+	const state = (): TextdomainState => JSON.parse( step( 'textdomain state', () => e2eTextdomain( 'state' ) ) );
+	const before = state();
+	step( 'textdomain early-off', () => e2eTextdomain( 'early-off' ) );
+	step( 'textdomain locale-off', () => e2eTextdomain( 'locale-off' ) );
+	let uninstallOutput = '';
+	if ( before.corePack ) {
+		uninstallOutput = step( 'language core uninstall de_DE', () => wpCli( 'language core uninstall de_DE 2>&1' ) );
+	}
+	const after = state();
+	if ( after.locale !== 'en_US' || after.translation || after.corePack ) {
+		throw new Error( `global-setup: the tests site is not back to English: ${ JSON.stringify( after ) }. ${ uninstallOutput.trim() }` );
+	}
+	const changed = before.locale !== 'en_US' || before.translation || before.corePack;
+	// eslint-disable-next-line no-console
+	console.log(
+		`global-setup: site language ${ changed ? `reset to English from ${ JSON.stringify( before ) }` : 'already English' } (${ Date.now() - started } ms)`
+	);
 }

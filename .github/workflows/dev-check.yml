@@ -40,10 +40,13 @@ jobs:
         if: steps.plan.outputs.docs-only == 'true'
         run: echo "Docs-only pull request." | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Two commits: HEAD^1 is the base (a pull request's merge commit, or the
+      # commit before a push), which is what bin/check --gate compares with.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.plan.outputs.docs-only != 'true'
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Get the images
         if: steps.plan.outputs.docs-only != 'true'
@@ -53,12 +56,14 @@ jobs:
         if: steps.plan.outputs.docs-only != 'true'
         run: bin/dev up
 
-      - name: bin/check --full
+      # Before the first release (factory DECISIONS row 111): the gate, a few
+      # minutes. Every Playwright spec runs nightly (dev-nightly.yml), not here.
+      - name: bin/check --gate
         if: steps.plan.outputs.docs-only != 'true'
         run: |
           set -o pipefail
-          bin/check --full | tee /tmp/check.txt
-          { echo '### bin/check --full'; echo; echo '```'; cat /tmp/check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          bin/check --gate --base HEAD^1 | tee /tmp/check.txt
+          { echo '### bin/check --gate'; echo; echo '```'; cat /tmp/check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stack output on failure
         if: failure() && steps.plan.outputs.docs-only != 'true'

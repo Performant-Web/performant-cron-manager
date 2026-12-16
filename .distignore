@@ -40,3 +40,6 @@ docker
 _factory/
 .env
 .env.*
+
+# The wordpress.org assets (screenshots); the release job copies them to SVN assets/, not into the zip (#160).
+.wordpress-org

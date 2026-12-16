@@ -67,9 +67,33 @@
 			timeCell( event.next_run, event.next_run_relative, event.next_run_local ),
 			args( event ),
 			el( 'td', badge( event.status ) ),
+			lastRun( event.last_run ),
 			actions( event )
 		);
 		return tr;
+	}
+
+	// #234: the hook's latest logged run, in words and an icon, never colour alone.
+	function lastRun( run ) {
+		if ( ! run ) {
+			const none = el( 'td', '—', 'perfcron-muted' );
+			none.append( el( 'span', text.lastRunNone, 'screen-reader-text' ) );
+			return none;
+		}
+		const cell = el( 'td' );
+		cell.dataset.lastRun = run.status;
+		if ( run.status === 'failed' ) {
+			const icon = el( 'span', null, 'dashicons dashicons-warning' );
+			icon.setAttribute( 'aria-hidden', 'true' );
+			cell.append( icon, ' ', el( 'strong', text.lastRunFailed ) );
+			if ( run.error_first_line ) {
+				cell.append( el( 'br' ), el( 'span', run.error_first_line, 'perfcron-error' ) );
+			}
+			return cell;
+		}
+		const labels = { ok: text.lastRunOk, skipped: text.lastRunSkipped, no_handler: text.lastNoHandler };
+		cell.append( labels[ run.status ] || run.status );
+		return cell;
 	}
 
 	function badge( status ) {
@@ -182,8 +206,9 @@
 			if ( answer.context === 'run_now_inline' ) {
 				result.append( ' ', withDiagnosisLink( answer.message ) );
 			}
-		} else if ( answer.status === 'unknown' ) {
-			result.append( answer.message );
+		} else if ( answer.status === 'unknown' || answer.status === 'no_handler' ) {
+			// No handler is not a failure (#232): its error says nothing handles the event.
+			result.append( answer.error || answer.message );
 		} else {
 			showFailure( result, format( text.failed, answer.error || answer.message ) );
 			return;
@@ -346,5 +371,39 @@
 		} );
 	}
 
-	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ] } );
+	// #233: under each type in the Owner select, one entry per plugin, theme or mu-plugin that has
+	// events (`plugin:<slug>`), from the response's `owners`. The type's own option names the group.
+	const ownerSelect = form.elements.namedItem( 'owner' );
+	let wantedOwner = new URLSearchParams( window.location.search ).get( 'owner' ) || '';
+	function showOwners( result ) {
+		if ( ! ownerSelect || ! Array.isArray( result.owners ) ) {
+			return;
+		}
+		const fromUrl = wantedOwner && wantedOwner !== ownerSelect.value;
+		const selected = wantedOwner || ownerSelect.value;
+		wantedOwner = '';
+		ownerSelect.querySelectorAll( 'optgroup' ).forEach( ( group ) => group.remove() );
+		const groups = {};
+		result.owners.forEach( ( owner ) => {
+			const type = String( owner.value ).split( ':' )[ 0 ];
+			if ( ! groups[ type ] ) {
+				const typeOption = ownerSelect.querySelector( 'option[value="' + type + '"]' );
+				groups[ type ] = el( 'optgroup' );
+				groups[ type ].label = typeOption ? typeOption.textContent : type;
+				ownerSelect.append( groups[ type ] );
+			}
+			const option = el( 'option', owner.label + ' (' + owner.count + ')' );
+			option.value = owner.value;
+			groups[ type ].append( option );
+		} );
+		ownerSelect.value = selected;
+		if ( ownerSelect.value !== selected ) {
+			ownerSelect.value = '';
+		} else if ( fromUrl ) {
+			// A link's `&owner=plugin:<slug>` had no option until now: load the list filtered.
+			ownerSelect.dispatchEvent( new Event( 'change' ) );
+		}
+	}
+
+	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult: showOwners } );
 } )();

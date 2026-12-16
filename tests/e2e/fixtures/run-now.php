@@ -46,8 +46,8 @@ if ( 'add' === $perfcron_e2e_action ) {
 	$perfcron_e2e_next = time() + HOUR_IN_SECONDS;
 	wp_schedule_event( $perfcron_e2e_next, 'hourly', 'perfcron_e2e_run_ok' );
 	wp_schedule_single_event( $perfcron_e2e_next, 'perfcron_e2e_run_throws' );
-	if ( ! wp_next_scheduled( 'wp_version_check' ) ) {
-		wp_schedule_event( $perfcron_e2e_next, 'twicedaily', 'wp_version_check' );
+	if ( ! wp_next_scheduled( 'wp_scheduled_delete' ) ) {
+		wp_schedule_event( $perfcron_e2e_next, 'daily', 'wp_scheduled_delete' );
 	}
 	echo (int) $perfcron_e2e_next;
 }

@@ -15,6 +15,9 @@ final class CronReader {
 	// Default for the perfcron_overdue_grace filter, in seconds.
 	private const OVERDUE_GRACE = 600;
 
+	// Owner types the Events filter can narrow to one owner of (#233), in the select's order.
+	public const OWNER_TYPES = array( 'plugin', 'theme', 'mu-plugin' );
+
 	/**
 	 * Key used in perfcron_paused_hooks for one event (hook + args hash, SPEC §9).
 	 *
@@ -78,26 +81,98 @@ final class CronReader {
 	 * @param OwnerResolver $owners Owner resolver.
 	 * @param int           $now    Current Unix time.
 	 * @param string        $status Only this status ('' for all).
-	 * @param string        $owner  Only this owner type ('' for all).
-	 * @param string        $search Only hooks containing this, case-insensitive ('' for all).
+	 * @param string        $owner  Only this owner: a type, or `<type>:<slug>` for one plugin or theme ('' for all).
+	 * @param string        $search Only events whose hook or owner label contains this, case-insensitive ('' for all).
 	 * @return array<int, array{key: string, hook: string, args: array<int|string, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool, owner: array{type: string, slug: string, label: string, also: list<string>}, status: string}>
 	 */
 	public function matching( OwnerResolver $owners, int $now, string $status = '', string $owner = '', string $search = '' ): array {
+		return self::filter( $this->described( $owners, $now ), $status, $owner, $search );
+	}
+
+	/**
+	 * Every event with its owner and status, soonest first, unfiltered.
+	 *
+	 * @param OwnerResolver $owners Owner resolver.
+	 * @param int           $now    Current Unix time.
+	 * @return array<int, array{key: string, hook: string, args: array<int|string, mixed>, schedule: string|false, interval: int|null, timestamp: int, paused: bool, owner: array{type: string, slug: string, label: string, also: list<string>}, status: string}>
+	 */
+	public function described( OwnerResolver $owners, int $now ): array {
+		$grace  = self::overdue_grace();
+		$events = $this->events();
+		foreach ( $events as $i => $event ) {
+			$owner                  = $owners->resolve( $event['hook'] );
+			$events[ $i ]['owner']  = $owner;
+			$events[ $i ]['status'] = self::status( $event['paused'], $owner['type'], $event['timestamp'], $now, $grace );
+		}
+		return $events;
+	}
+
+	/**
+	 * The events from described() that match every filter given (see matching()).
+	 *
+	 * @template T of array{hook: string, owner: array{type: string, slug: string, label: string, also: list<string>}, status: string}
+	 * @param array<int, T> $events Events with owner and status.
+	 * @param string        $status Only this status ('' for all).
+	 * @param string        $owner  Only this owner type, or `<type>:<slug>` ('' for all).
+	 * @param string        $search Only hooks or owner labels containing this ('' for all).
+	 * @return array<int, T>
+	 */
+	public static function filter( array $events, string $status = '', string $owner = '', string $search = '' ): array {
 		$search  = strtolower( trim( $search ) );
-		$grace   = self::overdue_grace();
 		$matches = array();
-		foreach ( $this->events() as $event ) {
-			if ( '' !== $search && ! str_contains( strtolower( $event['hook'] ), $search ) ) {
+		foreach ( $events as $event ) {
+			if ( '' !== $search && ! str_contains( strtolower( $event['hook'] ), $search ) && ! str_contains( strtolower( $event['owner']['label'] ), $search ) ) {
 				continue;
 			}
-			$event['owner']  = $owners->resolve( $event['hook'] );
-			$event['status'] = self::status( $event['paused'], $event['owner']['type'], $event['timestamp'], $now, $grace );
-			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && $owner !== $event['owner']['type'] ) ) {
+			if ( ( '' !== $status && $status !== $event['status'] ) || ( '' !== $owner && ! self::owned_by( $event['owner'], $owner ) ) ) {
 				continue;
 			}
 			$matches[] = $event;
 		}
 		return $matches;
+	}
+
+	/**
+	 * Each plugin, theme and mu-plugin that owns events, with its count, for the owner filter (#233).
+	 * Sorted by type, then label.
+	 *
+	 * @param array<int, array{owner: array{type: string, slug: string, label: string, also: list<string>}}> $events Events from described().
+	 * @return list<array{value: string, type: string, label: string, count: int}>
+	 */
+	public static function owners( array $events ): array {
+		$owners = array();
+		foreach ( $events as $event ) {
+			$owner = $event['owner'];
+			if ( '' === $owner['slug'] || ! in_array( $owner['type'], self::OWNER_TYPES, true ) ) {
+				continue;
+			}
+			$value = $owner['type'] . ':' . $owner['slug'];
+			if ( ! isset( $owners[ $value ] ) ) {
+				$owners[ $value ] = array(
+					'value' => $value,
+					'type'  => $owner['type'],
+					'label' => $owner['label'],
+					'count' => 0,
+				);
+			}
+			++$owners[ $value ]['count'];
+		}
+		$owners = array_values( $owners );
+		usort(
+			$owners,
+			static fn( array $a, array $b ) => array( array_search( $a['type'], self::OWNER_TYPES, true ), strtolower( $a['label'] ) ) <=> array( array_search( $b['type'], self::OWNER_TYPES, true ), strtolower( $b['label'] ) )
+		);
+		return $owners;
+	}
+
+	/**
+	 * Whether an owner matches a filter value: its type, or `<type>:<slug>`.
+	 *
+	 * @param array{type: string, slug: string} $owner  Owner from OwnerResolver.
+	 * @param string                            $filter Filter value.
+	 */
+	private static function owned_by( array $owner, string $filter ): bool {
+		return str_contains( $filter, ':' ) ? $filter === $owner['type'] . ':' . $owner['slug'] : $filter === $owner['type'];
 	}
 
 	/**

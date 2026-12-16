@@ -51,6 +51,8 @@ class OverviewScreenTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		remove_all_filters( 'perfcron_diagnosis_checks' );
+		remove_all_actions( 'perfcron_test_late' );
+		wp_dequeue_script( OverviewScreen::REPAIR_SCRIPT );
 		parent::tear_down();
 		$this->log->drop_table();
 		delete_transient( RunLog::FAILURE_TRANSIENT ); // After the commit, so the rollback can't bring it back.
@@ -308,5 +310,96 @@ class OverviewScreenTest extends WP_UnitTestCase {
 
 		$this->add_check( Result::fail( 'a_fail', 'Fail', 'cause', 'fix' ) );
 		$this->assertStringContainsString( $link, $this->html( $this->screen() ) );
+	}
+
+	/**
+	 * #234: amber lists each reason, one line each: the warn check with its cause and fix, then the counts.
+	 */
+	public function test_amber_lists_a_warn_check_and_two_overdue_events(): void {
+		$this->add_check( Result::warn( 'a_warning', 'Warn', 'Loopback is slow', 'Ask your host' ) );
+		add_action( 'perfcron_test_late', '__return_null' ); // Handled, so overdue rather than orphaned.
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_late', array( 1 ) );
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_late', array( 2 ) );
+
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 'amber', $status['level'] );
+		$this->assertSame(
+			array(
+				array(
+					'text' => 'Loopback is slow',
+					'fix'  => 'Ask your host',
+				),
+				array(
+					'text' => '2 WP-Cron events past due',
+					'fix'  => null,
+				),
+			),
+			$status['reasons']
+		);
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( '<ul class="perfcron-overview-reasons"><li>Loopback is slow <strong>Fix:</strong> Ask your host</li><li>2 WP-Cron events past due</li></ul>', $html );
+	}
+
+	public function test_green_lists_no_reasons(): void {
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 'green', $status['level'] );
+		$this->assertSame( array(), $status['reasons'] );
+		$this->assertStringNotContainsString( 'perfcron-overview-reasons', $this->html( $this->screen() ) );
+	}
+
+	/**
+	 * SPEC §8 F6: a missing table shows Repair on the overview, calling POST /log/repair; only
+	 * then does the overview load a script.
+	 */
+	public function test_missing_run_log_offers_repair_and_loads_its_script(): void {
+		$this->log->drop_table();
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'id="perfcron-log-repair"', $html );
+		$this->assertStringContainsString( 'data-path="/performant-cron/v1/log/repair"', $html );
+		$this->assertStringContainsString( '>Repair</button>', $html );
+		$this->assertTrue( wp_script_is( OverviewScreen::REPAIR_SCRIPT, 'enqueued' ) );
+	}
+
+	public function test_present_run_log_has_no_repair_and_no_script(): void {
+		$html = $this->html( $this->screen() );
+		$this->assertStringNotContainsString( 'perfcron-log-repair', $html );
+		$this->assertFalse( wp_script_is( OverviewScreen::REPAIR_SCRIPT, 'enqueued' ) );
+	}
+
+	public function test_amber_lists_a_missing_run_log(): void {
+		$this->log->drop_table();
+		$this->assertContains(
+			array(
+				'text' => 'Run log unavailable: table missing',
+				'fix'  => null,
+			),
+			$this->screen()->status( time() )['reasons']
+		);
+	}
+
+	/**
+	 * #234: a non-zero count links to the view behind it; a zero count stays plain text.
+	 */
+	public function test_non_zero_counts_link_to_their_view_and_zero_counts_do_not(): void {
+		add_action( 'perfcron_test_late', '__return_null' ); // Handled, so overdue rather than orphaned.
+		wp_schedule_single_event( time() - HOUR_IN_SECONDS, 'perfcron_test_late' );
+		$this->log_row( 'failed', time() - HOUR_IN_SECONDS );
+		$base = admin_url( 'tools.php?page=performant-cron-manager' );
+
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( '<dt><a href="' . esc_url( $base . '&tab=events&status=overdue' ) . '">WP-Cron events past due</a></dt>', $html );
+		$this->assertStringContainsString( '<dt><a href="' . esc_url( $base . '&tab=log&status=failed' ) . '">WP-Cron runs failed in the last 24 hours</a></dt>', $html );
+
+		_set_cron_array( array() );
+		$this->log->drop_table();
+		$this->log->create_table();
+		$this->assertStringContainsString( '<dt>WP-Cron events past due</dt>', $this->html( $this->screen() ) );
+		$this->assertStringNotContainsString( 'status=failed', $this->html( $this->screen() ) );
+	}
+
+	public function test_action_scheduler_counts_link_to_their_lists(): void {
+		as_schedule_single_action( time() - HOUR_IN_SECONDS, 'perfcron_test_as_late', array( wp_rand() ), 'perfcron-test' );
+		$html = $this->html( $this->screen( true ) );
+		$this->assertStringContainsString( esc_url( admin_url( 'tools.php?page=performant-cron-manager&tab=as&status=past-due' ) ), $html );
 	}
 }

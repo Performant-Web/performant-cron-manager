@@ -8,6 +8,8 @@
 namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\CronReader;
+use Performant\CronManager\EventActions;
 use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\TickRecorder;
 use WP_UnitTestCase;
@@ -287,6 +289,58 @@ class TickRecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * #232: a due hook nothing handles is logged as no_handler with the reason, and isn't a failure.
+	 */
+	public function test_a_hook_nothing_handles_logs_no_handler_not_a_failure(): void {
+		$failed = did_action( 'perfcron_event_failed' );
+		wp_schedule_single_event( time() - 60, 'perfcron_test_orphan' );
+		add_filter( 'wp_doing_cron', '__return_true' );
+
+		$this->recorder->watch_due_hooks();
+		do_action( 'perfcron_test_orphan' );
+		$this->recorder->write( null );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'no_handler', $rows[0]['status'] );
+		$this->assertSame( 'Nothing handles this event: no plugin or theme added a callback.', $rows[0]['error'] );
+		$this->assertSame( $failed, did_action( 'perfcron_event_failed' ), 'No handler is not a failure.' );
+	}
+
+	/**
+	 * #232: a callback a plugin adds only during the cron request counts, whether before or after the bookends.
+	 */
+	public function test_a_callback_added_during_the_cron_request_logs_ok(): void {
+		add_filter( 'wp_doing_cron', '__return_true' );
+		add_action( 'perfcron_test_cron_only', '__return_null', 10, 0 );
+		$this->recorder->watch( array( 'perfcron_test_cron_only', 'perfcron_test_late' ) );
+		// Added after watch(), as by an earlier hook in the same tick.
+		add_action( 'perfcron_test_late', '__return_null', 10, 0 );
+
+		do_action( 'perfcron_test_cron_only' );
+		do_action( 'perfcron_test_late' );
+		$this->recorder->write( null );
+
+		$this->assertSame( array( 'ok', 'ok' ), wp_list_pluck( $this->log->recent(), 'status' ) );
+	}
+
+	/**
+	 * #232: a paused hook is still logged as skipped, even when nothing handles it.
+	 */
+	public function test_a_paused_hook_nothing_handles_still_logs_skipped(): void {
+		add_filter( 'wp_doing_cron', '__return_true' );
+		update_option( EventActions::PAUSED_OPTION, array( CronReader::pause_key( 'perfcron_test_paused_orphan', array() ) ) );
+
+		$this->recorder->watch( array( 'perfcron_test_paused_orphan' ) );
+		do_action_ref_array( 'perfcron_test_paused_orphan', array() ); // As wp-cron.php fires it: no arguments.
+		$this->recorder->write( null );
+
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'skipped', $rows[0]['status'] );
+	}
+
+	/**
 	 * A hook handled by another plugin keeps that plugin's slug (Action Scheduler, as the test bootstrap loads it).
 	 */
 	public function test_a_hook_of_another_plugin_keeps_its_slug(): void {
@@ -379,6 +433,8 @@ class TickRecorderTest extends WP_UnitTestCase {
 		$hooks    = array();
 		for ( $i = 0; $i < 20; $i++ ) {
 			$hooks[] = 'perfcron_test_many_' . $i;
+			// Each has a handler, so the first 19 log ok rather than no_handler (#232).
+			add_action( $hooks[ $i ], '__return_null', 10, 0 );
 		}
 		add_action(
 			$hooks[19],

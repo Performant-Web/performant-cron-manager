@@ -16,6 +16,10 @@ if ( process.env.WP_STACK_DIR ) {
 	process.env.WP_PASSWORD = tests.users.administrator.password;
 }
 
+// The wordpress.org screenshots (tests/e2e/screenshots.spec.ts, #160) write files into the repo, so
+// they run only when asked for: `--grep @screenshots`, or the spec named on the command line.
+const wantsScreenshots = process.argv.some( ( arg ) => arg.includes( '@screenshots' ) || arg.includes( 'screenshots.spec' ) );
+
 const baseURL = process.env.WP_BASE_URL || 'http://localhost:8889';
 
 // Google Chrome stable by default. bin/check runs inside the dev image, which has
@@ -30,6 +34,7 @@ export default defineConfig( {
 		? [ [ 'github' ], [ 'list' ], [ 'html', { open: 'never', outputFolder: path.join( process.env.WP_ARTIFACTS_PATH, 'playwright-report' ) } ] ]
 		: [ [ 'list' ] ],
 	forbidOnly: !! process.env.CI,
+	grepInvert: wantsScreenshots ? undefined : /@screenshots/,
 	workers: 1,
 	retries: process.env.CI ? 1 : 0,
 	timeout: 100_000,

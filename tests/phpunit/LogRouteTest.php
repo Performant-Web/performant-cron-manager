@@ -70,14 +70,16 @@ class LogRouteTest extends WP_UnitTestCase {
 	 * @param string $hook   Hook.
 	 * @param string $status Status.
 	 * @param int    $ago    Seconds ago.
+	 * @return int The started_at timestamp written, so a test compares against it, not a second time() read.
 	 */
-	private function add( string $hook, string $status, int $ago ): void {
+	private function add( string $hook, string $status, int $ago ): int {
+		$started_at = time() - $ago;
 		$this->log->record(
 			array(
 				'run_id'      => 'abcdef0123456789',
 				'hook'        => $hook,
 				'owner'       => 'my-plugin',
-				'started_at'  => gmdate( 'Y-m-d H:i:s', time() - $ago ),
+				'started_at'  => gmdate( 'Y-m-d H:i:s', $started_at ),
 				'duration_ms' => 15,
 				'peak_mem_kb' => 4096,
 				'status'      => $status,
@@ -85,11 +87,12 @@ class LogRouteTest extends WP_UnitTestCase {
 				'context'     => 'cron',
 			)
 		);
+		return $started_at;
 	}
 
 	public function test_lists_newest_runs_first_with_paging(): void {
 		$this->add( 'old_hook', 'ok', 600 );
-		$this->add( 'new_hook', 'failed', 60 );
+		$written = $this->add( 'new_hook', 'failed', 60 );
 
 		$response = $this->get( array( 'per_page' => 1 ) );
 
@@ -107,7 +110,7 @@ class LogRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 4096, $run['peak_mem_kb'] );
 		$this->assertSame( 'cron', $run['context'] );
 		$this->assertSame( 'my-plugin', $run['owner'] );
-		$this->assertSame( time() - 60, $run['started_at'], '', 2 );
+		$this->assertSame( $written, $run['started_at'] );
 		$this->assertNotEmpty( $run['started_at_local'] );
 		$this->assertNotEmpty( $run['started_at_relative'] );
 
@@ -134,6 +137,20 @@ class LogRouteTest extends WP_UnitTestCase {
 
 		$this->assertSame( 1, $data['total'] );
 		$this->assertSame( array( 'a_hook' ), array_column( $data['runs'], 'hook' ) );
+	}
+
+	/**
+	 * #232: a no-handler run can be filtered for, and is not counted as a failure.
+	 */
+	public function test_filters_by_no_handler_which_is_not_a_failure(): void {
+		$this->add( 'orphan_hook', 'no_handler', 60 );
+		$this->add( 'a_hook', 'ok', 120 );
+
+		$data = $this->get( array( 'status' => 'no_handler' ) )->get_data();
+
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame( array( 'orphan_hook' ), array_column( $data['runs'], 'hook' ) );
+		$this->assertSame( 0, $this->log->failures_since( time() - HOUR_IN_SECONDS ) );
 	}
 
 	public function test_missing_table_says_unavailable(): void {

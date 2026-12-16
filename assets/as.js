@@ -131,4 +131,13 @@
 	}
 
 	Object.keys( data.lists ).forEach( wire );
+
+	// #234: the Overview's counts link here with `&status=past-due` or `&status=failed`: go to that list.
+	const wanted = new URLSearchParams( window.location.search ).get( 'status' );
+	const heading = wanted && data.lists[ wanted ] && document.getElementById( 'perfcron-as-' + wanted + '-title' );
+	if ( heading ) {
+		heading.tabIndex = -1;
+		heading.scrollIntoView();
+		heading.focus( { preventScroll: true } );
+	}
 } )();

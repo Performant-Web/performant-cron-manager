@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager\Tests\Core;
 
+use Performant\CronManager\Core\RunLog\LastFailure;
 use Performant\CronManager\Core\RunLog\RunLog;
 use WP_UnitTestCase;
 
@@ -321,9 +322,7 @@ class RunLogTest extends WP_UnitTestCase {
 	 * real failure can't reliably exceed 500: the long message goes in directly.
 	 */
 	public function test_stored_error_is_cut_to_500_characters(): void {
-		$remember = new \ReflectionMethod( RunLog::class, 'remember_failure' );
-		$remember->setAccessible( true );
-		$remember->invoke( $this->log, 'write', str_repeat( 'é', 900 ) );
+		( new LastFailure() )->remember( 'write', str_repeat( 'é', 900 ) );
 		$this->assertSame( str_repeat( 'é', 500 ), $this->log->last_failure()['error'] ?? null );
 	}
 
@@ -471,7 +470,8 @@ class RunLogTest extends WP_UnitTestCase {
 	 * #186: each cron request's start since a time, oldest first, once per run_id; other contexts are not ticks.
 	 */
 	public function test_cron_ticks_since_lists_each_cron_run_once_oldest_first(): void {
-		$at   = static fn( int $ago ): string => gmdate( 'Y-m-d H:i:s', time() - $ago );
+		$now  = time(); // Once: a second boundary between writing and asserting must not move the expected times.
+		$at   = static fn( int $ago ): string => gmdate( 'Y-m-d H:i:s', $now - $ago );
 		$rows = array(
 			// run_id, seconds ago, context.
 			array( 'aaaaaaaaaaaaaaaa', 600, 'cron' ),
@@ -493,7 +493,7 @@ class RunLogTest extends WP_UnitTestCase {
 			);
 		}
 
-		$ticks = $this->log->cron_ticks_since( time() - DAY_IN_SECONDS );
+		$ticks = $this->log->cron_ticks_since( $now - DAY_IN_SECONDS );
 
 		$this->assertSame( array( strtotime( $at( 7200 ) . ' UTC' ), strtotime( $at( 600 ) . ' UTC' ) ), $ticks );
 	}
@@ -544,5 +544,70 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->log->remove_data( false );
 		$this->assertFalse( $this->log->table_exists() );
 		$this->assertFalse( get_option( 'perfcron_db_version' ) );
+	}
+
+	/**
+	 * #234: the latest row per hook, in one query; hooks with no row are absent.
+	 */
+	public function test_last_runs_is_the_latest_row_per_hook_in_one_query(): void {
+		$this->log->record_many(
+			array(
+				$this->run_of( 'a', '2026-01-01 00:00:00', 'ok', null ),
+				$this->run_of( 'a', '2026-01-02 00:00:00', 'failed', "Boom\nin a.php:3" ),
+				$this->run_of( 'b', '2026-01-03 00:00:00', 'skipped', null ),
+				$this->run_of( 'b', '2026-01-01 00:00:00', 'failed', 'older' ),
+				$this->run_of( 'other', '2026-01-04 00:00:00', 'ok', null ),
+				$this->run_of( 'b', '2026-01-05 00:00:00', 'paused', null ), // Our own action, not a run.
+			)
+		);
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$last   = $this->log->last_runs( array( 'a', 'b', 'never' ) );
+		$this->assertSame( 1, $wpdb->num_queries - $before );
+
+		$this->assertSame( array( 'a', 'b' ), array_keys( $last ) );
+		$this->assertSame(
+			array(
+				'status'           => 'failed',
+				'started_at'       => (int) strtotime( '2026-01-02 00:00:00 UTC' ),
+				'error_first_line' => 'Boom',
+			),
+			$last['a']
+		);
+		$this->assertSame( 'skipped', $last['b']['status'] );
+		$this->assertNull( $last['b']['error_first_line'] );
+	}
+
+	/**
+	 * #234: no hooks sends no query; a missing table gives none, no error.
+	 */
+	public function test_last_runs_is_empty_with_no_hooks_or_no_table(): void {
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$this->assertSame( array(), $this->log->last_runs( array() ) );
+		$this->assertSame( $before, $wpdb->num_queries );
+
+		$this->log->drop_table();
+		$this->assertSame( array(), $this->log->last_runs( array( 'a' ) ) );
+	}
+
+	/**
+	 * One run of a hook.
+	 *
+	 * @param string      $hook    Hook.
+	 * @param string      $started Start (UTC, MySQL format).
+	 * @param string      $status  ok, failed or skipped.
+	 * @param string|null $error   Error.
+	 * @return array<string, mixed>
+	 */
+	private function run_of( string $hook, string $started, string $status, ?string $error ): array {
+		return $this->row(
+			array(
+				'hook'       => $hook,
+				'started_at' => $started,
+				'status'     => $status,
+				'error'      => $error,
+			)
+		);
 	}
 }

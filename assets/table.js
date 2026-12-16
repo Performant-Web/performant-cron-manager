@@ -53,7 +53,8 @@
 	 * key holding the rows), row (item → <tr>), filterKeys, and optionally failure (result → a
 	 * message when a 200 response still means the list couldn't be read) and fix ({ label,
 	 * working, failed, run }: a button shown with that message; run() returns a promise, and the
-	 * list reloads once it resolves). Returns { reload }, which loads the open page again with the
+	 * list reloads once it resolves), and onResult (result → nothing: called with each response
+	 * that loaded). Returns { reload }, which loads the open page again with the
 	 * same filters.
 	 */
 	function list( options ) {
@@ -132,6 +133,9 @@
 				load( page - 1 );
 				return;
 			}
+			if ( options.onResult ) {
+				options.onResult( result );
+			}
 			body.replaceChildren( ...items.map( options.row ) );
 			state.className = 'perfcron-state';
 			if ( items.length === 0 ) {
@@ -158,6 +162,15 @@
 				.catch( ( error ) => request === latest && showError( format( text.error, ( error && error.message ) || error ) ) )
 				.finally( () => request === latest && table.removeAttribute( 'aria-busy' ) );
 		}
+
+		// #234: a link such as the Overview's counts opens the list already filtered (`&status=failed`).
+		const fromUrl = new URLSearchParams( window.location.search );
+		options.filterKeys.forEach( ( key ) => {
+			const field = form.elements.namedItem( key );
+			if ( fromUrl.has( key ) && field && 'value' in field ) {
+				field.value = fromUrl.get( key );
+			}
+		} );
 
 		form.addEventListener( 'submit', ( event ) => {
 			event.preventDefault();
