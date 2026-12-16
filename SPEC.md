@@ -261,7 +261,7 @@ Edge cases to test: events with identical hooks and different arguments; events 
 
 ## 14. Install, upgrade, deactivate, uninstall
 
-- Activate: create the table (dbDelta), verify it, set `perfcron_db_version`, schedule our two events. Report failures on our screen, never as a fatal: a failed table creation is kept as `perfcron_log_failure` with `during: activate` (F6), and activation still completes and schedules our events.
+- Activate: create the table (dbDelta), verify it, set `perfcron_db_version`, schedule our two events (`Core\Lifecycle\SiteSetup`, one idempotent per-site setup). A network activation does this on every site unless the network is large (`wp_is_large_network( 'sites' )`); a site created later gets it on `wp_initialize_site` (priority 11) while the plugin is network-active; a site that missed it (a large network) gets it on its first cron request or first load of our screen, never on other loads. Report failures on our screen, never as a fatal: a failed table creation is kept as `perfcron_log_failure` with `during: activate` (F6), and activation still completes and schedules our events.
 - Upgrade: migrations keyed on `perfcron_db_version`, idempotent, tested from every released version.
 - Deactivate: unschedule our events; keep data. Paused events resume automatically, because pausing never removed them from the schedule.
 - Uninstall: drop the table; delete options, transients and our events. With "keep data on uninstall" ticked, keep the log and settings.

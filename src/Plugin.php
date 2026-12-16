@@ -11,6 +11,7 @@ use Performant\CronManager\Cli\Cli;
 use Performant\CronManager\Cli\EventRows;
 use Performant\CronManager\Cli\StatusReport;
 use Performant\CronManager\Core\Lifecycle\Lifecycle;
+use Performant\CronManager\Core\Lifecycle\SiteSetup;
 use Performant\CronManager\Core\Rest\Rest;
 use Performant\CronManager\Core\Rest\SettingsRoutes;
 use Performant\CronManager\Core\RunLog\RunLog;
@@ -62,15 +63,29 @@ final class Plugin {
 	}
 
 	/**
-	 * Activation: create and verify the run log table (SPEC §12 P7), schedule its daily prune and the hourly stopped check. Network-wide activation is F9.
+	 * Activation: create and verify the run log table (SPEC §12 P7), schedule its daily prune and the
+	 * hourly stopped check; on a network activation, on every site unless the network is large (#173).
+	 *
+	 * @param bool $network_wide Whether the plugin is being network-activated.
 	 */
-	public static function activate(): void {
+	public static function activate( $network_wide = false ): void {
+		self::site_setup()->activate( (bool) $network_wide );
+	}
+
+	/**
+	 * The per-site setup: table, schema version and our two events (SPEC §11, §14).
+	 */
+	public static function site_setup(): SiteSetup {
 		global $wpdb;
-		$log = new RunLog( $wpdb );
-		// A failure is stored with the database's error for the Overview (SPEC §6.7, §14); activation goes on.
-		$log->create_table();
-		$log->schedule_prune();
-		( new StoppedAlert( $log ) )->schedule();
+		return new SiteSetup(
+			$wpdb,
+			plugin_basename( PERFCRON_FILE ),
+			static function ( RunLog $log ): void {
+				$log->schedule_prune();
+				( new StoppedAlert( $log ) )->schedule();
+			},
+			array( self::lifecycle(), 'for_each_site' )
+		);
 	}
 
 	/**
@@ -97,7 +112,9 @@ final class Plugin {
 
 		// Before TickRecorder: it records the tick (and so ends an outage) as soon as it is hooked.
 		$alert->hook();
-		( new TickRecorder( $log, $owners ) )->hook();
+		$setup = self::site_setup();
+		$setup->hook( 'load-tools_page_' . AdminScreens::SLUG );
+		( new TickRecorder( $log, $owners, null, $setup ) )->hook();
 		$log->hook();
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {

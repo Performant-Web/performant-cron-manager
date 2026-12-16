@@ -113,11 +113,11 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Run a callback on every site of the network (in batches), or once on a single site.
+	 * Run a callback on every site of the network (in batches), or once on a single site. SiteSetup uses it for a network activation.
 	 *
 	 * @param callable $callback Called with no arguments while switched to each site.
 	 */
-	private function for_each_site( callable $callback ): void {
+	public function for_each_site( callable $callback ): void {
 		if ( ! is_multisite() ) {
 			$callback();
 			return;
