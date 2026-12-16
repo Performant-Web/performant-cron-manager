@@ -43,7 +43,10 @@ test.describe( 'Run now', () => {
 		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
 	} );
 
-	test.afterAll( () => e2eEvents( 'remove' ) );
+	test.afterAll( () => {
+		e2eRunNow( 'remove' );
+		e2eEvents( 'remove' );
+	} );
 
 	test( 'runs in a background request, logs it, and leaves the schedule alone', async ( { admin, page, requestUtils } ) => {
 		await admin.visitAdminPage( SCREEN );
@@ -156,6 +159,51 @@ test.describe( 'Run now', () => {
 			/^perfcron_e2e_run_once: Ran in [\d.,]+ s\. It ran once and is no longer scheduled\.$/
 		);
 		expect( reloads ).toEqual( [] );
+	} );
+
+	// #315: the lookup after the run finds the recurring event again; its row keeps its next run and status.
+	test( 'keeps the row of a recurring event, with its next run and status', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'perfcron_e2e_run_ok' );
+		const status = await row.getAttribute( 'data-status' );
+		const nextRunCell = await row.locator( 'td' ).nth( 3 ).textContent();
+
+		await row.getByRole( 'button', { name: 'Run now' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveText( /^Ran in [\d.,]+ s\.$/ );
+		// The button comes back only after the lookup has answered.
+		await expect( row.getByRole( 'button', { name: 'Run now' } ) ).toBeEnabled();
+
+		const rows = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_run_ok' } );
+		await expect( rows ).toHaveCount( 1 );
+		await expect( rows.first() ).toHaveAttribute( 'data-status', status ?? '' );
+		await expect( rows.first().locator( 'td' ).nth( 3 ) ).toHaveText( nextRunCell ?? '' );
+		await expect( page.locator( '#perfcron-events-notice' ) ).not.toContainText( 'no longer scheduled' );
+	} );
+
+	// #315: GET /events answers at most 100 rows (RestController::MAX_PER_PAGE). The 101st event of
+	// a hook is not in the lookup's answer, but it is still scheduled, so its row stays.
+	test( 'keeps the row when the lookup answer is incomplete (101 events on one hook)', async ( { admin, page } ) => {
+		e2eRunNow( 'many' );
+		await admin.visitAdminPage( `${ SCREEN }&search=perfcron_e2e_run_many` );
+		const pager = page.locator( '#perfcron-pager' );
+		await expect( pager ).toContainText( 'of 3' );
+		await pager.getByRole( 'button', { name: /Next/ } ).click();
+		await expect( pager ).toContainText( '2 of 3' );
+		await pager.getByRole( 'button', { name: /Next/ } ).click();
+		await expect( pager ).toContainText( '3 of 3' );
+		const rows = page.locator( '#perfcron-events tbody tr' );
+		await expect( rows ).toHaveCount( 1 );
+		const row = rows.first();
+		await expect( row ).toContainText( 'perfcron_e2e_run_many' );
+
+		await row.getByRole( 'button', { name: 'Run now' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveText( /^Ran in [\d.,]+ s\.$/ );
+		// The button comes back only after the lookup has answered.
+		await expect( row.getByRole( 'button', { name: 'Run now' } ) ).toBeEnabled();
+
+		await expect( rows ).toHaveCount( 1 );
+		expect( await row.evaluate( ( tr ) => tr.isConnected ) ).toBe( true );
+		await expect( page.locator( '#perfcron-events-notice' ) ).not.toContainText( 'no longer scheduled' );
 	} );
 
 	test( 'has no Run now button for an orphaned event', async ( { admin, page } ) => {

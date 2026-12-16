@@ -136,6 +136,16 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertContains( 'wp-api-fetch', wp_scripts()->registered[ AdminScreens::TABLE_SCRIPT ]->deps );
 	}
 
+	/**
+	 * #315: settings.js formats "Last test email" with wp.date, in the site's timezone.
+	 */
+	public function test_the_settings_script_loads_wp_date(): void {
+		$this->screens->add_menu();
+		$_GET['tab'] = 'settings';
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+		$this->assertContains( 'wp-date', wp_scripts()->registered[ SettingsScreen::SCRIPT ]->deps );
+	}
+
 	public function test_only_the_open_tabs_script_loads(): void {
 		$this->screens->add_menu();
 		$suffix = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );

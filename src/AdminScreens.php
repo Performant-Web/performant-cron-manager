@@ -89,11 +89,12 @@ final class AdminScreens {
 		);
 
 		list( $handle, $file, $global, $screen ) = $scripts[ $this->current_tab() ];
-		// Events and Diagnosis announce results through wp.a11y.speak(); Settings is a form, not a list.
+		// Events and Diagnosis announce results through wp.a11y.speak(); Settings is a form, not a list,
+		// and prints "Last test email" in site time through wp.date.
 		$deps = array(
 			self::SCRIPT            => array( self::TABLE_SCRIPT, 'wp-a11y' ),
 			DiagnosisScreen::SCRIPT => array( self::TABLE_SCRIPT, 'wp-a11y' ),
-			SettingsScreen::SCRIPT  => array( 'wp-api-fetch' ),
+			SettingsScreen::SCRIPT  => array( 'wp-api-fetch', 'wp-date' ),
 		)[ $handle ] ?? array( self::TABLE_SCRIPT );
 		wp_enqueue_script( $handle, $base . $file, $deps, PERFCRON_VERSION, true );
 		wp_add_inline_script( $handle, 'window.' . $global . ' = ' . wp_json_encode( $screen->screen_data() ) . ';', 'before' );

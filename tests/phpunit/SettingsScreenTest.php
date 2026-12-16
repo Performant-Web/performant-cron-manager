@@ -61,6 +61,15 @@ class SettingsScreenTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/Last test email: not sent at .+\. SMTP connect\(\) failed\./', $this->render() );
 	}
 
+	/**
+	 * #315: "Last test email" after a send uses the site's format and timezone, as after a reload.
+	 */
+	public function test_passes_the_site_date_format(): void {
+		global $wpdb;
+		$data = ( new SettingsScreen( Plugin::settings(), new StoppedAlert( new RunLog( $wpdb ) ) ) )->screen_data();
+		$this->assertSame( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $data['dateFormat'] );
+	}
+
 	public function test_prints_nothing_without_the_capability(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		$this->assertSame( '', $this->render() );

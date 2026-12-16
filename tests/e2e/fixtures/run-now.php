@@ -1,7 +1,8 @@
 <?php
 /**
  * Test-only: set up tests/e2e/run-now.spec.ts on the tests site.
- * Run with `wp eval-file <this file> add|block|unblock|remove|list`. `list` prints the
+ * Run with `wp eval-file <this file> add|many|block|unblock|remove|list`. `many` adds 101 events
+ * on one hook (#315), more than GET /events returns in one page. `list` prints the
  * perfcron_e2e_run_ok events as JSON (next run, schedule), to check Run now left them alone.
  *
  * @package Performant\CronManager
@@ -26,12 +27,18 @@ if ( 'list' === $perfcron_e2e_action ) {
 	echo wp_json_encode( $perfcron_e2e_found );
 	return;
 }
+if ( 'many' === $perfcron_e2e_action ) {
+	for ( $perfcron_e2e_i = 1; $perfcron_e2e_i <= 101; $perfcron_e2e_i++ ) {
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS + $perfcron_e2e_i * MINUTE_IN_SECONDS, 'perfcron_e2e_run_many', array( $perfcron_e2e_i ) );
+	}
+	return;
+}
 if ( 'block' === $perfcron_e2e_action || 'unblock' === $perfcron_e2e_action ) {
 	update_option( 'perfcron_e2e_block_loopback', 'block' === $perfcron_e2e_action ? 1 : 0 );
 	return;
 }
 
-foreach ( array( 'perfcron_e2e_run_ok', 'perfcron_e2e_run_throws', 'perfcron_e2e_run_not_in_ajax', 'perfcron_e2e_run_once' ) as $perfcron_e2e_hook ) {
+foreach ( array( 'perfcron_e2e_run_ok', 'perfcron_e2e_run_throws', 'perfcron_e2e_run_not_in_ajax', 'perfcron_e2e_run_once', 'perfcron_e2e_run_many' ) as $perfcron_e2e_hook ) {
 	wp_unschedule_hook( $perfcron_e2e_hook );
 }
 delete_option( 'perfcron_e2e_block_loopback' );
