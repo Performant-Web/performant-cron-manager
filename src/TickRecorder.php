@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Core\Lifecycle\SiteSetup;
 use Performant\CronManager\Core\RunLog\RunLog;
 
 /**
@@ -81,8 +82,9 @@ final class TickRecorder {
 	 * @param RunLog          $log    Where rows are written.
 	 * @param OwnerResolver   $owners Who owns each hook.
 	 * @param PauseGuard|null $guard  Pause guard (a new one by default).
+	 * @param SiteSetup|null  $setup  Per-site setup for a site that missed activation (only the table when null).
 	 */
-	public function __construct( private RunLog $log, private OwnerResolver $owners, ?PauseGuard $guard = null ) {
+	public function __construct( private RunLog $log, private OwnerResolver $owners, ?PauseGuard $guard = null, private ?SiteSetup $setup = null ) {
 		$this->run_id = bin2hex( random_bytes( 8 ) );
 		$this->guard  = $guard ?? new PauseGuard();
 	}
@@ -170,12 +172,18 @@ final class TickRecorder {
 	}
 
 	/**
-	 * Create the table if it is missing or older than this version (P7). One option read per cron request.
+	 * Create the table if it is missing or older than this version (P7), with our events when this site
+	 * missed activation (a large network, #173). One option read per cron request.
 	 */
 	public function maybe_upgrade_table(): void {
-		if ( get_option( 'perfcron_db_version' ) !== PERFCRON_DB_VERSION ) {
-			$this->log->create_table();
+		if ( get_option( 'perfcron_db_version' ) === PERFCRON_DB_VERSION ) {
+			return;
 		}
+		if ( $this->setup ) {
+			$this->setup->run();
+			return;
+		}
+		$this->log->create_table();
 	}
 
 	/**
