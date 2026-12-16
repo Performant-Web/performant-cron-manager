@@ -26,7 +26,7 @@ Action Scheduler (used by WooCommerce and many other plugins) shows this notice 
 
 ### "There was a problem spawning a call to the WP-Cron system on your site"
 
-WordPress starts cron by having the site call its own `wp-cron.php`, and this message means that call failed. The usual causes are HTTP authentication on the site, a firewall, security plugin or Cloudflare rule blocking the request, or a host that blocks loopback requests. Cron Manager's "Cron is running" Site Health test tells you whether cron is actually running and when it last ran. Its REST diagnosis (see Features) makes the same call to `wp-cron.php` and names which of these causes it is, with the fix, often a server cron. Read the full guide: [why WP-Cron isn't running and how to fix it](https://performantweb.com/guides/wp-cron-not-running).
+WordPress starts cron by having the site call its own `wp-cron.php`, and this message means that call failed. The usual causes are HTTP authentication on the site, a firewall, security plugin or Cloudflare rule blocking the request, or a host that blocks loopback requests. Cron Manager's "Cron is running" Site Health test tells you whether cron is actually running and when it last ran. Tools → Cron Manager → Diagnosis makes the same call, names which of these causes it is and gives the fix, often a server cron. Read the full guide: [why WP-Cron isn't running and how to fix it](https://performantweb.com/guides/wp-cron-not-running).
 
 ### "Missed schedule" on scheduled posts
 
