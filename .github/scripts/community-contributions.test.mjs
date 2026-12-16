@@ -71,3 +71,12 @@ test( 'triage reads no item text and runs no PR code', () => {
 	const src = readFileSync( new URL( './triage.mjs', import.meta.url ), 'utf8' );
 	assert.doesNotMatch( src, /\.(title|body)\b/ );
 } );
+
+// The reviewer app files review findings on merged PRs (ci#50). GitHub reports
+// its association as NONE; its issues are the team's, so the planner reads them.
+test( 'the reviewer app\'s review finding is not sent to triage', async () => {
+	const { needsTriage } = await import( './triage.mjs' );
+	const finding = { author_association: 'NONE', user: { login: 'performant-reviewer[bot]' }, labels: [ { name: 'review-finding' } ] };
+	assert.equal( needsTriage( finding, 'none' ), false );
+	assert.equal( needsTriage( { ...finding, user: { login: 'someone-else' } }, 'none' ), true );
+} );
