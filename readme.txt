@@ -19,6 +19,7 @@ Performant Cron Manager is in development and not yet released.
 * In development.
 * Events tab: the Owner filter lists each plugin, theme and must-use plugin that has events, with its count, so you can see one plugin's events. Search finds events by their owner's name too ("WooCommerce" finds all of its events), on the screen and in `wp performant-cron events --search`.
 * Site links point to performantweb.com.
+* Dashboard widget (off by default; turn it on in Tools > Cron Manager > Settings): a "Cron status" box on the Dashboard for administrators, with when cron last ran, up to three problems, the overdue, paused and orphaned counts, past-due Action Scheduler actions, and a link to Cron Manager.
 * Overview: when it needs attention, it lists why, one line each (each warning with its cause and fix, then each non-zero count). Each non-zero count links to the list behind it, already filtered.
 * Events tab: a new Last run column shows whether each event's latest run failed (with the error's first line), succeeded, was skipped while paused, or had no handler.
 * Log: a run of an event that nothing handles (orphaned) is logged as "No handler", with the reason, no longer as a 0 ms success. The Log's status filter lists it, and it is not counted as a failure. Run now of such an event says the same.

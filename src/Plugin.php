@@ -109,6 +109,7 @@ final class Plugin {
 			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen( new CopyDiagnosticsSection( self::diagnostics() ) ) ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
 			( new SiteHealthInfo( self::diagnostics() ) )->hook();
+			( new DashboardWidget( self::settings(), new StatusReport( new CronReader(), $owners, $log ), $queue ) )->hook();
 		}
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );
