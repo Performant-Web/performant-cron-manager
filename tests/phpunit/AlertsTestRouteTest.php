@@ -76,6 +76,27 @@ class AlertsTestRouteTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( 0, $last['time'] );
 	}
 
+	/**
+	 * #295: the test send's result is stored in one write, the same as any other send.
+	 */
+	public function test_the_test_send_writes_the_state_once(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		add_filter( 'pre_wp_mail', '__return_true' );
+		$writes = 0;
+		$count  = static function () use ( &$writes ): void {
+			++$writes;
+		};
+		add_action( 'add_option_' . StoppedAlert::STATE_OPTION, $count );
+		add_action( 'update_option_' . StoppedAlert::STATE_OPTION, $count );
+
+		$response = $this->post();
+
+		remove_action( 'add_option_' . StoppedAlert::STATE_OPTION, $count );
+		remove_action( 'update_option_' . StoppedAlert::STATE_OPTION, $count );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 1, $writes );
+	}
+
 	public function test_failure_is_a_200_with_the_wp_mail_failed_message(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		add_filter(
