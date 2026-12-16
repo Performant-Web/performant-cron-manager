@@ -271,7 +271,11 @@ Edge cases to test: events with identical hooks and different arguments; events 
 3. Free cron-stopped email: on by default, can be turned off (DECISIONS.md row 26).
 4. Paused runs are logged as "skipped (paused)" (DECISIONS.md row 27).
 5. **Search volumes** for "cron manager", "wp cron not working" and "missed schedule" are unknown (not measured). Decides: check in a keyword tool or Search Console before the readme is final (research agent).
-6. **WP-CLI command name** `wp performant-cron`: check for clashes with other plugins' commands before release (build agent).
+6. **WP-CLI command name** `wp performant-cron`: resolved 2026-12-16: no clash found. Nothing else registers `performant-cron`, or a top-level `performant` command with `cron` under it. Sources, all checked 2026-12-16:
+   - WordPress.org plugin API, `query_plugins` with `search=performant-cron` (18 results) and `search=performant` (150 results): only `performant-translations`, `performant-transients` and `twoo-performant` have "performant" in the slug, and none of the three calls `WP_CLI::add_command`. This was checked in their current zips from downloads.wordpress.org.
+   - WP-CLI package index: the index's source list, [`wp-cli/package-index` `repositories.txt`](https://github.com/wp-cli/package-index/blob/master/repositories.txt) (54 packages). None has "performant" or "cron" in its name. `wp package browse` and wp-cli.org were not reachable from the build sandbox.
+   - GitHub code search: `"add_command( 'performant-cron'"` and `"performant-cron" add_command` each found 1 file (this plugin's `src/Cli/Cli.php`). `"add_command('performant-cron'"`, `"add_command( 'performant'"` and `"add_command('performant'"` found 0. `add_command "performant"` found 121 files. In the PHP files among them, the only command with "performant" in its name is our sibling plugin's `wp performant-log`, which is a different top-level command.
+   - WP-CLI's bundled commands (`wp help` on the dev stack): no command other than ours starts with `performant`.
 7. Re-check all competitor figures before the WordPress.org submission (research agent).
 8. If the directory's name-similarity check objects to "Performant Cron Manager" (vs Advanced Cron Manager), fall back to **Performant Cron Monitor** (`performant-cron-monitor`, free on WordPress.org 2026-12-06). Decides: the lead or Mike, at submission.
 
