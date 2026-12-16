@@ -1,10 +1,10 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { clearDebugLog, e2eMissed, ourLogLines, readDebugLog } from './utils/debug-log';
 
-// SPEC §8 F7: missed scheduled posts show above the events, with Publish now behind a
-// confirmation that lists them. Hidden when there are none.
+// SPEC §8 F7: missed scheduled posts show on the Overview, after the status header (#314), with
+// Publish now behind a confirmation that lists them. Hidden when there are none.
 const SLUG = 'performant-cron-manager';
-const SCREEN = `tools.php?page=${ SLUG }&tab=events`;
+const SCREEN = `tools.php?page=${ SLUG }`;
 
 test.describe( 'Missed scheduled posts', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
@@ -68,10 +68,19 @@ test.describe( 'Missed scheduled posts', () => {
 		await page.getByLabel( 'Hook' ).selectOption( 'publish_future_post' );
 		await expect( page.locator( '#perfcron-log tbody tr' ) ).toHaveCount( 2 );
 
-		// Nothing missed any more: the block stays hidden.
+		// Nothing missed any more: the block stays hidden once GET /missed has answered.
+		const missed = page.waitForResponse( ( response ) => response.url().includes( 'missed' ) && response.request().method() === 'GET' );
 		await admin.visitAdminPage( SCREEN );
-		await expect( page.locator( '#perfcron-events tbody tr' ).first() ).toBeVisible();
+		await missed;
+		await expect( page.locator( '#perfcron-missed' ) ).toBeAttached();
 		await expect( page.getByRole( 'region', { name: 'Missed scheduled posts' } ) ).toBeHidden();
+	} );
+
+	test( 'is not on the Events tab', async ( { admin, page } ) => {
+		await admin.visitAdminPage( `${ SCREEN }&tab=events` );
+		await expect( page.locator( '#perfcron-events tbody tr' ).first() ).toBeVisible();
+		await expect( page.locator( '#perfcron-missed' ) ).toHaveCount( 0 );
+		await expect( page.getByRole( 'region', { name: 'Missed scheduled posts' } ) ).toHaveCount( 0 );
 	} );
 
 	test( 'has no axe-core violations, with the confirmation open', async ( { admin, page } ) => {

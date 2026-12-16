@@ -191,9 +191,12 @@ final class OverviewScreen {
 	}
 
 	/**
-	 * Print the Overview tab.
+	 * Print the Overview tab. The missed-posts block (F7) sits right after the status header, before
+	 * the counts; missed.js fills it after load, so it adds no query here (SPEC §10).
+	 *
+	 * @param MissedScreen|null $missed The missed-posts block, from AdminScreens.
 	 */
-	public function render(): void {
+	public function render( ?MissedScreen $missed = null ): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
@@ -223,6 +226,9 @@ final class OverviewScreen {
 			<?php $this->render_help( $status['level'] ); ?>
 		</section>
 		<?php
+		if ( null !== $missed ) {
+			$missed->render();
+		}
 		$this->render_log_broken( $status['log_broken'] );
 		$this->render_counts( $status );
 	}

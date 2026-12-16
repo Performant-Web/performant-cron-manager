@@ -1,5 +1,5 @@
 /**
- * Missed scheduled posts (SPEC §8 F7), above the events: shown only when GET /missed finds any.
+ * Missed scheduled posts (SPEC §8 F7), on the Overview after the status header: shown only when GET /missed finds any.
  * Publish now first lists the posts in a confirmation (they go live), then POSTs their ids.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from MissedScreen::screen_data().
  */

@@ -58,7 +58,7 @@ WordPress starts cron by having the site call its own `wp-cron.php`, and this me
 
 = "Missed schedule" on scheduled posts =
 
-A post shows "Missed schedule" when the cron event that should have published it didn't run on time, almost always because WP-Cron isn't running. Cron Manager lists missed posts on its Events tab with a Publish now button, tells you why cron isn't running and emails you when it stops. Read the full guide: [how to fix "Missed schedule" posts](https://performantweb.com/guides/missed-schedule).
+A post shows "Missed schedule" when the cron event that should have published it didn't run on time, almost always because WP-Cron isn't running. Cron Manager lists missed posts on its Overview with a Publish now button, tells you why cron isn't running and emails you when it stops. Read the full guide: [how to fix "Missed schedule" posts](https://performantweb.com/guides/missed-schedule).
 
 = How does WordPress cron work? =
 
@@ -80,6 +80,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Overview: the "Missed scheduled posts" block, with Publish now, moved here from the Events tab, after the status header. It still shows only when posts missed their schedule.
 * Diagnosis, Overview, Site Health, WP-CLI and Copy diagnostics: the server cron line is shown on its own (in a code block on screen), with no full stop after it, so it can be copied as it is. `POST /diagnose` checks have a new `command` field with it.
 * Settings: "Last test email" updates as soon as a test email is sent, without a reload.
 * Events tab: after Run now, a one-off event that has run leaves the list, without a reload.
@@ -128,4 +129,4 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 * Action Scheduler clean-up (REST, for the screen's form): deletes complete, failed or canceled actions older than 7 days by default, 500 at a time through Action Scheduler's own store, never pending or in-progress; each batch is logged, and it waits while a queue runner holds Action Scheduler's lock.
 * Diagnosis tab (Tools > Cron Manager > Diagnosis): one Run diagnosis button runs every check, including a test request to wp-cron.php, and shows each result as Passed, Warning, Failed or Couldn't run, with the cause and the fix for anything that didn't pass. Opening the tab runs nothing. Run now's background-request message links to it.
 * Site Health: "Cron is running" and, when Action Scheduler is present, "No past-due actions" tests in Tools → Site Health, with the cause and fix of any problem.
-* Missed scheduled posts: the Events screen lists posts of any public post type that missed their scheduled time, and **Publish now** publishes them (after a confirmation listing them) the way WordPress would have on schedule. Each one is recorded in the Log.
+* Missed scheduled posts: the Overview lists posts of any public post type that missed their scheduled time, and **Publish now** publishes them (after a confirmation listing them) the way WordPress would have on schedule. Each one is recorded in the Log.
