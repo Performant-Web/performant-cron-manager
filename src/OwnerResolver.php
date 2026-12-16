@@ -150,6 +150,72 @@ final class OwnerResolver {
 	}
 
 	/**
+	 * The value the run log stores for an owner: its slug, else its type (TickRecorder, SafeRunner).
+	 *
+	 * @param array{type: string, slug: string, label: string} $owner Owner from resolve().
+	 */
+	public static function stored( array $owner ): string {
+		return substr( '' !== $owner['slug'] ? $owner['slug'] : $owner['type'], 0, 191 );
+	}
+
+	/**
+	 * Labels for owners as the run log stores them, the same as Events shows (#230): a type gets
+	 * its label, a slug its plugin, must-use plugin or theme label when one is installed, otherwise
+	 * the slug as stored. The installed plugins are read fresh: a log page is not a cron request.
+	 *
+	 * @param array<int, string> $stored Stored owner values.
+	 * @return array<string, string> Label by stored value ('' stays '').
+	 */
+	public function stored_labels( array $stored ): array {
+		$this->plugin_names = null;
+		$types              = array(
+			'core'     => __( 'WordPress core', 'performant-cron-manager' ),
+			'orphaned' => __( 'Orphaned: nothing handles this event', 'performant-cron-manager' ),
+			'unknown'  => __( 'Unknown', 'performant-cron-manager' ),
+		);
+		$labels             = array();
+		foreach ( array_unique( $stored ) as $value ) {
+			$labels[ $value ] = $types[ $value ] ?? $this->slug_label( $value );
+		}
+		return $labels;
+	}
+
+	/**
+	 * Label for a stored slug: the plugin, must-use plugin or theme that has it, else the slug.
+	 *
+	 * @param string $slug Stored slug.
+	 */
+	private function slug_label( string $slug ): string {
+		if ( '' === $slug || str_contains( $slug, '/' ) || str_contains( $slug, '..' ) ) {
+			return $slug;
+		}
+		if ( $this->is_plugin_slug( $slug ) ) {
+			/* translators: %s: plugin name. */
+			return sprintf( __( 'Plugin: %s', 'performant-cron-manager' ), $this->plugin_name( $slug ) );
+		}
+		if ( file_exists( trailingslashit( WPMU_PLUGIN_DIR ) . $slug ) ) {
+			/* translators: %s: must-use plugin file or folder. */
+			return sprintf( __( 'Must-use plugin: %s', 'performant-cron-manager' ), $slug );
+		}
+		$theme = wp_get_theme( $slug );
+		if ( $theme->exists() ) {
+			/* translators: %s: theme name. */
+			return sprintf( __( 'Theme: %s', 'performant-cron-manager' ), (string) $theme->get( 'Name' ) );
+		}
+		return $slug;
+	}
+
+	/**
+	 * Whether an installed plugin has this folder or single-file name.
+	 *
+	 * @param string $slug Plugin folder or single-file name.
+	 */
+	private function is_plugin_slug( string $slug ): bool {
+		$this->plugin_name( $slug );
+		return isset( $this->plugin_names[ $slug ] );
+	}
+
+	/**
 	 * Build an owner record.
 	 *
 	 * @param string $type  Owner type.

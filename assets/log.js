@@ -43,7 +43,8 @@
 		tr.append(
 			timeCell( run.started_at, run.started_at_relative, run.started_at_local ),
 			el( 'td', hookName( run.hook ), 'perfcron-hook' ),
-			run.owner ? el( 'td', run.owner ) : el( 'td', text.notRecorded, 'perfcron-muted' ),
+			run.owner_label ? el( 'td', run.owner_label ) : el( 'td', text.notRecorded, 'perfcron-muted' ),
+			run.context_label ? el( 'td', run.context_label ) : el( 'td', text.notRecorded, 'perfcron-muted' ),
 			el( 'td', run.duration, 'perfcron-number' ),
 			el( 'td', run.peak_mem, 'perfcron-number' ),
 			el( 'td', el( 'span', data.statuses[ run.status ] || run.status, 'perfcron-status perfcron-status-' + run.status ) ),

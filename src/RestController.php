@@ -243,13 +243,14 @@ final class RestController {
 			'rows'  => array(),
 		);
 		$now      = time();
+		$owners   = $this->resolver->stored_labels( array_map( 'strval', array_column( $result['rows'], 'owner' ) ) );
 		return array(
 			'available' => $available,
 			'total'     => $result['total'],
 			'page'      => $page,
 			'per_page'  => $per_page,
 			'pages'     => (int) ceil( $result['total'] / $per_page ),
-			'runs'      => array_map( fn( array $row ): array => $this->present_run( $row, $now ), $result['rows'] ),
+			'runs'      => array_map( fn( array $row ): array => $this->present_run( $row, $now, $owners ), $result['rows'] ),
 		);
 	}
 
@@ -367,19 +368,22 @@ final class RestController {
 	}
 
 	/**
-	 * Shape one log row for the screen: typed numbers, the start as a timestamp and in the site timezone.
+	 * Shape one log row for the screen: typed numbers, the start as a timestamp and in the site
+	 * timezone, and labels for the owner and for what ran it (#230).
 	 *
-	 * @param array<string, mixed> $row Row from the table (started_at is UTC).
-	 * @param int                  $now Current time.
+	 * @param array<string, mixed>  $row    Row from the table (started_at is UTC).
+	 * @param int                   $now    Current time.
+	 * @param array<string, string> $owners Owner labels by stored owner.
 	 * @return array<string, mixed>
 	 */
-	private function present_run( array $row, int $now ): array {
+	private function present_run( array $row, int $now, array $owners ): array {
 		$started = (int) strtotime( $row['started_at'] . ' UTC' );
 		return array(
 			'id'                  => (int) $row['id'],
 			'run_id'              => $row['run_id'],
 			'hook'                => $row['hook'],
 			'owner'               => $row['owner'],
+			'owner_label'         => $owners[ (string) $row['owner'] ] ?? (string) $row['owner'],
 			'started_at'          => $started,
 			'started_at_local'    => wp_date( 'Y-m-d H:i:s T', $started ),
 			/* translators: %s: time span such as "5 minutes". */
@@ -391,6 +395,7 @@ final class RestController {
 			'status'              => $row['status'],
 			'error'               => $row['error'],
 			'context'             => $row['context'],
+			'context_label'       => LogScreen::context_label( (string) $row['context'] ),
 		);
 	}
 

@@ -123,6 +123,53 @@ class LogRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 'old_hook', $page2['runs'][0]['hook'] );
 	}
 
+	/**
+	 * #230: the Log shows the owner as Events does, and what ran each row.
+	 */
+	public function test_rows_have_owner_and_context_labels(): void {
+		// get_plugins() reads this cache first: WooCommerce "installed" without its files.
+		wp_cache_set( 'plugins', array( '' => array( 'woocommerce/woocommerce.php' => array( 'Name' => 'WooCommerce' ) ) ), 'plugins' );
+		$rows = array(
+			'woo_hook'  => array( 'woocommerce', 'cron' ),
+			'core_hook' => array( 'core', 'run_now_inline' ),
+			'gone_hook' => array( 'removed-plugin', 'some_future_context' ),
+		);
+		foreach ( $rows as $hook => list( $owner, $context ) ) {
+			$this->log->record(
+				array(
+					'hook'       => $hook,
+					'owner'      => $owner,
+					'started_at' => gmdate( 'Y-m-d H:i:s', time() - 60 ),
+					'status'     => 'ok',
+					'context'    => $context,
+				)
+			);
+		}
+
+		$runs = array_column( $this->get()->get_data()['runs'], null, 'hook' );
+		wp_cache_delete( 'plugins', 'plugins' );
+
+		$this->assertSame( 'woocommerce', $runs['woo_hook']['owner'], 'The stored owner stays as stored.' );
+		$this->assertSame( 'Plugin: WooCommerce', $runs['woo_hook']['owner_label'] );
+		$this->assertSame( 'WordPress core', $runs['core_hook']['owner_label'] );
+		$this->assertSame( 'removed-plugin', $runs['gone_hook']['owner_label'] );
+		$this->assertSame( 'Cron', $runs['woo_hook']['context_label'] );
+		$this->assertSame( 'Run now', $runs['core_hook']['context_label'] );
+		$this->assertSame( 'some_future_context', $runs['gone_hook']['context_label'] );
+	}
+
+	public function test_a_row_without_owner_has_an_empty_owner_label(): void {
+		$this->log->record(
+			array(
+				'hook'       => 'a_hook',
+				'started_at' => gmdate( 'Y-m-d H:i:s', time() - 60 ),
+				'status'     => 'ok',
+			)
+		);
+		$run = $this->get()->get_data()['runs'][0];
+		$this->assertSame( '', $run['owner_label'] );
+	}
+
 	public function test_filters_by_hook_and_status(): void {
 		$this->add( 'a_hook', 'ok', 60 );
 		$this->add( 'a_hook', 'failed', 120 );

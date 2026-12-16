@@ -214,6 +214,37 @@ class OwnerResolverTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * #230: a stored owner (slug, else type) gets the label Events shows.
+	 */
+	public function test_labels_for_stored_owners(): void {
+		wp_cache_set( 'plugins', array( '' => array( 'woocommerce/woocommerce.php' => array( 'Name' => 'WooCommerce' ) ) ), 'plugins' );
+		$theme  = get_stylesheet();
+		$labels = $this->resolver->stored_labels( array( 'woocommerce', 'core', 'orphaned', 'unknown', 'gone-plugin', '', $theme ) );
+		wp_cache_delete( 'plugins', 'plugins' );
+
+		$this->assertSame( 'Plugin: WooCommerce', $labels['woocommerce'] );
+		$this->assertSame( 'WordPress core', $labels['core'] );
+		$this->assertSame( 'Orphaned: nothing handles this event', $labels['orphaned'] );
+		$this->assertSame( 'Unknown', $labels['unknown'] );
+		$this->assertSame( 'gone-plugin', $labels['gone-plugin'] );
+		$this->assertSame( '', $labels[''] );
+		$this->assertSame( 'Theme: ' . wp_get_theme( $theme )->get( 'Name' ), $labels[ $theme ] );
+	}
+
+	public function test_a_stored_mu_plugin_slug_is_labelled_as_one(): void {
+		$dir  = WPMU_PLUGIN_DIR;
+		$file = $dir . '/perfcron-test-mu.php';
+		$made = ! is_dir( $dir ) && wp_mkdir_p( $dir );
+		file_put_contents( $file, '<?php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- a test fixture.
+		$label = $this->resolver->stored_labels( array( 'perfcron-test-mu.php' ) )['perfcron-test-mu.php'];
+		wp_delete_file( $file );
+		if ( $made ) {
+			rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+		}
+		$this->assertSame( 'Must-use plugin: perfcron-test-mu.php', $label );
+	}
+
+	/**
 	 * Callback fixture.
 	 */
 	public function a_method(): void {}

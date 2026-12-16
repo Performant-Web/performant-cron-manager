@@ -29,7 +29,7 @@ final class SafeRunner {
 	 * Create the runner.
 	 *
 	 * @param RunLog        $log    Where each run is recorded.
-	 * @param OwnerResolver $owners Who handles a hook, for the core confirmation.
+	 * @param OwnerResolver $owners Who handles a hook: the core confirmation and the log's owner.
 	 */
 	public function __construct( private RunLog $log, private OwnerResolver $owners ) {}
 
@@ -204,8 +204,11 @@ final class SafeRunner {
 			'done'  => false,
 			'error' => '',
 		);
-		$this->log_fatal_on_shutdown( $hook, $context, $started, $state );
-		$orphaned = 'orphaned' === $this->owners->resolve( $hook )['type'];
+		// Resolved before the hook runs, as TickRecorder does, so the row says whose hook it was (#230).
+		$resolved = $this->owners->resolve( $hook );
+		$owner    = OwnerResolver::stored( $resolved );
+		$orphaned = 'orphaned' === $resolved['type'];
+		$this->log_fatal_on_shutdown( $hook, $owner, $context, $started, $state );
 
 		try {
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Running a cron hook is the point.
@@ -227,7 +230,7 @@ final class SafeRunner {
 			'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			'error'       => $state['error'],
 		);
-		$this->record( $hook, $started, $result );
+		$this->record( $hook, $owner, $started, $result );
 		return $result;
 	}
 
@@ -235,19 +238,21 @@ final class SafeRunner {
 	 * If PHP dies inside the hook, a shutdown handler still logs the fatal with file:line.
 	 *
 	 * @param string               $hook    Hook name.
+	 * @param string               $owner   Owner as the log stores it.
 	 * @param string               $context Log context.
 	 * @param float                $started Start time.
 	 * @param array<string, mixed> $state   Shared flag, set when the run finished normally.
 	 */
-	private function log_fatal_on_shutdown( string $hook, string $context, float $started, array &$state ): void {
+	private function log_fatal_on_shutdown( string $hook, string $owner, string $context, float $started, array &$state ): void {
 		register_shutdown_function(
-			function () use ( $hook, $context, $started, &$state ) {
+			function () use ( $hook, $owner, $context, $started, &$state ) {
 				$error = error_get_last();
 				if ( $state['done'] || ! $error || ! in_array( $error['type'], array( E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_PARSE, E_RECOVERABLE_ERROR ), true ) ) {
 					return;
 				}
 				$this->record(
 					$hook,
+					$owner,
 					$started,
 					array(
 						'status'      => 'failed',
@@ -264,14 +269,16 @@ final class SafeRunner {
 	 * Write one row to the run log.
 	 *
 	 * @param string               $hook    Hook name.
+	 * @param string               $owner   Owner as the log stores it.
 	 * @param float                $started Start time.
 	 * @param array<string, mixed> $result  Status, context, duration, error.
 	 */
-	private function record( string $hook, float $started, array $result ): void {
+	private function record( string $hook, string $owner, float $started, array $result ): void {
 		$this->log->record(
 			array(
 				'run_id'      => bin2hex( random_bytes( 8 ) ),
 				'hook'        => substr( $hook, 0, 191 ),
+				'owner'       => $owner,
 				'started_at'  => gmdate( 'Y-m-d H:i:s', (int) $started ),
 				'duration_ms' => $result['duration_ms'],
 				'peak_mem_kb' => (int) ( memory_get_peak_usage() / 1024 ),
