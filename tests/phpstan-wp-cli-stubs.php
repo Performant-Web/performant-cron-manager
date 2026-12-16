@@ -41,6 +41,12 @@ namespace {
 		public static function add_hook( $when, $callback ): void {}
 
 		public static function get_runner(): \WP_CLI\Runner {}
+
+		/** @return object The logger. */
+		public static function get_logger() {}
+
+		/** @param object $logger Logger. */
+		public static function set_logger( $logger ): void {}
 	}
 }
 

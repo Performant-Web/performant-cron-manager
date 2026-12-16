@@ -7,7 +7,9 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Cli\ErrorCapture;
 use Performant\CronManager\Core\Lifecycle\SiteSetup;
+use Performant\CronManager\Core\RunLog\ErrorFormat;
 use Performant\CronManager\Core\RunLog\RunLog;
 
 /**
@@ -19,13 +21,6 @@ use Performant\CronManager\Core\RunLog\RunLog;
 final class TickRecorder {
 
 	public const LAST_TICK_OPTION = 'perfcron_last_tick';
-
-	/**
-	 * Error types that end the request.
-	 *
-	 * @var int[]
-	 */
-	private const FATAL_TYPES = array( E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_PARSE, E_RECOVERABLE_ERROR );
 
 	/**
 	 * Hooks still running, innermost last: each is [hook, start time].
@@ -68,6 +63,13 @@ final class TickRecorder {
 	 * @var bool
 	 */
 	private bool $recording = false;
+
+	/**
+	 * Under `wp cron event run`: keeps the error WP-CLI reports for an exception it caught.
+	 *
+	 * @var ErrorCapture|null
+	 */
+	private ?ErrorCapture $capture = null;
 
 	/**
 	 * Holds paused events' callbacks back during their run (SPEC §9 component 3).
@@ -113,7 +115,7 @@ final class TickRecorder {
 	 */
 	public function record_cli_run(): void {
 		$runner = \WP_CLI::get_runner();
-		$this->start_cli_run( array_slice( $runner->arguments, 3 ), $runner->assoc_args );
+		$this->start_cli_run( array_slice( $runner->arguments, 3 ), $runner->assoc_args, new ErrorCapture() );
 	}
 
 	/**
@@ -121,10 +123,11 @@ final class TickRecorder {
 	 * `--all` run is the cron system running, so it is a tick; running named hooks by hand is not.
 	 * `--network` runs each site in turn and is not recorded.
 	 *
-	 * @param string[]             $hooks Hooks named on the command line.
-	 * @param array<string, mixed> $flags The command's options.
+	 * @param string[]             $hooks   Hooks named on the command line.
+	 * @param array<string, mixed> $flags   The command's options.
+	 * @param ErrorCapture|null    $capture Wraps WP-CLI's logger for the run.
 	 */
-	public function start_cli_run( array $hooks, array $flags ): void {
+	public function start_cli_run( array $hooks, array $flags, ?ErrorCapture $capture = null ): void {
 		if ( $this->recording || ! empty( $flags['network'] ) ) {
 			return;
 		}
@@ -132,6 +135,9 @@ final class TickRecorder {
 		$all           = ! empty( $flags['all'] );
 		$this->context = 'cli';
 		$this->start_recording( ! $hooks && ( $due_now || $all ) );
+		// WP-CLI turns a hook's \Exception into WP_CLI::error() and exits, so error_get_last() is empty at shutdown.
+		$this->capture = $capture;
+		$this->capture?->install( fn(): bool => array() !== $this->running, fn() => $this->flush() );
 
 		// The hooks it will run: the due ones for --due-now (only those named, if any), all for --all, else the named ones.
 		$watch = ( $due_now || $all ) ? $this->scheduled_hooks( $due_now ) : array_map( 'strval', $hooks );
@@ -307,9 +313,12 @@ final class TickRecorder {
 	 * @param array{type: int, message: string, file: string, line: int}|null $last_error error_get_last() at shutdown.
 	 */
 	public function write( ?array $last_error ): void {
-		$error = __( 'The request ended before this hook finished (exit, die or a timeout).', 'performant-cron-manager' );
-		if ( null !== $last_error && in_array( $last_error['type'], self::FATAL_TYPES, true ) ) {
-			$error = sprintf( '%s (%s:%d)', $last_error['message'], basename( $last_error['file'] ), $last_error['line'] );
+		$error  = __( 'The request ended before this hook finished (exit, die or a timeout).', 'performant-cron-manager' );
+		$caught = $this->capture?->restore();
+		if ( ErrorFormat::is_fatal( $last_error ) ) {
+			$error = ErrorFormat::from_last_error( $last_error );
+		} elseif ( null !== $caught ) {
+			$error = $caught;
 		}
 		$this->close_emptied();
 		// The innermost hook gets the fatal; any outer hook was interrupted by it.

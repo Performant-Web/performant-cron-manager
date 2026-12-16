@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager\Tests;
 
+use Performant\CronManager\Cli\ErrorCapture;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\CronReader;
 use Performant\CronManager\EventActions;
@@ -233,6 +234,104 @@ class TickRecorderTest extends WP_UnitTestCase {
 		$this->assertSame( 'failed', $rows[0]['status'] );
 		$this->assertSame( 'cli', $rows[0]['context'] );
 		$this->assertSame( 'Uncaught Exception: nope (demo.php:7)', $rows[0]['error'] );
+	}
+
+	/**
+	 * Under WP-CLI a hook's \Exception is caught by WP-CLI, which calls WP_CLI::error() and exits: the
+	 * recorder keeps that message, as WP-CLI prints it, and puts the previous logger back (#231).
+	 */
+	public function test_cli_exception_reported_by_wp_cli_is_logged_and_logger_restored(): void {
+		$printed = $this->fake_logger();
+		$logger  = $printed;
+		$capture = new ErrorCapture(
+			static function () use ( &$logger ) {
+				return $logger;
+			},
+			static function ( $next ) use ( &$logger ): void {
+				$logger = $next;
+			}
+		);
+		add_action(
+			'perfcron_test_throws',
+			static function () use ( &$logger ) {
+				// What WP_CLI::error() does with the exception WP-CLI caught: log it, then exit, so the
+				// rows are written now (WP-CLI's fatal handler exits inside shutdown, before ours runs).
+				$logger->error( 'RuntimeException: sync failed' );
+			}
+		);
+
+		$this->recorder->start_cli_run( array( 'perfcron_test_throws' ), array(), $capture );
+		$this->assertSame( $capture, $logger );
+		$logger->info( 'Executing the cron event' );
+		do_action( 'perfcron_test_throws' );
+
+		$this->assertSame( $printed, $logger, 'The previous WP-CLI logger is back.' );
+		$this->assertSame( array( 'info: Executing the cron event', 'RuntimeException: sync failed' ), $printed->errors, 'Every call reached it unchanged.' );
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'failed', $rows[0]['status'] );
+		$this->assertSame( 'RuntimeException: sync failed', $rows[0]['error'] );
+	}
+
+	/**
+	 * A stand-in for WP-CLI's logger that keeps what it is asked to print.
+	 */
+	private function fake_logger(): object {
+		return new class() {
+			/**
+			 * Lines printed.
+			 *
+			 * @var string[]
+			 */
+			public array $errors = array();
+
+			/**
+			 * Print an error.
+			 *
+			 * @param string $message Message.
+			 */
+			public function error( $message ): void {
+				$this->errors[] = $message;
+			}
+
+			/**
+			 * Print a line.
+			 *
+			 * @param string $message Message.
+			 */
+			public function info( $message ): void {
+				$this->errors[] = 'info: ' . $message;
+			}
+		};
+	}
+
+	/**
+	 * An error WP-CLI reports outside a running hook (a bad event name) is not kept, and a real exit
+	 * still says the request ended; the logger is restored either way.
+	 */
+	public function test_cli_error_outside_a_hook_is_not_kept(): void {
+		$inner    = $this->fake_logger();
+		$logger   = $inner;
+		$capture  = new ErrorCapture(
+			static function () use ( &$logger ) {
+				return $logger;
+			},
+			static function ( $next ) use ( &$logger ): void {
+				$logger = $next;
+			}
+		);
+		$recorder = $this->recorder;
+		// The hook exits: shutdown writes the rows while it is still running.
+		add_action( 'perfcron_test_exits', static fn() => $recorder->write( null ) );
+		$this->recorder->start_cli_run( array( 'perfcron_test_exits' ), array(), $capture );
+		$logger->error( 'Invalid cron event' );
+		do_action( 'perfcron_test_exits' );
+
+		$this->assertSame( $inner, $logger );
+		$rows = $this->log->recent();
+		$this->assertCount( 1, $rows );
+		$this->assertStringStartsWith( 'The request ended before this hook finished', (string) $rows[0]['error'] );
+		$this->assertNull( $capture->restore() );
 	}
 
 	/**
