@@ -1,7 +1,9 @@
 /**
  * Events tab (SPEC §8 F2): fills the table from GET /events. Paging and the loading, empty and
  * error states come from table.js. Each row's Run now button (F3) calls POST /events/run and shows
- * the result in the row; it never reloads the table, since Run now leaves the schedule alone.
+ * the result in the row; it never reloads the table, since Run now leaves the schedule alone. It then
+ * looks the row up again by key (#235): a single event that is gone leaves the table, and a row that
+ * is still there takes its current status (a recurring event keeps its next run).
  * An orphaned row's Remove button confirms, calls POST /events/delete, then reloads the table.
  * Every other row has Delete (#176): the same dialog and route, then only its row leaves the table.
  * A repeating event's Pause / Resume button calls POST /events/pause and updates its row in place:
@@ -189,7 +191,11 @@
 		const args = Array.isArray( event.args ) ? event.args : Object.values( event.args || {} );
 		return window.wp
 			.apiFetch( { path: data.runPath, method: 'POST', data: { hook: event.hook, args, confirmed } } )
-			.then( ( answer ) => showResult( result, answer ) )
+			.then( ( answer ) => {
+				if ( showResult( result, answer ) ) {
+					return refreshAfterRun( event, button.closest( 'tr' ), result );
+				}
+			} )
 			.catch( ( error ) => {
 				if ( error && error.code === 'perfcron_confirm_required' && ! confirmed ) {
 					return ask( button, text.confirm, [], text.runNow ).then( ( yes ) => yes && runNow( event, button, result, true ) );
@@ -207,6 +213,28 @@
 			} );
 	}
 
+	// After a run, the row as GET /events has it now. A failed lookup leaves the row as it was.
+	function refreshAfterRun( event, tr, result ) {
+		const query = new URLSearchParams( { search: event.hook, per_page: 100 } );
+		return window.wp
+			.apiFetch( { path: data.path + '?' + query } )
+			.then( ( answer ) => {
+				const found = ( answer.events || [] ).find( ( item ) => item.key === event.key );
+				if ( ! found ) {
+					if ( tr.isConnected ) {
+						dropRow( tr, format( text.ranGone, event.hook, result.textContent ) );
+					}
+					return;
+				}
+				if ( found.status !== tr.dataset.status ) {
+					tr.dataset.status = found.status;
+					tr.querySelector( '.perfcron-status' ).replaceWith( badge( found.status ) );
+				}
+			} )
+			.catch( () => {} );
+	}
+
+	// Shows the answer in the row; true when the hook ran (not a failure).
 	function showResult( result, answer ) {
 		if ( answer.status === 'ok' ) {
 			const seconds = ( answer.duration_ms / 1000 ).toLocaleString( document.documentElement.lang || undefined, { maximumFractionDigits: 3 } );
@@ -219,9 +247,10 @@
 			result.append( answer.error || answer.message );
 		} else {
 			showFailure( result, format( text.failed, answer.error || answer.message ) );
-			return;
+			return false;
 		}
 		window.wp.a11y.speak( result.textContent, 'polite' );
+		return true;
 	}
 
 	function showFailure( result, message ) {

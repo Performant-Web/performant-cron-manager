@@ -73,16 +73,13 @@ final class SpawnCheck implements Check {
 			$this->label(),
 			/* translators: %s: the HTTP error, such as "cURL error 7: Failed to connect". */
 			sprintf( __( 'Your host blocks the site from calling itself (%s), so WordPress can\'t start cron.', 'performant-cron-manager' ), $error ),
-			sprintf(
-				/* translators: %s: a crontab line. */
-				__( 'Ask the host to allow loopback requests, or set up a server cron: %s', 'performant-cron-manager' ),
-				ServerCron::line()
-			),
+			__( 'Ask the host to allow loopback requests, or set up a server cron with this line:', 'performant-cron-manager' ),
 			array(
 				'reason'  => 'loopback_blocked',
 				'error'   => $error,
 				'time_ms' => $time_ms,
-			)
+			),
+			ServerCron::line()
 		);
 	}
 
@@ -96,12 +93,9 @@ final class SpawnCheck implements Check {
 			'spawn',
 			$this->label(),
 			__( 'The site is behind HTTP authentication (a username and password prompt), so WordPress can\'t call its own wp-cron.php.', 'performant-cron-manager' ),
-			sprintf(
-				/* translators: %s: a crontab line. */
-				__( 'Let requests from the server itself reach wp-cron.php without the password (ask your host), or set up a server cron: %s', 'performant-cron-manager' ),
-				ServerCron::line()
-			),
-			array( 'reason' => 'http_auth' ) + $details
+			__( 'Let requests from the server itself reach wp-cron.php without the password (ask your host), or set up a server cron with this line:', 'performant-cron-manager' ),
+			array( 'reason' => 'http_auth' ) + $details,
+			ServerCron::line()
 		);
 	}
 
@@ -118,18 +112,19 @@ final class SpawnCheck implements Check {
 			/* translators: %d: HTTP status code. */
 			: sprintf( __( 'The site\'s call to its own wp-cron.php got HTTP %d: a firewall or security plugin is probably blocking it, so cron can\'t start.', 'performant-cron-manager' ), $details['status'] );
 		$fix = $cloudflare
-			? __( 'Add a Cloudflare rule that skips security checks for /wp-cron.php, or set up a server cron: ', 'performant-cron-manager' )
-			: __( 'Allow /wp-cron.php in your firewall or security plugin (or ask your host), or set up a server cron: ', 'performant-cron-manager' );
+			? __( 'Add a Cloudflare rule that skips security checks for /wp-cron.php, or set up a server cron with this line:', 'performant-cron-manager' )
+			: __( 'Allow /wp-cron.php in your firewall or security plugin (or ask your host), or set up a server cron with this line:', 'performant-cron-manager' );
 
 		return Result::fail(
 			'spawn',
 			$this->label(),
 			$cause,
-			$fix . ServerCron::line(),
+			$fix,
 			array(
 				'reason'     => 'firewall',
 				'cloudflare' => $cloudflare,
-			) + $details
+			) + $details,
+			ServerCron::line()
 		);
 	}
 

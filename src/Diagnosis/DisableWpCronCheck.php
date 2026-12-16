@@ -45,12 +45,9 @@ final class DisableWpCronCheck implements Check {
 				__( 'DISABLE_WP_CRON is set in wp-config.php, so page loads never start cron, and no server cron has run it in the last %s.', 'performant-cron-manager' ),
 				human_time_diff( 0, $this->stale_after )
 			),
-			sprintf(
-				/* translators: %s: a crontab line. */
-				__( 'Set up a server cron that calls wp-cron.php (ask your host if you are unsure how): %s. Or remove DISABLE_WP_CRON from wp-config.php.', 'performant-cron-manager' ),
-				ServerCron::line()
-			),
-			$details
+			__( 'Remove DISABLE_WP_CRON from wp-config.php, or set up a server cron that calls wp-cron.php (ask your host if you are unsure how) with this line:', 'performant-cron-manager' ),
+			$details,
+			ServerCron::line()
 		);
 	}
 }

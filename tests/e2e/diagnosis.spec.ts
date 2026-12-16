@@ -9,7 +9,7 @@ const SCREEN = `tools.php?page=${ SLUG }&tab=diagnosis`;
 const ROUTE = /performant-cron(\/|%2F)v1(\/|%2F)diagnose/;
 const WORDS = [ 'Passed', 'Warning', 'Failed', "Couldn't run" ];
 
-type Check = { id: string; label: string; status: string; cause: string; fix: string; learn_more: string | null };
+type Check = { id: string; label: string; status: string; cause: string; fix: string; command: string | null; learn_more: string | null };
 const GUIDE = 'https://performantweb.com/guides/wp-cron-not-running';
 
 /** axe-core's serious and critical violations on our screen. */
@@ -120,6 +120,40 @@ test.describe( 'Diagnosis tab', () => {
 		await expect( passed.locator( '.perfcron-status' ) ).toHaveText( /Passed/ );
 		await expect( passed ).not.toContainText( 'Cause:' );
 		await expect( page.locator( '.perfcron-diagnosis-overall' ) ).toHaveText( 'Overall: Failed' );
+	} );
+
+	test( 'the server cron line is in its own code element, with no punctuation after it', async ( { admin, page } ) => {
+		// #235: a line inline in the fix sentence picked up the sentence's full stop when copied.
+		const line = '*/5 * * * * wget -q -O - http://localhost:8888/wp-cron.php?doing_wp_cron >/dev/null 2>&1';
+		await admin.visitAdminPage( SCREEN );
+		await page.route( ROUTE, ( route ) =>
+			route.fulfill( {
+				json: {
+					status: 'fail',
+					checks: [
+						{
+							id: 'spawn',
+							label: 'Spawn test',
+							status: 'fail',
+							cause: 'Your host blocks the site from calling itself.',
+							fix: 'Ask the host to allow loopback requests, or set up a server cron with this line:',
+							command: line,
+							details: {},
+							learn_more: null,
+						},
+					],
+				},
+			} )
+		);
+		await page.getByRole( 'button', { name: 'Run diagnosis' } ).click();
+
+		const failed = page.locator( '.perfcron-check[data-id="spawn"]' );
+		await expect( failed ).toContainText( 'Fix: Ask the host to allow loopback requests, or set up a server cron with this line:' );
+		const code = failed.locator( 'p > code' );
+		await expect( code ).toHaveCount( 1 );
+		expect( await code.textContent() ).toBe( line );
+		// The code element is the paragraph's only content: nothing before or after it to copy along.
+		expect( await code.locator( '..' ).textContent() ).toBe( line );
 	} );
 
 	test( 'a problem links its guide; a pass does not; axe-core finds nothing serious', async ( { admin, page } ) => {

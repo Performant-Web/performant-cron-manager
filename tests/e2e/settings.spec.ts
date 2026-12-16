@@ -62,6 +62,28 @@ test.describe( 'Settings screen', () => {
 		await expect( button ).toBeEnabled();
 	} );
 
+	test( 'updates "Last test email" from the answer, without a reload', async ( { admin, page } ) => {
+		// #235: it showed the earlier failure right after a successful send, until a reload.
+		await page.route( testRoute, ( route ) =>
+			route.fulfill( { status: 200, contentType: 'application/json', body: JSON.stringify( { sent: true, to: 'admin@example.org', error: null } ) } )
+		);
+		await admin.visitAdminPage( SCREEN );
+		const navigations: string[] = [];
+		page.on( 'framenavigated', ( frame ) => frame === page.mainFrame() && navigations.push( frame.url() ) );
+		await page.getByRole( 'button', { name: 'Send test email' } ).click();
+		await expect( page.locator( '#perfcron-last-test' ) ).toHaveText( /^Last test email: sent at .+\.$/ );
+		expect( navigations ).toEqual( [] );
+	} );
+
+	test( 'shows a refused send in "Last test email" with its error', async ( { admin, page } ) => {
+		await page.route( testRoute, ( route ) =>
+			route.fulfill( { status: 200, contentType: 'application/json', body: JSON.stringify( { sent: false, to: 'admin@example.org', error: 'No mailer.' } ) } )
+		);
+		await admin.visitAdminPage( SCREEN );
+		await page.getByRole( 'button', { name: 'Send test email' } ).click();
+		await expect( page.locator( '#perfcron-last-test' ) ).toHaveText( /^Last test email: not sent at .+\. No mailer\.$/ );
+	} );
+
 	test( 'shows the mail error and a hint when wp_mail refuses', async ( { admin, page } ) => {
 		await page.route( testRoute, ( route ) =>
 			route.fulfill( {

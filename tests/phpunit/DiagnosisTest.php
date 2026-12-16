@@ -15,6 +15,7 @@ use Performant\CronManager\Diagnosis\Diagnosis;
 use Performant\CronManager\Diagnosis\DisableWpCronCheck;
 use Performant\CronManager\Diagnosis\LastTickCheck;
 use Performant\CronManager\Diagnosis\Result;
+use Performant\CronManager\Diagnosis\ServerCron;
 use Performant\CronManager\Diagnosis\SpawnCheck;
 use WP_Error;
 use WP_UnitTestCase;
@@ -80,6 +81,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( 'fail', $result['status'] );
 		$this->assertStringContainsString( 'DISABLE_WP_CRON', $result['cause'] );
 		$this->assertStringContainsString( 'wp-cron.php', $result['fix'] );
+		$this->assert_server_cron_command( $result );
 	}
 
 	public function test_disable_wp_cron_with_a_recent_tick_passes(): void {
@@ -104,7 +106,9 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( 'warn', $on['status'] );
 		$this->assertStringContainsString( 'ALTERNATE_WP_CRON', $on['cause'] );
 		$this->assertNotSame( '', $on['fix'] );
+		$this->assert_server_cron_command( $on );
 		$this->assertSame( 'pass', $off->status );
+		$this->assertNull( $off->to_array()['command'] );
 	}
 
 	public function test_last_tick_recent_passes_and_says_when(): void {
@@ -150,7 +154,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( 'fail', $result['status'] );
 		$this->assertSame( 'loopback_blocked', $result['details']['reason'] );
 		$this->assertStringContainsString( 'cURL error 7', $result['details']['error'] );
-		$this->assertStringContainsString( 'wp-cron.php?doing_wp_cron', $result['fix'] );
+		$this->assert_server_cron_command( $result );
 		$this->assertSame( 'https://performantweb.com/guides/wp-cron-not-running', $result['learn_more'] );
 	}
 
@@ -162,6 +166,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( 'fail', $result->status );
 		$this->assertSame( 'http_auth', $result->details['reason'] );
 		$this->assertStringContainsString( 'HTTP authentication', $result->cause );
+		$this->assert_server_cron_command( $result->to_array() );
 	}
 
 	public function test_spawn_names_cloudflare_when_it_blocks(): void {
@@ -180,6 +185,7 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( 'fail', $result->status );
 		$this->assertSame( 'firewall', $result->details['reason'] );
 		$this->assertStringContainsString( 'Cloudflare', $result->cause );
+		$this->assert_server_cron_command( $result->to_array() );
 	}
 
 	public function test_spawn_other_error_status_fails_as_firewall(): void {
@@ -190,6 +196,25 @@ class DiagnosisTest extends WP_UnitTestCase {
 		$this->assertSame( 'fail', $result->status );
 		$this->assertSame( 'firewall', $result->details['reason'] );
 		$this->assertSame( 503, $result->details['status'] );
+		$this->assert_server_cron_command( $result->to_array() );
+	}
+
+	public function test_a_check_with_no_line_to_copy_has_a_null_command(): void {
+		$result = ( new LastTickCheck( self::NOW - 3 * HOUR_IN_SECONDS, self::NOW, self::STALE_AFTER ) )->run()->to_array();
+		$this->assertArrayHasKey( 'command', $result );
+		$this->assertNull( $result['command'] );
+	}
+
+	/**
+	 * A check that recommends a server cron gives the line as `command`, and its fix points to it
+	 * with a colon instead of holding the line, so nothing sticks to the line when it is copied (#235).
+	 *
+	 * @param array<string, mixed> $result Result::to_array().
+	 */
+	private function assert_server_cron_command( array $result ): void {
+		$this->assertSame( ServerCron::line(), $result['command'] );
+		$this->assertStringNotContainsString( 'wget', $result['fix'] );
+		$this->assertStringEndsWith( 'this line:', $result['fix'] );
 	}
 
 	public function test_runs_every_check_and_reports_the_worst_status(): void {

@@ -114,6 +114,19 @@ class SiteHealthTestsTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_cron_problem_shows_its_line_to_copy_in_its_own_code_element(): void {
+		$check            = $this->check( 'fail' );
+		$check['fix']     = 'Set up a server cron with this line:';
+		$check['command'] = '*/5 * * * * wget -q -O - https://example.org/wp-cron.php?doing_wp_cron >/dev/null 2>&1';
+
+		$result = $this->with_report( 'fail', array( $check ) )->cron_running();
+
+		$this->assertStringContainsString(
+			'<p>Set up a server cron with this line:</p><p><code>*/5 * * * * wget -q -O - https://example.org/wp-cron.php?doing_wp_cron &gt;/dev/null 2&gt;&amp;1</code></p><p><a class="perfcron-learn-more"',
+			$result['description']
+		);
+	}
+
 	public function test_cron_problem_without_a_guide_has_no_link(): void {
 		$check               = $this->check( 'fail' );
 		$check['learn_more'] = null;

@@ -127,7 +127,9 @@ class TrafficCheckTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'warn', $result['status'] );
 		$this->assertStringContainsString( 'about every 3 hours', $result['cause'] );
-		$this->assertStringContainsString( ServerCron::line(), $result['fix'] );
+		$this->assertSame( ServerCron::line(), $result['command'] );
+		$this->assertStringNotContainsString( 'wget', $result['fix'] );
+		$this->assertStringEndsWith( ':', $result['fix'] );
 		$this->assertSame( 8, $result['details']['ticks'] );
 		$this->assertSame( 3 * HOUR_IN_SECONDS, $result['details']['median_gap_seconds'] );
 	}

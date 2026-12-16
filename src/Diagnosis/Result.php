@@ -23,6 +23,7 @@ final class Result {
 	 * @param string               $cause   What is wrong, in plain words.
 	 * @param string               $fix     What to do about it.
 	 * @param array<string, mixed> $details Raw facts behind the verdict (status codes, times).
+	 * @param string|null          $command A line to copy (the server cron line), shown on its own after the fix; null when there is none.
 	 */
 	private function __construct(
 		public string $id,
@@ -30,7 +31,8 @@ final class Result {
 		public string $status,
 		public string $cause,
 		public string $fix,
-		public array $details
+		public array $details,
+		public ?string $command = null
 	) {}
 
 	/**
@@ -52,9 +54,10 @@ final class Result {
 	 * @param string               $cause   Cause.
 	 * @param string               $fix     Fix.
 	 * @param array<string, mixed> $details Details.
+	 * @param string|null          $command A line to copy, such as ServerCron::line(), or null.
 	 */
-	public static function warn( string $id, string $label, string $cause, string $fix, array $details = array() ): self {
-		return new self( $id, $label, 'warn', $cause, $fix, $details );
+	public static function warn( string $id, string $label, string $cause, string $fix, array $details = array(), ?string $command = null ): self {
+		return new self( $id, $label, 'warn', $cause, $fix, $details, $command );
 	}
 
 	/**
@@ -65,9 +68,10 @@ final class Result {
 	 * @param string               $cause   Cause.
 	 * @param string               $fix     Fix.
 	 * @param array<string, mixed> $details Details.
+	 * @param string|null          $command A line to copy, such as ServerCron::line(), or null.
 	 */
-	public static function fail( string $id, string $label, string $cause, string $fix, array $details = array() ): self {
-		return new self( $id, $label, 'fail', $cause, $fix, $details );
+	public static function fail( string $id, string $label, string $cause, string $fix, array $details = array(), ?string $command = null ): self {
+		return new self( $id, $label, 'fail', $cause, $fix, $details, $command );
 	}
 
 	/**
@@ -81,9 +85,10 @@ final class Result {
 	}
 
 	/**
-	 * The REST shape. `learn_more` is the guide for a problem (`warn` or `fail`), or null.
+	 * The REST shape. `learn_more` is the guide for a problem (`warn` or `fail`), or null; `command` is
+	 * the line to copy that the fix points to (it ends with a colon), or null.
 	 *
-	 * @return array{id: string, label: string, status: string, cause: string, fix: string, details: array<string, mixed>, learn_more: string|null}
+	 * @return array{id: string, label: string, status: string, cause: string, fix: string, command: string|null, details: array<string, mixed>, learn_more: string|null}
 	 */
 	public function to_array(): array {
 		return array(
@@ -92,6 +97,7 @@ final class Result {
 			'status'     => $this->status,
 			'cause'      => $this->cause,
 			'fix'        => $this->fix,
+			'command'    => $this->command,
 			'details'    => $this->details,
 			'learn_more' => in_array( $this->status, array( 'warn', 'fail' ), true ) ? Guides::for_check( $this->id ) : null,
 		);

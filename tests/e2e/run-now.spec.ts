@@ -142,6 +142,22 @@ test.describe( 'Run now', () => {
 		expect( ( await runsOf( requestUtils, 'wp_scheduled_delete' ) ).length ).toBe( 1 );
 	} );
 
+	test( 'removes the row of a single overdue event once it has run, without a reload', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowFor( page, 'perfcron_e2e_run_once' );
+		await expect( row ).toHaveAttribute( 'data-status', 'overdue' );
+		const reloads: string[] = [];
+		page.on( 'framenavigated', ( frame ) => frame === page.mainFrame() && reloads.push( frame.url() ) );
+
+		await row.getByRole( 'button', { name: 'Run now' } ).click();
+
+		await expect( page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_run_once' } ) ).toHaveCount( 0 );
+		await expect( page.locator( '#perfcron-events-notice' ) ).toHaveText(
+			/^perfcron_e2e_run_once: Ran in [\d.,]+ s\. It ran once and is no longer scheduled\.$/
+		);
+		expect( reloads ).toEqual( [] );
+	} );
+
 	test( 'has no Run now button for an orphaned event', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const row = await rowFor( page, 'perfcron_e2e_orphan' );

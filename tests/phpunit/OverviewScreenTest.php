@@ -341,18 +341,31 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		$this->assertSame(
 			array(
 				array(
-					'text' => 'Loopback is slow',
-					'fix'  => 'Ask your host',
+					'text'    => 'Loopback is slow',
+					'fix'     => 'Ask your host',
+					'command' => null,
 				),
 				array(
-					'text' => '2 WP-Cron events past due',
-					'fix'  => null,
+					'text'    => '2 WP-Cron events past due',
+					'fix'     => null,
+					'command' => null,
 				),
 			),
 			$status['reasons']
 		);
 		$html = $this->html( $this->screen() );
 		$this->assertStringContainsString( '<ul class="perfcron-overview-reasons"><li>Loopback is slow <strong>Fix:</strong> Ask your host</li><li>2 WP-Cron events past due</li></ul>', $html );
+	}
+
+	/**
+	 * #235: the line to copy is its own code element after the fix, for an amber reason and the red top cause.
+	 */
+	public function test_a_server_cron_line_is_its_own_code_element(): void {
+		$this->add_check( Result::warn( 'a_warning', 'Warn', 'Cron runs late', 'Set up a server cron with this line:', array(), '*/5 * * * * true' ) );
+		$this->assertStringContainsString( '<strong>Fix:</strong> Set up a server cron with this line:<br /><code class="perfcron-command">*/5 * * * * true</code></li>', $this->html( $this->screen() ) );
+
+		$this->add_check( Result::fail( 'a_failure', 'Fail', 'Cron is off', 'Set up a server cron with this line:', array(), '*/5 * * * * true' ) );
+		$this->assertStringContainsString( '<p><code class="perfcron-command">*/5 * * * * true</code></p>', $this->html( $this->screen() ) );
 	}
 
 	public function test_green_lists_no_reasons(): void {
@@ -385,8 +398,9 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		$this->log->drop_table();
 		$this->assertContains(
 			array(
-				'text' => 'Run log unavailable: table missing',
-				'fix'  => null,
+				'text'    => 'Run log unavailable: table missing',
+				'fix'     => null,
+				'command' => null,
 			),
 			$this->screen()->status( time() )['reasons']
 		);
