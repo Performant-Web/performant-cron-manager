@@ -55,7 +55,7 @@ test.describe( 'wp performant-cron exit codes', () => {
 		expect( events.stderr ).toMatch( COULD_NOT );
 	} );
 
-	test( 'with WooCommerce active, status and events exit 0 at 128 MB', async ( { requestUtils } ) => {
+	test( 'with WooCommerce active, status and events exit 0 at 128 MB', () => {
 		// CI's site has no WooCommerce and may not reach WordPress.org: install it if it can.
 		const installed = wpCli( `plugin is-installed ${ WOOCOMMERCE } && echo yes` ).trim() === 'yes';
 		if ( ! installed ) {
@@ -70,18 +70,21 @@ test.describe( 'wp performant-cron exit codes', () => {
 		test.skip( ! available, 'WooCommerce is not installed and could not be: the site cannot reach downloads.wordpress.org and there is no zip in artifacts/.' );
 		const wasActive = wpCli( `plugin is-active ${ WOOCOMMERCE } && echo yes` ).trim() === 'yes';
 		if ( ! wasActive ) {
-			await requestUtils.activatePlugin( WOOCOMMERCE );
+			// WP-CLI, not requestUtils: its plugin list was read before WooCommerce was installed.
+			// The activation runs WooCommerce's installer at the CLI's own limit, as a site that already has it set up.
+			wpCli( `plugin activate ${ WOOCOMMERCE }` );
 		}
 		try {
+			expect( wpCli( `plugin is-active ${ WOOCOMMERCE } && echo yes` ).trim() ).toBe( 'yes' );
 			e2eCliStatus( 'healthy' );
 			const status = wpCliExit( 'performant-cron status --format=json' );
 			expect( status.code, status.stderr ).toBe( 0 );
 			const count = wpCliExit( 'performant-cron events --format=count' );
 			expect( count.code, count.stderr ).toBe( 0 );
-			expect( Number( count.stdout.trim() ) ).toBeGreaterThan( 0 );
+			expect( Number( count.stdout.trim().split( '\n' ).pop() ) ).toBeGreaterThan( 0 );
 		} finally {
 			if ( ! wasActive ) {
-				await requestUtils.deactivatePlugin( WOOCOMMERCE );
+				wpCli( `plugin deactivate ${ WOOCOMMERCE }` );
 			}
 			if ( ! installed ) {
 				wpCli( `plugin delete ${ WOOCOMMERCE }` );

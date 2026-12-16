@@ -52,7 +52,15 @@ final class Cli {
 	 * @param EventRows    $events Event rows.
 	 */
 	public static function register( StatusReport $status, EventRows $events ): void {
-		WP_CLI::add_command( 'performant-cron', new self( $status, $events ) );
+		$command = new self( $status, $events );
+		WP_CLI::add_command( 'performant-cron', $command );
+		// Running one of ours: start now, on plugins_loaded. What still loads before the command
+		// runs (init, and WooCommerce building its WP-CLI commands from every REST route) can
+		// take more than a 128 MB CLI limit on its own (#228).
+		$args = WP_CLI::get_runner()->arguments;
+		if ( 'performant-cron' === ( $args[0] ?? '' ) && in_array( $args[1] ?? '', array( 'status', 'events' ), true ) ) {
+			$command->start();
+		}
 	}
 
 	/**
@@ -239,6 +247,9 @@ final class Cli {
 	 * error exit 2, so a monitor can tell "could not check" from "cron has stopped" (exit 1, #228).
 	 */
 	private function start(): void {
+		if ( $this->checking ) {
+			return; // Started on plugins_loaded already.
+		}
 		wp_raise_memory_limit( 'admin' );
 		$this->reserve  = str_repeat( ' ', self::RESERVE_BYTES );
 		$this->checking = true;
