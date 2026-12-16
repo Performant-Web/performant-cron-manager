@@ -1,5 +1,5 @@
 === Performant Cron Manager ===
-Tags: cron, wp-cron, scheduled tasks, action scheduler, background jobs
+Tags: cron, wp cron, cron manager, action scheduler, missed schedule
 Requires at least: 6.8
 Tested up to: 7.2
 Requires PHP: 8.0
@@ -11,7 +11,36 @@ See every scheduled task and background job, run them safely, and know when cron
 
 == Description ==
 
-Performant Cron Manager is in development and not yet released.
+See every scheduled task and background job, run them safely, and know when cron stops. No AI, no upsell nags.
+
+WordPress runs scheduled work, such as scheduled posts, emails, stock syncs and clean-ups, through WP-Cron and, on WooCommerce and many plugins, Action Scheduler. When that work stops, nothing tells you: posts show "Missed schedule", emails don't go out, and imports drift. Cron Manager shows what is scheduled and why cron stopped, in plain language, on one screen.
+
+Switching from WP Crontrol? Your events stay as they are; Cron Manager reads the same schedule.
+
+Cron Manager does this, free:
+
+* See every scheduled task, which plugin it belongs to, and the ones nothing handles any more.
+* Run a task now without changing its schedule.
+* Find out why cron stopped, with the fix.
+* Get one email when cron stops, and one when it runs again.
+* See Action Scheduler queues next to WP-Cron.
+* Use WP-CLI: `wp performant-cron status` and `events`.
+
+What it never does:
+
+* No AI features, no upsell nags.
+* No notices outside its own screens, apart from a requirements warning on the Plugins screen when the site doesn't meet them.
+* Nothing is sent off your site: no tracking, no telemetry, no error reports.
+* Never runs PHP code you type. It can only run hooks that already exist.
+* Never activates, deactivates or deletes other plugins.
+
+== Installation ==
+
+1. Go to Plugins → Add New, search for "Performant Cron Manager", and click Install Now. Or upload the plugin's zip file with Upload Plugin.
+2. Activate the plugin.
+3. Open Tools → Cron Manager.
+
+Nothing needs configuring. The cron-stopped email is on by default and goes to the site admin email address; you can change it or turn it off in Tools → Cron Manager → Settings.
 
 == Privacy ==
 
