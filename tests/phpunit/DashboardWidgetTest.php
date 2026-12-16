@@ -108,6 +108,9 @@ class DashboardWidgetTest extends WP_UnitTestCase {
 		global $wpdb;
 		$this->widget()->hook();
 		$this->assertFalse( Plugin::settings()->get( 'dashboard_widget' ), 'Off by default.' );
+		// The first load on a site with no copy yet reads the setting once and makes the copy (see the missing-copy test).
+		do_action( 'wp_dashboard_setup' );
+		wp_load_alloptions();
 
 		$before = $wpdb->num_queries;
 		do_action( 'wp_dashboard_setup' );
@@ -196,5 +199,63 @@ class DashboardWidgetTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'orphaned', $html );
 		$this->assertStringNotContainsString( 'past-due', $html, 'Action Scheduler is not loaded here.' );
 		remove_all_actions( 'perfcron_test_overdue' );
+	}
+
+	public function test_saving_the_setting_keeps_an_autoloaded_copy_of_it(): void {
+		$this->widget()->hook_sync();
+
+		$this->turn_on();
+		$this->assertSame( '1', get_option( DashboardWidget::COPY_OPTION ) );
+
+		$this->assertTrue( Plugin::settings()->update( array( 'dashboard_widget' => false ) ) );
+		$this->assertSame( '0', get_option( DashboardWidget::COPY_OPTION ) );
+		$this->assertArrayHasKey( DashboardWidget::COPY_OPTION, wp_load_alloptions(), 'Autoloaded, so no query on admin loads.' );
+	}
+
+	public function test_dashboard_with_the_widget_on_runs_no_query_for_the_setting(): void {
+		global $wpdb;
+		$this->widget()->hook_sync();
+		$this->turn_on();
+		$this->widget()->hook();
+		wp_load_alloptions();
+
+		$before = $wpdb->num_queries;
+		do_action( 'wp_dashboard_setup' );
+
+		$this->assertTrue( $this->registered() );
+		$this->assertSame( 0, $wpdb->num_queries - $before );
+	}
+
+	public function test_dashboard_with_the_widget_off_runs_no_query_for_the_setting(): void {
+		global $wpdb;
+		$this->widget()->hook_sync();
+		$this->turn_on();
+		Plugin::settings()->update( array( 'dashboard_widget' => false ) );
+		$this->widget()->hook();
+		wp_load_alloptions();
+
+		$before = $wpdb->num_queries;
+		do_action( 'wp_dashboard_setup' );
+
+		$this->assertFalse( $this->registered() );
+		$this->assertSame( 0, $wpdb->num_queries - $before );
+	}
+
+	public function test_a_missing_copy_is_made_on_the_first_dashboard_load_and_never_read_again(): void {
+		global $wpdb;
+		// A site saved before the copy existed: the setting is on and there is no copy.
+		$this->turn_on();
+		delete_option( DashboardWidget::COPY_OPTION );
+		$this->assertNull( get_option( DashboardWidget::COPY_OPTION, null ) );
+		$this->widget()->hook();
+
+		do_action( 'wp_dashboard_setup' );
+
+		$this->assertTrue( $this->registered(), 'The first load still uses the saved setting.' );
+		$this->assertSame( '1', get_option( DashboardWidget::COPY_OPTION ) );
+		wp_load_alloptions();
+		$before = $wpdb->num_queries;
+		do_action( 'wp_dashboard_setup' );
+		$this->assertSame( 0, $wpdb->num_queries - $before, 'The second load reads only the autoloaded copy.' );
 	}
 }

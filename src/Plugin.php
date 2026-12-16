@@ -103,13 +103,16 @@ final class Plugin {
 			Cli::register( new StatusReport( new CronReader(), $owners, new RunLog( $wpdb ) ), new EventRows( new CronReader(), $owners ) );
 		}
 
+		$dashboard = new DashboardWidget( self::settings(), new StatusReport( new CronReader(), $owners, $log ), $queue );
+		$dashboard->hook_sync();
+
 		if ( is_admin() ) {
 			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue );
 			$settings = new SettingsScreen( self::settings(), $alert );
 			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen( new CopyDiagnosticsSection( self::diagnostics() ) ) ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
 			( new SiteHealthInfo( self::diagnostics() ) )->hook();
-			( new DashboardWidget( self::settings(), new StatusReport( new CronReader(), $owners, $log ), $queue ) )->hook();
+			$dashboard->hook();
 		}
 
 		add_filter( 'wpmu_drop_tables', array( self::lifecycle(), 'drop_with_site' ), 10, 2 );

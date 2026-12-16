@@ -18,6 +18,9 @@ final class DashboardWidget {
 
 	public const ID = 'perfcron_dashboard_widget';
 
+	// An autoloaded copy of the `dashboard_widget` setting (`1` or `0`), so the Dashboard reads no query (SPEC §10).
+	public const COPY_OPTION = 'perfcron_dashboard_widget';
+
 	// Problems listed before "and <n> more".
 	private const MAX_PROBLEMS = 3;
 
@@ -47,14 +50,43 @@ final class DashboardWidget {
 	}
 
 	/**
+	 * Keep the autoloaded copy in step with the setting. Registered on every request, not only in
+	 * admin, because the REST settings save runs outside admin (as StoppedAlert's sync does).
+	 */
+	public function hook_sync(): void {
+		add_action( 'add_option_perfcron_settings', array( $this, 'sync' ) );
+		add_action( 'update_option_perfcron_settings', array( $this, 'sync' ) );
+	}
+
+	/**
+	 * Write the copy from the saved setting.
+	 */
+	public function sync(): void {
+		update_option( self::COPY_OPTION, $this->settings->get( 'dashboard_widget' ) ? '1' : '0', true );
+	}
+
+	/**
 	 * Add the widget when the user may see it and the setting is on. The capability is checked
-	 * first, so other users' Dashboards don't read the setting.
+	 * first, so other users' Dashboards don't read anything.
 	 */
 	public function register(): void {
-		if ( ! current_user_can( 'manage_options' ) || ! $this->settings->get( 'dashboard_widget' ) ) {
+		if ( ! current_user_can( 'manage_options' ) || ! $this->is_on() ) {
 			return;
 		}
 		wp_add_dashboard_widget( self::ID, __( 'Cron status', 'performant-cron-manager' ), array( $this, 'render' ) );
+	}
+
+	/**
+	 * Whether the setting is on, read from the autoloaded copy. A site saved before the copy existed
+	 * has none: the first load makes it from the setting, and no later load reads the setting again.
+	 */
+	private function is_on(): bool {
+		$copy = get_option( self::COPY_OPTION, null );
+		if ( null === $copy ) {
+			$this->sync();
+			return (bool) $this->settings->get( 'dashboard_widget' );
+		}
+		return (bool) $copy;
 	}
 
 	/**
