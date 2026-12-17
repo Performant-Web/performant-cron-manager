@@ -66,7 +66,8 @@ test.describe( 'Diagnosis names the P5 cause', () => {
 		await expect( page.locator( '.perfcron-overview' ) ).toHaveClass( /perfcron-overview-red/ );
 		await expect( page.getByRole( 'heading', { level: 2, name: 'Cron status: Not working' } ) ).toBeVisible();
 		await expect( page.locator( '.perfcron-overview-cause' ) ).toContainText( 'DISABLE_WP_CRON is set in wp-config.php, so page loads never start cron' );
-		await expect( page.locator( '.perfcron-overview-fix' ) ).toContainText( 'Set up a server cron that calls wp-cron.php' );
+		// #313 put the server cron line on its own, after a fix that ends "with this line:".
+		await expect( page.locator( '.perfcron-overview-fix' ) ).toContainText( 'Remove DISABLE_WP_CRON from wp-config.php, or set up a server cron that calls wp-cron.php' );
 	} );
 
 	test( 'DISABLE_WP_CRON with a working server cron passes, and the Overview is green', async ( { page } ) => {

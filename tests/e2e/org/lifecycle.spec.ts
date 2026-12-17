@@ -8,7 +8,8 @@ import { clearDebugLog, e2eLeftovers, e2eRunNow, ourLogLines, readDebugLog, wpCl
 // The plugin folder is the repo checkout, so uninstall runs uninstall.php through WP-CLI and keeps
 // the files (never the Plugins screen's Delete link). Every test ends with the plugin active again.
 const SLUG = 'performant-cron-manager';
-const OUR_EVENTS = [ 'perfcron_check_stopped', 'perfcron_prune_log' ];
+// SPEC §9 Data; perfcron_failure_summary is F12's daily summary (#359).
+const OUR_EVENTS = [ 'perfcron_check_stopped', 'perfcron_failure_summary', 'perfcron_prune_log' ];
 const NOTHING_LEFT = { options: [], usermeta: [], postmeta: [], sitemeta: [], cron: [], tables: [], uploads: false };
 
 type State = { hooks: string[]; table: boolean; options: string[] };
@@ -105,8 +106,9 @@ test.describe( 'Lifecycle', () => {
 		await requestUtils.rest( { method: 'POST', path: '/performant-cron/v1/settings', data: { keep_data_on_uninstall: true } } );
 
 		uninstall();
-		// perfcron_db_version describes the kept table, so it stays with it (Plugin::lifecycle()).
-		expect( state() ).toEqual( { hooks: [], table: true, options: [ 'perfcron_db_version', 'perfcron_settings' ] } );
+		// perfcron_db_version describes the kept table, so it stays with it (Plugin::lifecycle()); custom
+		// schedules are kept with the settings (SPEC §9 row 17, #347).
+		expect( state() ).toEqual( { hooks: [], table: true, options: [ 'perfcron_db_version', 'perfcron_schedules', 'perfcron_settings' ] } );
 
 		// Clean up: untick, and uninstall again, which now removes everything.
 		await requestUtils.activatePlugin( SLUG );

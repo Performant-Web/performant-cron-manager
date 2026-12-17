@@ -163,14 +163,16 @@ test.describe( 'Security', () => {
 		expect( JSON.parse( fixture( 'ajax-actions' ) ).sort() ).toEqual( [ `wp_ajax_${ AJAX }`, `wp_ajax_nopriv_${ AJAX }` ].sort() );
 
 		fixture( 'hold' );
-		// A real Run now token, used once as the loopback would: this run is logged.
+		// A real Run now token, used once as the loopback would: it is accepted and used up.
 		const token = fixture( 'token' );
 		expect( token ).toMatch( /^[0-9a-f]{16}\.[0-9a-f]{64}$/ );
 		const first = state();
-		// The probe has no handler, so the run is logged as no_handler (#232).
+		// The probe has no handler, so the loopback answers no_handler (#232), which only a valid,
+		// unused token reaches. It fires nothing and logs nothing: the Run now request that called it
+		// writes that row (SPEC §8 F3, #270, #303), so the site is as it was.
 		expect( ( await loopback( token ) ).status ).toBe( 'no_handler' );
 		const used = state();
-		expect( used.log_rows ).toBe( first.log_rows + 1 );
+		expect( used ).toEqual( first );
 
 		const [ id ] = token.split( '.' );
 		const refused = {
@@ -184,7 +186,7 @@ test.describe( 'Security', () => {
 		for ( const [ what, attempt ] of Object.entries( refused ) ) {
 			expect( ( await loopback( attempt ) ).status, what ).toBe( 'invalid' );
 		}
-		// Every run logs a row, so an unchanged count means no hook ran.
+		// An accepted token would have answered no_handler above; a refused one changes nothing either.
 		expect( state() ).toEqual( used );
 	} );
 } );

@@ -8,7 +8,8 @@ import { clearDebugLog, e2eNoNags, e2eRunNow, ourLogLines, readDebugLog, wpCli }
 const SLUG = 'performant-cron-manager';
 const FIXTURE = `wp-content/plugins/${ SLUG }/tests/e2e/fixtures/autoload.php`;
 const BUDGET = 2048;
-const AUTOLOADED = [ 'perfcron_alert_state', 'perfcron_last_tick' ];
+// perfcron_schedules: SPEC §9 row 17 (#347). perfcron_dashboard_widget: DashboardWidget's copy of its setting (SPEC §9 Data).
+const AUTOLOADED = [ 'perfcron_alert_state', 'perfcron_dashboard_widget', 'perfcron_last_tick', 'perfcron_schedules' ];
 const NOT_AUTOLOADED = [ 'perfcron_db_version', 'perfcron_paused_hooks', 'perfcron_settings' ];
 
 type Measure = { autoloaded: Record< string, number >; stored: string[] };
