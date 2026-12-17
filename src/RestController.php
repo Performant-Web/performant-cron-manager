@@ -24,8 +24,8 @@ final class RestController {
 	private const OWNERS   = array( 'plugin', 'theme', 'mu-plugin', 'core', 'unknown', 'orphaned' );
 
 	// SPEC §10: the large fixture has 10,000 events; one page must stay cheap to build.
-	private const PER_PAGE     = 50;
-	private const MAX_PER_PAGE = 100;
+	private const PER_PAGE    = 50;
+	public const MAX_PER_PAGE = 100; // Also bulk delete's limit (#340).
 
 	// GET /as/actions lists (F5).
 	private const AS_LISTS = array( 'past-due', 'failed' );
