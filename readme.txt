@@ -85,6 +85,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Add an event: `POST performant-cron/v1/events/add` schedules a hook, once or on any registered schedule, with arguments as a JSON array and a first run in site time (empty means now). Bad input says which field is wrong and writes nothing; a hook nothing handles asks for confirmation first. Each add is logged as "Added" in the Log tab and `wp performant-cron log --status=added`. Never PHP code and never a URL: WP Crontrol's PHP and URL event hooks are refused.
 * Alerts: the cron-stopped email is off until you switch it on. The Overview tab offers it once, with the address it goes to, Save and No thanks; either answer hides the offer for every administrator. While it is off, nothing is emailed and nothing is written when cron stops; the Overview tab still shows the stopped state, its cause and its fix.
 * Custom schedules: add a schedule with a name, label and interval (one minute to one year) and remove it when no event uses it, through the `performant-cron/v1/schedules` REST routes. Names WordPress or another plugin already uses are refused.
 * Settings tab: a "Schedules" section lists every cron schedule, with its interval, whether it comes from WordPress, another plugin or you, and how many events use it. Add your own there, and remove one when no event uses it; the message lists the events that still do.

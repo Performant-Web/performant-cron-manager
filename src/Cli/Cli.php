@@ -344,6 +344,7 @@ final class Cli {
 	 *   - failed
 	 *   - no_handler
 	 *   - skipped
+	 *   - added
 	 *   - deleted
 	 *   - edited
 	 *   - paused
