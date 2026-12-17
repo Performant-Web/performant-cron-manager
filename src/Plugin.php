@@ -110,6 +110,9 @@ final class Plugin {
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
 		( new EventActions( $log, $owners ) )->add_to( $rest );
 		( new MissedSchedule( $log ) )->add_to( $rest );
+		$schedules = new CustomSchedules();
+		$schedules->add_to( $rest );
+		$schedules->hook();
 		$rest->hook();
 
 		// Before TickRecorder: it records the tick (and so ends an outage) as soon as it is hooked.
@@ -169,7 +172,7 @@ final class Plugin {
 			$wpdb,
 			'perfcron_',
 			array( 'perfcron_log' ),
-			array( 'perfcron_settings', 'perfcron_db_version' ),
+			array( 'perfcron_settings', 'perfcron_db_version', CustomSchedules::OPTION ),
 			static fn(): bool => (bool) self::settings()->get( 'keep_data_on_uninstall' )
 		);
 	}

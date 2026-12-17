@@ -12,7 +12,7 @@ use WP_Site;
 use wpdb;
 
 /**
- * One idempotent setup for a site: create and verify the table, set `perfcron_db_version`, schedule
+ * One idempotent setup for a site: create and verify the table, set `perfcron_db_version`, create the autoloaded `perfcron_schedules`, schedule
  * our events. Used by activation (each site of a network unless it is large), by `wp_initialize_site`
  * for sites created later, and by the first cron request or load of our screen on a site that missed it.
  * Never on other admin or front-end loads (SPEC §10).
@@ -69,6 +69,8 @@ final class SiteSetup {
 	public function run(): void {
 		$log = new RunLog( $this->db );
 		$log->create_table();
+		// Autoloaded: `cron_schedules` reads it on any request, so a missing option would cost a query (SPEC §10).
+		add_option( 'perfcron_schedules', array(), '', true );
 		call_user_func( $this->schedule, $log );
 	}
 
