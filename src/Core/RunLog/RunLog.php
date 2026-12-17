@@ -262,6 +262,54 @@ final class RunLog {
 	}
 
 	/**
+	 * The hooks with failed runs in [$since, $until), most failures first, then the latest failure first:
+	 * F12's daily summary. Two queries: the counts on the (status, started_at) index, then the last row
+	 * of each listed hook. Null when a read failed (a missing table), so a failure never looks like "none".
+	 *
+	 * @param int                $since   Unix time, inclusive.
+	 * @param int                $until   Unix time, exclusive.
+	 * @param int                $limit   Most hooks to list; the rest are only counted.
+	 * @param array<int, string> $exclude Hooks left out (the summary's own failed send).
+	 * @return array{total_hooks: int, hooks: array<int, array{hook: string, count: int, last_at: int, owner: string, error_first_line: string}>}|null
+	 */
+	public function failed_hooks_since( int $since, int $until, int $limit = 20, array $exclude = array() ): ?array {
+		$not_in   = $exclude ? ' AND hook NOT IN (' . implode( ', ', array_fill( 0, count( $exclude ), '%s' ) ) . ')' : '';
+		$args     = array_merge( array( gmdate( 'Y-m-d H:i:s', $since ), gmdate( 'Y-m-d H:i:s', $until ) ), array_values( $exclude ) );
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- the NOT IN list is placeholders only.
+		$groups = $this->db->get_results( $this->db->prepare( "SELECT hook, COUNT(*) AS failures, MAX(started_at) AS last_at, MAX(id) AS last_id FROM {$this->table} WHERE status = 'failed' AND started_at >= %s AND started_at < %s{$not_in} GROUP BY hook ORDER BY failures DESC, last_at DESC, hook ASC", ...$args ), ARRAY_A ); // @phpstan-ignore argument.type
+		$failed = '' !== $this->db->last_error || ! is_array( $groups );
+		$listed = $failed ? array() : array_slice( $groups, 0, max( 1, $limit ) );
+		$last   = array();
+		if ( $listed ) {
+			$ids = array_map( static fn( array $group ): int => (int) $group['last_id'], $listed );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- the IN list is placeholders only.
+			$rows   = $this->db->get_results( $this->db->prepare( "SELECT id, owner, error FROM {$this->table} WHERE id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')', ...$ids ), ARRAY_A ); // @phpstan-ignore argument.type
+			$failed = '' !== $this->db->last_error || ! is_array( $rows ); // @phpstan-ignore notIdentical.alwaysFalse (each query resets last_error)
+			$last   = is_array( $rows ) ? array_column( $rows, null, 'id' ) : array();
+		}
+		$this->db->suppress_errors( $suppress );
+		if ( $failed ) {
+			return null;
+		}
+		$hooks = array();
+		foreach ( $listed as $group ) {
+			$row     = $last[ $group['last_id'] ] ?? array();
+			$hooks[] = array(
+				'hook'             => (string) $group['hook'],
+				'count'            => (int) $group['failures'],
+				'last_at'          => (int) strtotime( $group['last_at'] . ' UTC' ),
+				'owner'            => (string) ( $row['owner'] ?? '' ),
+				'error_first_line' => (string) strtok( trim( (string) ( $row['error'] ?? '' ) ) . "\n", "\r\n" ),
+			);
+		}
+		return array(
+			'total_hooks' => count( (array) $groups ),
+			'hooks'       => $hooks,
+		);
+	}
+
+	/**
 	 * When each cron request (context `cron`, one run_id each) started at or after $since, as Unix
 	 * times, oldest first: the Traffic check's tick history. One query on the started_at index.
 	 * Null when the read failed (a missing table), so a failure never looks like "no ticks".
