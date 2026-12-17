@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { clearDebugLog, e2eEvents, e2eLastRun, ourLogLines, readDebugLog } from './utils/debug-log';
 
@@ -218,4 +219,20 @@ test.describe( 'Events screen', () => {
 			e2eLastRun( 'remove' );
 		}
 	} );
+	test( 'Export CSV downloads only the events the search shows (F11)', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		await page.locator( '#perfcron-search' ).fill( 'perfcron_e2e_orphan' );
+		await page.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } ).first() ).toBeVisible();
+		const exportLink = page.getByRole( 'link', { name: 'Export CSV' } );
+		await expect( exportLink ).toHaveAttribute( 'href', /[?&]search=perfcron_e2e_orphan(&|$)/ );
+
+		const [ download ] = await Promise.all( [ page.waitForEvent( 'download' ), exportLink.click() ] );
+		expect( download.suggestedFilename() ).toMatch( /^cron-events-\d{4}-\d\d-\d\d\.csv$/ );
+		const lines = readFileSync( ( await download.path() ) as string, 'utf8' ).replace( /^\uFEFF/, '' ).split( '\n' ).filter( Boolean );
+		expect( lines[ 0 ] ).toBe( 'Hook,Owner,Also,Recurrence,"Next run",Arguments,Status,"Last run","Last error"' );
+		expect( lines.length ).toBeGreaterThan( 1 );
+		lines.slice( 1 ).forEach( ( line ) => expect( line ).toContain( 'perfcron_e2e_orphan' ) );
+	} );
+
 } );

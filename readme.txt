@@ -86,6 +86,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Events tab: Export CSV downloads the events the owner, status and search filters show, every event, with its owner, recurrence, next run (with its offset), arguments as JSON, status and last run. Cells that a spreadsheet would run as a formula start with `'`.
 * Log tab: Export CSV downloads the runs the hook and status filters show, every page, newest first, with times in your site's time zone. Cells that a spreadsheet would run as a formula start with `'`.
 * Events tab: bulk delete. Tick events (or "Select all on this page"), choose Delete and Apply; one confirmation lists exactly what goes, as Delete does for one event, and says how many belong to WordPress core. Each deletion is logged. Through the REST API: `POST performant-cron/v1/events/delete-many` with up to 100 event keys.
 * Events tab: an "Add event" button beside the heading opens a form for the hook, its arguments as a JSON array, the first run in your site's time and the recurrence (Once or any schedule, your own included). A wrong field is named beside it; a hook nothing handles shows its warning first, with "Add anyway".
