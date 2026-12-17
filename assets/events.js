@@ -599,6 +599,7 @@
 		const events = rowBoxes().filter( ( box ) => box.checked ).map( ( box ) => ticked.get( box ) );
 		if ( bulkAction.value !== 'delete' || events.length === 0 ) {
 			bulkMessage.textContent = events.length === 0 ? text.selectSome : text.selectAction;
+			window.wp.a11y.speak( bulkMessage.textContent, 'polite' );
 			return;
 		}
 		const body = [ el( 'p', text.bulkLists ) ];
@@ -646,6 +647,7 @@
 			} )
 			.catch( ( error ) => {
 				bulkMessage.textContent = format( text.deleteError, String( ( error && error.message ) || error ).replace( /\.$/, '' ) );
+				window.wp.a11y.speak( bulkMessage.textContent, 'polite' );
 			} )
 			.finally( () => {
 				bulkApply.disabled = false;

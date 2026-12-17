@@ -27,6 +27,12 @@ test.describe( 'Bulk delete events', () => {
 
 	test( 'tick two events, Apply Delete: the dialog lists both, then both go and it is announced', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
+		// The bulk bar adds no second status region: the list's state stays the page's only one.
+		await page.getByLabel( 'Search hooks' ).fill( 'perfcron_e2e_no_such_hook' );
+		await page.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect( page.locator( '#perfcron-events tbody tr' ) ).toHaveCount( 0 );
+		await expect( page.getByRole( 'status' ) ).toHaveText( 'No events match these filters.' );
+
 		await page.getByLabel( 'Search hooks' ).fill( 'perfcron_e2e_delete_' );
 		await page.getByRole( 'button', { name: 'Filter' } ).click();
 		const rows = page.locator( '#perfcron-events tbody tr' );
