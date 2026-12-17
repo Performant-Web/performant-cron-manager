@@ -7,7 +7,7 @@
 | Slug | `performant-cron-manager` (free on WordPress.org: yes, checked 2026-12-06) |
 | Status | approved for the trial (Mike, factory#275; DECISIONS.md row 67; catalog status: building) |
 | Category | `site-health-performance` |
-| Last updated | 2026-12-12 |
+| Last updated | 2026-12-16 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (80% rule, DECISIONS.md row 29; `research/PRODUCTION_PROFILE.md`: 84.0% and 81.1% of sites) |
 | Research | [`research/performant-cron-manager.md`](https://github.com/Performant-Web/factory/blob/main/research/performant-cron-manager.md) |
 
@@ -61,6 +61,28 @@ Installs are WordPress.org lower bounds; checked 2026-12-06 via the plugin API.
 
 **Our angle in one sentence:** the trustworthy cron manager: every event and queue with its owner, a diagnosis that names why cron stopped, safe Run now, and a free alert, with no AI, nags or bait-and-switch.
 
+### Parity with the closest competitor's free version
+
+Read from its wordpress.org page on 2026-12-16 (the description only; the plugin was not installed). **v0.1** rows must each be covered by an issue; **later** rows are not built before the first release; **decide** rows are Mike's (design-guidance 1 and 2: parity where people expect it, and a free version more generous than theirs). Mike's answers are from the planning chat, 2026-12-16 19:09 Toronto (factory#486).
+
+Against **WP Crontrol** (2.0.1), free:
+
+| Their free version | Ours | Where |
+| --- | --- | --- |
+| List events with arguments, schedule, callback and next run; warnings for missed and orphaned events | built | F2, F4 |
+| Edit, delete, pause, resume and run an event now | built | F3 |
+| Add an event | v0.1 (Mike, 12-16); never a PHP or URL event | F10 |
+| Add and remove custom schedules | v0.1 (Mike, 12-16) | F10 |
+| Bulk delete events | v0.1 (Mike, 12-16) | F10 |
+| Export the event list as CSV | v0.1, and the log too (Mike, 12-16) | F11 |
+| Log of runs: duration, errors; 30 days, up to 10,000 entries | built for every event, not per event; v0.1 raises it to 30 days / 10,000 rows (Mike, 12-16) | F6 |
+| The log also keeps each run's HTTP requests, emails sent and database queries | later | it needs its own budget for work done inside cron |
+| Insights: the coming week's events, and the last seven days' errors | built in part: next run on the Events screen, failures on the Overview; a week view later | F1, F2 |
+| Email when an event fails: at most hourly per event, or a daily summary; a test button | v0.1: the daily summary, with an off switch (Mike, 12-16); per-event alerts and their rules stay Pro | F12 |
+| Action Scheduler support | built | F5 |
+| PHP events and URL events | never | §7, Not doing |
+| AI assistant access | never | P2; STANDARDS.md §1 |
+
 ## 5. Search keywords
 
 | Field | Value |
@@ -96,10 +118,12 @@ The free tier is the complete tool for one site. Pro adds automation, the hosted
 | Action Scheduler clean-up (manual: completed/failed/canceled older than N days) | ✓ | ✓ scheduled rules |
 | Cron diagnosis: last tick, spawn test, constants, loopback, traffic, fix steps | ✓ | ✓ |
 | Missed-schedule posts: detect across post types, publish now | ✓ | ✓ auto-publish missed |
-| Run log: each cron run's events, duration, memory, errors (file:line) | 7 days / 5,000 rows | 90 days / 100,000 rows, CSV export |
+| Add an event; add and remove custom schedules; bulk delete events | ✓ | ✓ |
+| Run log: each cron run's events, duration, memory, errors (file:line) | 30 days / 10,000 rows | 90 days / 100,000 rows |
+| CSV export of the event list and the run log | ✓ | ✓ |
 | Site Health tests ("Cron is running", "No past-due actions") | ✓ | ✓ |
 | Dashboard widget (opt-in, off by default) | ✓ | ✓ |
-| Alerts: email, Slack/webhook when cron stops, an event fails or a queue backs up; test send; delivery log | 1 admin email when cron hasn't run for 2 h (on by default, can be turned off) | All channels and rules, thresholds, quiet hours |
+| Alerts: email, Slack/webhook when cron stops, an event fails or a queue backs up; test send; delivery log | 1 admin email when cron hasn't run for 2 h, and 1 daily summary of failed events (both on by default, each with an off switch) | All channels and rules, thresholds, quiet hours |
 | **External heartbeat** (hosted): pings `wp-cron.php` every 1–5 minutes and alerts if the site stops answering | n/a | ✓ |
 | Multisite network view (all sites' cron health on one screen) | Per-site screens | ✓ network view |
 | WP-CLI: `wp performant-cron status / events / log / diagnose` | ✓ | ✓ |
@@ -108,13 +132,13 @@ The free tier is the complete tool for one site. Pro adds automation, the hosted
 The free cron-stopped email is deliberate: "cron has stopped and nobody noticed" is the core pain, and STANDARDS.md §2 says the free tier must do the basic job. Pro sells breadth (all failure types, channels, the hosted heartbeat, history, network view).
 
 **Not doing (v1):**
-- PHP-code events (security).
+- PHP-code events and URL events (security).
 - Troubleshooting mode (it breaks sites: P10).
 - Editing Action Scheduler actions (we view, retry-by-copy and clean up, but don't edit another plugin's queue rows).
 - Replacing WP-Cron with our own runner (the heartbeat calls WordPress's own `wp-cron.php`).
 - AI features (P2).
 
-**v1 product scope (about a week):** F1–F4, F6 and F9 (ROADMAP *Now*). F5, F7 and F8 follow in the free releases before Pro (ROADMAP *Next*).
+**v1 product scope (about a week):** F1–F4, F6 and F9 (ROADMAP *Now*). F5, F7 and F8 follow in the free releases before Pro (ROADMAP *Next*). F10–F12 and F6's longer retention (Mike, 2026-12-16, factory#486) come before the first WordPress.org submission.
 
 **v0.1 overall:** the pilot also builds the factory: repo scaffold, CI matrix, the shared pain suite and shared core v0.1 (CORE.md). Counting that work, v0.1 is about 2–3 weeks (lead review on #21), not one.
 
@@ -155,7 +179,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - `wp cron event run` (how many server crons run WP-Cron) is recorded the same way, with context `cli`: the due hooks for `--due-now`, every hook for `--all`, the named hooks otherwise, less any `--exclude`. A `--due-now` or `--all` run without named hooks is a cron tick (`perfcron_last_tick`, ends an F8 outage); running named hooks by hand is not. `--network` runs are not recorded. An exception WP-CLI catches is logged with its class and message (WP-CLI keeps no file or line).
 - A run in which nothing handled the hook (its owner, resolved during that request before our bookends were added, is orphaned, and no callback was added since) is logged with status `no_handler`, label "No handler", and `error` "Nothing handles this event: no plugin or theme added a callback.", so the Log agrees with F2's orphan marker (#232). Run now (F3) of such a hook is logged and answered the same way. It is not a failure: it fires no `perfcron_event_failed` and doesn't count in the overview's failures. A paused run is still `skipped`.
 - Each row stores its owner as `TickRecorder` resolves it (the slug, else the type), for cron, CLI and Run now alike (Run now resolves it before the hook runs). The Log tab shows the owner with the label Events uses (`GET /log` `owner_label`: "WordPress core", "Plugin: <name>", "Theme: <name>", "Must-use plugin: <name>" when installed, otherwise the slug as stored) and a "Ran from" column (`context_label`: Cron, WP-CLI, Run now, Admin, Clean-up, Alert; any other value as stored).
-- Retention: rows older than 7 days (free) are pruned during the same cron request, and a hard cap of 5,000 rows is enforced.
+- Retention: rows older than 30 days (free) are pruned during the same cron request, and a hard cap of 10,000 rows is enforced (Mike, 2026-12-16; it was 7 days / 5,000).
 - Given the log table is missing (e.g. a failed migration), the overview and the Log tab show "Run log unavailable: table missing" with a "Repair" button, and cron itself is unaffected.
 - Given a write to the log fails, or the table can't be created on activation, the last failure is kept in the transient `perfcron_log_failure` (`at`, `during`: `write` or `activate`, the database's error cut to 500 characters), expiring after 7 days so it is never autoloaded. It is written only when a write or creation fails and read only on the overview (§6.4, §10). While it is newer than the newest log row, or the table is missing, the overview shows it in a red `notice-error` box: "The run log couldn't be written on <site time>: <database error>", with the fix "Check that the database user can create and write to the `<prefix>perfcron_log` table (ask your host if unsure), then deactivate and reactivate Cron Manager to create it again." A later successful write hides it. The header stays amber, not red, as for a missing table: cron itself is unaffected.
 
@@ -174,7 +198,19 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 
 **F9 Uninstall.** Deactivate: unschedule our own events; keep data. Uninstall: drop our tables, delete our options, transients and scheduled events. Leave nothing, and touch nothing else.
 
-**Pro flows:** P-F1 alert rules (event failed N times, queue past-due > N for > M minutes, cron stopped; channels email/Slack/webhook; quiet hours). P-F2 external heartbeat (connect site → token → the Worker pings every N minutes → the dashboard shows uptime of cron → alert when unreachable or slow). P-F3 network view. P-F4 scheduled Action Scheduler retention. P-F5 log export.
+**F10 Add events, schedules, bulk delete** (Mike, 2026-12-16, factory#486).
+- Add event: a form on the Events screen with the hook name, the arguments as a JSON array (empty means none), the first run (site time; empty means now) and the recurrence (once, or any registered schedule). It writes through `EventActions` and is logged like every write (§6.1). Invalid JSON, an empty hook name or an event WordPress refuses (`wp_schedule_event()`'s `WP_Error`) says so beside the field and writes nothing. A hook nothing handles may be added, with F2's "nothing handles this event" warning shown first. Never PHP code and never a URL.
+- Custom schedules: name, label and interval, stored in one option of ours and registered through `cron_schedules`. The interval is at least 60 seconds. A name another plugin or WordPress already uses is refused. A schedule that events still use can't be removed: the message names those events. Schedules from other plugins are listed, not editable.
+- Bulk delete: tick rows, then one confirmation that lists exactly what will be removed, as F2's "Remove" does. Each deletion is logged, and follows the same rules as deleting one event.
+
+**F11 CSV export** (Mike, 2026-12-16, factory#486).
+- "Export CSV" on the Events screen and on the Log tab gives the rows the current filters show, all pages, streamed in batches so a full log (10,000 rows) stays within the memory of one page. `manage_options` and a nonce. UTF-8, a header row, times in site time with the offset. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet never runs it as a formula.
+
+**F12 Free daily summary of failed events** (Mike, 2026-12-16, factory#486).
+- Once a day, if any logged run failed since the last summary, one email to F8's alert address: each failed hook with its owner, how often it failed, the last error's first line and when, and a link to the Log tab. No failures, no email. On by default, with its own off switch on the Settings tab beside F8's. Plain text, through `wp_mail`, no links off-site, no marketing. At most 20 hooks; the rest are counted.
+- While cron is stopped F8 is the alert; the summary goes out on the first tick after recovery.
+
+**Pro flows:** P-F1 alert rules (event failed N times, queue past-due > N for > M minutes, cron stopped; channels email/Slack/webhook; quiet hours). P-F2 external heartbeat (connect site → token → the Worker pings every N minutes → the dashboard shows uptime of cron → alert when unreachable or slow). P-F3 network view. P-F4 scheduled Action Scheduler retention. P-F5 was log export: free since 2026-12-16 (F11).
 
 ## 9. Design
 

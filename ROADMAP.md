@@ -19,8 +19,9 @@ Each item links to its SPEC flow. An item moves to Now only when the one before 
 2. F7 missed schedule (P6).
 3. F8 free cron-stopped email (core value).
 4. Site Health tests; WP-CLI commands.
-5. readme.txt, screenshots, FAQ from `research/performant-cron-manager.md`; submit to wordpress.org.
-6. Content and a free "Is my WP-Cron running?" tool on performantweb.com (validation runs in parallel; not yet scheduled, DECISIONS.md row 20).
+5. Parity with WP Crontrol's free version (Mike, 2026-12-16, factory#486): F6's 30 days / 10,000 rows, F10 add events, custom schedules and bulk delete, F11 CSV export, F12 the daily summary of failed events.
+6. readme.txt, screenshots, FAQ from `research/performant-cron-manager.md`; submit to wordpress.org.
+7. Content and a free "Is my WP-Cron running?" tool on performantweb.com (validation runs in parallel; not yet scheduled, DECISIONS.md row 20).
 
 ## Later: Pro
 
