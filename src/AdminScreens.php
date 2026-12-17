@@ -306,7 +306,8 @@ final class AdminScreens {
 					<option value="delete"><?php esc_html_e( 'Delete', 'performant-cron-manager' ); ?></option>
 				</select>
 				<button type="button" id="perfcron-bulk-apply" class="button action"><?php esc_html_e( 'Apply', 'performant-cron-manager' ); ?></button>
-				<span id="perfcron-bulk-message" role="status" aria-live="polite"></span>
+				<?php // Announced with wp.a11y.speak(): a second role="status" here would compete with the list's state. ?>
+				<span id="perfcron-bulk-message"></span>
 			</div>
 		<?php
 	}
