@@ -170,3 +170,8 @@ export function e2ePerf( action: 'install' | 'urls' | 'read' | 'sql' | 'reset' |
 export function e2eMissed( action: 'add' | 'remove' ): void {
 	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/missed.php ${ action }` );
 }
+
+/** Test-only handler and cleanup for the Add event spec (tests/e2e/fixtures/add-event.php). Returns what it prints. */
+export function e2eAddEvent( action: 'add' | 'remove' | 'state' ): string {
+	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/add-event.php ${ action }` );
+}

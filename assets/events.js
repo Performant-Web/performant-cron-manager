@@ -10,6 +10,7 @@
  * pausing never moves the schedule, so nothing else in the row changes.
  * Edit (#170) opens a dialog for the next run (site time) and the recurrence, calls POST /events/edit,
  * then redraws its row from GET /events, since the event's key changes with its next run.
+ * The Add event form (add-event.js) asks for a reload through the `perfcron-events-changed` event.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from AdminScreens::screen_data().
  */
 ( function () {
@@ -595,4 +596,6 @@
 	}
 
 	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult: showOwners } );
+	// add-event.js (F10, #339) added an event: load the open page again.
+	document.addEventListener( 'perfcron-events-changed', () => list.reload() );
 } )();
