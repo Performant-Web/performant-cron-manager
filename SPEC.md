@@ -78,7 +78,7 @@ Against **WP Crontrol** (2.0.1), free:
 | Log of runs: duration, errors; 30 days, up to 10,000 entries | built for every event, not per event; v0.1 raises it to 30 days / 10,000 rows (Mike, 12-16) | F6 |
 | The log also keeps each run's HTTP requests, emails sent and database queries | later | it needs its own budget for work done inside cron |
 | Insights: the coming week's events, and the last seven days' errors | built in part: next run on the Events screen, failures on the Overview; a week view later | F1, F2 |
-| Email when an event fails: at most hourly per event, or a daily summary; a test button | v0.1: the daily summary, with an off switch (Mike, 12-16); per-event alerts and their rules stay Pro | F12 |
+| Email when an event fails: at most hourly per event, or a daily summary; a test button | v0.1: the daily summary, off until the owner switches it on (Mike, 12-16); per-event alerts and their rules stay Pro | F12 |
 | Action Scheduler support | built | F5 |
 | PHP events and URL events | never | §7, Not doing |
 | AI assistant access | never | P2; STANDARDS.md §1 |
@@ -123,7 +123,7 @@ The free tier is the complete tool for one site. Pro adds automation, the hosted
 | CSV export of the event list and the run log | ✓ | ✓ |
 | Site Health tests ("Cron is running", "No past-due actions") | ✓ | ✓ |
 | Dashboard widget (opt-in, off by default) | ✓ | ✓ |
-| Alerts: email, Slack/webhook when cron stops, an event fails or a queue backs up; test send; delivery log | 1 admin email when cron hasn't run for 2 h, and 1 daily summary of failed events (both on by default, each with an off switch) | All channels and rules, thresholds, quiet hours |
+| Alerts: email, Slack/webhook when cron stops, an event fails or a queue backs up; test send; delivery log | 1 admin email when cron hasn't run for 2 h, and 1 daily summary of failed events (both off until the owner switches them on) | All channels and rules, thresholds, quiet hours |
 | **External heartbeat** (hosted): pings `wp-cron.php` every 1–5 minutes and alerts if the site stops answering | n/a | ✓ |
 | Multisite network view (all sites' cron health on one screen) | Per-site screens | ✓ network view |
 | WP-CLI: `wp performant-cron status / events / log / diagnose` | ✓ | ✓ |
@@ -188,8 +188,10 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - "Publish now" asks first, listing the posts, then publishes each one through core's own `check_and_publish_future_post()` (the `publish_future_post` callback, so `wp_publish_post` and every normal hook fire as on a scheduled publish), at most 50 per request. A post that is no longer missed is skipped and reported. Each publish is logged: hook `publish_future_post`, context `missed_publish`.
 - Shown as a "Missed scheduled posts" block on the Overview, after the status header, only when there are any.
 
-**F8 Free alert: cron stopped.**
-- If no cron tick has been recorded for 2 h (configurable 1–24 h), email the alert address once per outage (no repeats while still down), then again only after recovery and a new failure. When a tick is recorded after an alert went out, one "running again" email follows. The address defaults to `admin_email` and can be changed (setting `alert_email`). Plain text like core's emails: the subject is prefixed with the site name; the body says when cron last ran, what is waiting, the top cause and fix from the quick diagnosis, a link to our screen, and one line on how to turn the email off. No links off-site, no marketing.
+**F8 Free alert: cron stopped.** Off until the owner switches it on (Mike, 2026-12-16, factory DECISIONS row 115).
+- **The offer.** Until the owner answers, the Overview tab shows one block at the top: "Email me when cron stops" and "Email me a daily summary of failed events", two unticked checkboxes, the address they go to (editable, `admin_email` by default), and **Save** and **No thanks**. Either answer removes the block for good, for every administrator; both settings stay on the Settings tab. It is never shown outside our screen. If cron is already stopped, the block sits under the stopped state, not above it.
+- While the alert is off, the stopped state, its cause and its fix still show on our screen at once. Nothing is emailed, and no pending flag is written.
+- When it is on: if no cron tick has been recorded for 2 h (configurable 1–24 h), email the alert address once per outage (no repeats while still down), then again only after recovery and a new failure. When a tick is recorded after an alert went out, one "running again" email follows. The address defaults to `admin_email` and can be changed (setting `alert_email`). Plain text like core's emails: the subject is prefixed with the site name; the body says when cron last ran, what is waiting, the top cause and fix from the quick diagnosis, a link to our screen, and one line on how to turn the email off. No links off-site, no marketing.
 - If `wp_mail` fails, the failure is logged in the run log (context `alert`) and the outage is not retried until cron recovers. No alert is sent before a first tick has been recorded (no baseline).
 - Because cron itself may be down, detection also happens outside cron, within the limits of §6.4 and §10: on any front-end page or admin page load, compare the autoloaded `perfcron_last_tick` with `time()` (no query, no HTTP). If stale and no alert is pending, set a flag (one option write, at most once per hour) and send the email at `shutdown` after the response is delivered (`fastcgi_finish_request` or `litespeed_finish_request` where available, otherwise after ending and flushing the output buffers), once per outage. The front-end check runs on `template_redirect` (a theme-rendered page), not on REST, admin-ajax, feed, cron or WP-CLI requests. No email is ever sent before the page is delivered; a visit to our own screen also sends a pending one. Our own screen shows the stopped state immediately.
 - On by default; can be turned off in settings (DECISIONS.md row 26).
@@ -207,7 +209,7 @@ The free cron-stopped email is deliberate: "cron has stopped and nobody noticed"
 - "Export CSV" on the Events screen and on the Log tab gives the rows the current filters show, all pages, streamed in batches so a full log (10,000 rows) stays within the memory of one page. `manage_options` and a nonce. UTF-8, a header row, times in site time with the offset. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet never runs it as a formula.
 
 **F12 Free daily summary of failed events** (Mike, 2026-12-16, factory#486).
-- Once a day, if any logged run failed since the last summary, one email to F8's alert address: each failed hook with its owner, how often it failed, the last error's first line and when, and a link to the Log tab. No failures, no email. On by default, with its own off switch on the Settings tab beside F8's. Plain text, through `wp_mail`, no links off-site, no marketing. At most 20 hooks; the rest are counted.
+- Once a day, if any logged run failed since the last summary, one email to F8's alert address: each failed hook with its owner, how often it failed, the last error's first line and when, and a link to the Log tab. No failures, no email. Off until the owner switches it on, in F8's offer or on the Settings tab beside F8's switch. Plain text, through `wp_mail`, no links off-site, no marketing. At most 20 hooks; the rest are counted.
 - While cron is stopped F8 is the alert; the summary goes out on the first tick after recovery.
 
 **Pro flows:** P-F1 alert rules (event failed N times, queue past-due > N for > M minutes, cron stopped; channels email/Slack/webhook; quiet hours). P-F2 external heartbeat (connect site → token → the Worker pings every N minutes → the dashboard shows uptime of cron → alert when unreachable or slow). P-F3 network view. P-F4 scheduled Action Scheduler retention. P-F5 was log export: free since 2026-12-16 (F11).
@@ -310,7 +312,7 @@ Edge cases to test: events with identical hooks and different arguments; events 
 
 1. Alert email provider for the Pro heartbeat: chosen when Pro work starts (DECISIONS.md row 28).
 2. **Pro price:** tracked in the factory (factory#46), not here. Decides: Mike, near launch.
-3. Free cron-stopped email: on by default, can be turned off (DECISIONS.md row 26).
+3. Free emails (cron stopped, daily summary of failed events): off until the owner switches them on, offered once on the Overview tab (DECISIONS.md row 115, which replaces row 26).
 4. Paused runs are logged as "skipped (paused)" (DECISIONS.md row 27).
 5. **Search volumes** for "cron manager", "wp cron not working" and "missed schedule" are unknown (not measured). Decides: check in a keyword tool or Search Console before the readme is final (research agent).
 6. **WP-CLI command name** `wp performant-cron`: resolved 2026-12-16: no clash found. Nothing else registers `performant-cron`, or a top-level `performant` command with `cron` under it. Sources, all checked 2026-12-16:
