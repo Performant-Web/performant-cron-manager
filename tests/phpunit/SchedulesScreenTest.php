@@ -131,6 +131,24 @@ class SchedulesScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<td>—</td>', $this->row( $html, 'other_plugin_schedule' ) );
 	}
 
+	public function test_says_events_on_custom_schedules_stop_without_the_plugin_only_when_one_is_used(): void {
+		$line = 'Events on your custom schedules run once more and then stop if Cron Manager is deactivated or deleted, because WordPress no longer knows the schedule.';
+		$this->assertStringNotContainsString( $line, $this->render(), 'Not with none of ours.' );
+
+		$this->schedules->add( 'every_ten_minutes', 'Every ten minutes', 600 );
+		$this->assertStringNotContainsString( $line, $this->render(), 'Not while ours are unused.' );
+
+		wp_schedule_event( time() + 3600, 'other_plugin_schedule', 'perfcron_test_schedules_note_other' );
+		$html = $this->render();
+		wp_clear_scheduled_hook( 'perfcron_test_schedules_note_other' );
+		$this->assertStringNotContainsString( $line, $html, 'Not for another plugin\'s schedule.' );
+
+		wp_schedule_event( time() + 3600, 'every_ten_minutes', 'perfcron_test_schedules_note' );
+		$html = $this->render();
+		wp_clear_scheduled_hook( 'perfcron_test_schedules_note' );
+		$this->assertStringContainsString( $line, $html );
+	}
+
 	public function test_interval_words(): void {
 		$this->assertSame( 'Every 15 minutes', SchedulesScreen::interval_words( 900 ) );
 		$this->assertSame( 'Every 2 hours', SchedulesScreen::interval_words( 7200 ) );
