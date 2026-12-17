@@ -19,9 +19,7 @@ use WP_REST_Response;
  */
 final class CustomSchedules {
 
-	public const OPTION       = 'perfcron_schedules';
-	public const MIN_INTERVAL = 60;
-	public const MAX_INTERVAL = 31536000;
+	public const OPTION = 'perfcron_schedules';
 
 	private const CORE      = array( 'hourly', 'twicedaily', 'daily', 'weekly' );
 	private const MAX_NAMED = 20;
@@ -109,7 +107,7 @@ final class CustomSchedules {
 	 */
 	public function add( string $name, string $label, mixed $interval ): array|WP_Error {
 		$label = sanitize_text_field( $label );
-		$error = $this->invalid( $name, $label, $interval );
+		$error = ScheduleRules::invalid( $name, $label, $interval );
 		if ( $error ) {
 			return $error;
 		}
@@ -191,29 +189,6 @@ final class CustomSchedules {
 			return 'ours';
 		}
 		return in_array( $name, self::CORE, true ) ? 'core' : 'other';
-	}
-
-	/**
-	 * Why a new schedule is refused, or null when it is valid.
-	 *
-	 * @param string $name     Name.
-	 * @param string $label    Sanitized label.
-	 * @param mixed  $interval Interval.
-	 */
-	private function invalid( string $name, string $label, mixed $interval ): ?WP_Error {
-		if ( ! preg_match( '/^[a-z0-9_]{1,64}$/', $name ) ) {
-			$message = __( 'Name: use 1 to 64 lowercase letters, digits or underscores.', 'performant-cron-manager' );
-		} elseif ( '' === $label || mb_strlen( $label ) > 100 ) {
-			$message = __( 'Label: use 1 to 100 characters.', 'performant-cron-manager' );
-		} elseif ( ! is_int( $interval ) && ! ( is_string( $interval ) && ctype_digit( $interval ) ) ) {
-			$message = __( 'Interval: enter a whole number of seconds.', 'performant-cron-manager' );
-		} elseif ( (int) $interval < self::MIN_INTERVAL || (int) $interval > self::MAX_INTERVAL ) {
-			/* translators: 1: minimum seconds, 2: maximum seconds. */
-			$message = sprintf( __( 'Interval: use %1$s to %2$s seconds (one minute to one year).', 'performant-cron-manager' ), number_format_i18n( self::MIN_INTERVAL ), number_format_i18n( self::MAX_INTERVAL ) );
-		} else {
-			return null;
-		}
-		return new WP_Error( 'perfcron_schedule_invalid', $message, array( 'status' => 400 ) );
 	}
 
 	/**

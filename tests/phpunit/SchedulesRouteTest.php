@@ -142,6 +142,30 @@ class SchedulesRouteTest extends WP_UnitTestCase {
 		$this->assertSame( self::HOOK, $response->get_data()['data']['events'][0]['hook'] );
 	}
 
+	/**
+	 * SPEC §8 F10: the 409 lists at most 20 events, and `total` counts them all.
+	 */
+	public function test_delete_in_use_lists_at_most_20_events_and_the_total(): void {
+		$schedules = new CustomSchedules();
+		$schedules->hook();
+		$this->add_five();
+		for ( $i = 0; $i < 21; $i++ ) {
+			wp_schedule_event( time() + 300 + $i, 'every_five', self::HOOK . '_' . $i );
+		}
+
+		$response = $this->send( 'POST', '/schedules/delete', array( 'name' => 'every_five' ) );
+
+		$still_registered = array_key_exists( 'every_five', wp_get_schedules() );
+		for ( $i = 0; $i < 21; $i++ ) {
+			wp_clear_scheduled_hook( self::HOOK . '_' . $i );
+		}
+		remove_filter( 'cron_schedules', array( $schedules, 'register' ) );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertCount( 20, $response->get_data()['data']['events'] );
+		$this->assertSame( 21, $response->get_data()['data']['total'] );
+		$this->assertTrue( $still_registered );
+	}
+
 	public function test_subscriber_is_403_and_logged_out_is_401(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
 		$this->assertSame( 403, $this->send( 'GET', '/schedules' )->get_status() );

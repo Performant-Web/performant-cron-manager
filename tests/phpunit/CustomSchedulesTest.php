@@ -72,6 +72,8 @@ class CustomSchedulesTest extends WP_UnitTestCase {
 			'over a year'    => array( 'too_long', 'Label', 31536001, 'perfcron_schedule_invalid' ),
 			'not a number'   => array( 'not_int', 'Label', '5 minutes', 'perfcron_schedule_invalid' ),
 			'bad name'       => array( 'Hourly!', 'Label', 300, 'perfcron_schedule_invalid' ),
+			'newline'        => array( "every_five\n", 'Label', 300, 'perfcron_schedule_invalid' ),
+			'65 characters'  => array( str_repeat( 'a', 65 ), 'Label', 300, 'perfcron_schedule_invalid' ),
 			'empty label'    => array( 'no_label', '  ', 300, 'perfcron_schedule_invalid' ),
 			'long label'     => array( 'long_label', str_repeat( 'a', 101 ), 300, 'perfcron_schedule_invalid' ),
 			'core name'      => array( 'daily', 'Daily', 300, 'perfcron_schedule_exists' ),
@@ -104,6 +106,17 @@ class CustomSchedulesTest extends WP_UnitTestCase {
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( $code, $result->get_error_code() );
 		$this->assertSame( array(), get_option( CustomSchedules::OPTION, array() ) );
+	}
+
+	/**
+	 * SPEC §8 F10: 60 and 31,536,000 seconds are the two accepted ends of the interval range.
+	 */
+	public function test_the_interval_limits_are_accepted(): void {
+		$this->schedules->add( 'at_minimum', 'Minimum', 60 );
+		$this->schedules->add( 'at_maximum', 'Maximum', 31536000 );
+
+		$this->assertSame( 60, wp_get_schedules()['at_minimum']['interval'] );
+		$this->assertSame( 31536000, wp_get_schedules()['at_maximum']['interval'] );
 	}
 
 	public function test_a_schedule_in_use_is_kept_and_the_message_names_the_event(): void {
