@@ -12,7 +12,7 @@ namespace Performant\CronManager;
  * server-rendered, the default, with the missed-posts block, F7, MissedScreen), Events (F2), filled
  * by assets/events.js from GET /events, Log (F6, LogScreen), only when Action Scheduler is
  * loaded, Action Scheduler (F5, ActionSchedulerScreen), Diagnosis (F4, DiagnosisScreen) and
- * Settings (F8, SettingsScreen). Only the open tab's scripts load; the list tabs load them on top
+ * Settings (F8, SettingsScreen, then the Schedules section, F10, SchedulesScreen). Only the open tab's scripts load; the list tabs load them on top
  * of assets/table.js, the helpers they share.
  */
 final class AdminScreens {
@@ -37,8 +37,9 @@ final class AdminScreens {
 	 * @param SettingsScreen        $settings_screen The Settings tab.
 	 * @param DiagnosisScreen       $diagnosis       The Diagnosis tab.
 	 * @param MissedScreen          $missed_screen   The missed-posts block on the Overview tab.
+	 * @param SchedulesScreen       $schedules       The Schedules section on the Settings tab.
 	 */
-	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen, private OverviewScreen $overview, private SettingsScreen $settings_screen, private DiagnosisScreen $diagnosis, private MissedScreen $missed_screen ) {}
+	public function __construct( private LogScreen $log_screen, private ActionSchedulerScreen $as_screen, private OverviewScreen $overview, private SettingsScreen $settings_screen, private DiagnosisScreen $diagnosis, private MissedScreen $missed_screen, private SchedulesScreen $schedules ) {}
 
 	/**
 	 * Register the WordPress hooks. Nothing else runs on other admin pages (SPEC §6.4).
@@ -101,6 +102,12 @@ final class AdminScreens {
 		if ( DiagnosisScreen::SCRIPT === $handle ) {
 			// Copy diagnostics (#156): its messages are in the button's data-* attributes.
 			wp_enqueue_script( CopyDiagnosticsSection::SCRIPT, $base . 'copy-diagnostics.js', array( 'wp-a11y' ), PERFCRON_VERSION, true );
+		}
+		if ( SettingsScreen::SCRIPT === $handle ) {
+			// The Schedules section (F10): wp.i18n words a new row's interval with the language's plurals.
+			wp_enqueue_script( SchedulesScreen::SCRIPT, $base . 'schedules.js', array( 'wp-api-fetch', 'wp-a11y', 'wp-i18n' ), PERFCRON_VERSION, true );
+			wp_set_script_translations( SchedulesScreen::SCRIPT, 'performant-cron-manager' );
+			wp_add_inline_script( SchedulesScreen::SCRIPT, 'window.perfcronSchedules = ' . wp_json_encode( $this->schedules->screen_data() ) . ';', 'before' );
 		}
 	}
 
@@ -227,6 +234,7 @@ final class AdminScreens {
 			$this->diagnosis->render();
 		} elseif ( 'settings' === $tab ) {
 			$this->settings_screen->render();
+			$this->schedules->render();
 		} else {
 			$this->render_events();
 		}
