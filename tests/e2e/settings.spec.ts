@@ -29,7 +29,7 @@ test.describe( 'Settings screen', () => {
 		await page.getByRole( 'navigation', { name: 'Cron Manager screens' } ).getByRole( 'link', { name: 'Settings' } ).click();
 		await expect( page ).toHaveURL( /tab=settings/ );
 		await expect( page.getByRole( 'heading', { name: 'Settings', level: 2 } ) ).toBeVisible();
-		await expect( page.getByLabel( 'Email the site admin when cron stops running' ) ).toBeChecked();
+		await expect( page.getByLabel( 'Email the site admin when cron stops running' ) ).not.toBeChecked(); // Off by default (#334).
 		await expect( page.getByRole( 'button', { name: 'Send test email' } ) ).toBeVisible();
 		await expect( page.locator( 'script[src*="assets/events.js"]' ) ).toHaveCount( 0 );
 	} );

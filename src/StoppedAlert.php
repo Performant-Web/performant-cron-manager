@@ -34,7 +34,7 @@ final class StoppedAlert {
 		'status'     => '',
 		'since'      => 0,
 		'flagged_at' => 0,
-		'enabled'    => true,
+		'enabled'    => false,
 		'after'      => 7200,
 		'last'       => array(),
 	);
@@ -136,7 +136,7 @@ final class StoppedAlert {
 	 * Send the stopped email if an outage is flagged and not yet emailed.
 	 */
 	public function send_pending(): void {
-		$state = $this->state();
+		$state = $this->read(); // Nothing pending means nothing to write.
 		if ( 'pending' !== $state['status'] || ! $state['enabled'] ) {
 			return;
 		}
@@ -206,7 +206,8 @@ final class StoppedAlert {
 		if ( $tick <= 0 ) {
 			return false; // Never ran since activation: no baseline to measure an outage from.
 		}
-		$state = $this->state();
+		// read(), not state(): with the alert off, a stale tick writes nothing (SPEC §8 F8: off means off).
+		$state = $this->read();
 		if ( ! $state['enabled'] || $now - $tick < $state['after'] ) {
 			return false;
 		}
@@ -247,7 +248,7 @@ final class StoppedAlert {
 			'status'     => (string) ( $stored['status'] ?? '' ),
 			'since'      => (int) ( $stored['since'] ?? 0 ),
 			'flagged_at' => (int) ( $stored['flagged_at'] ?? 0 ),
-			'enabled'    => (bool) ( $stored['enabled'] ?? true ),
+			'enabled'    => (bool) ( $stored['enabled'] ?? false ),
 			'after'      => (int) ( $stored['after'] ?? self::IDLE['after'] ),
 			'last'       => $this->deliveries( $stored['last'] ?? array() ),
 		);

@@ -45,7 +45,7 @@ final class Plugin {
 	public static function settings(): Settings {
 		self::$settings ??= new Settings(
 			'perfcron_settings',
-			Field::boolean( 'stopped_alert', true, static fn() => __( 'Email the site admin when cron stops running', 'performant-cron-manager' ) ),
+			Field::boolean( 'stopped_alert', false, static fn() => __( 'Email the site admin when cron stops running', 'performant-cron-manager' ) ),
 			Field::integer( 'stopped_after_hours', 2, 1, 24, static fn() => __( 'Hours without a cron run before the email is sent', 'performant-cron-manager' ) ),
 			Field::email( 'alert_email', '', static fn() => __( 'Send the email to (empty: the site admin email)', 'performant-cron-manager' ) ),
 			Field::boolean( 'dashboard_widget', false, static fn() => __( 'Show the cron status widget on the Dashboard', 'performant-cron-manager' ) ),
@@ -127,7 +127,9 @@ final class Plugin {
 		$dashboard->hook_sync();
 
 		if ( is_admin() ) {
-			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue );
+			$offer = new AlertOffer( self::settings() );
+			$offer->hook();
+			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue, $offer );
 			$settings = new SettingsScreen( self::settings(), $alert );
 			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen( new CopyDiagnosticsSection( self::diagnostics() ) ), new MissedScreen() ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
