@@ -177,7 +177,8 @@ test.describe( 'Run now', () => {
 		await expect( rows ).toHaveCount( 1 );
 		await expect( rows.first() ).toHaveAttribute( 'data-status', status ?? '' );
 		await expect( rows.first().locator( 'td' ).nth( 3 ) ).toHaveText( nextRunCell ?? '' );
-		await expect( page.locator( '#perfcron-events-notice' ) ).not.toContainText( 'no longer scheduled' );
+		// No notice at all: the box is made only when a row leaves the list.
+		await expect( page.locator( '#perfcron-events-notice' ) ).toHaveCount( 0 );
 	} );
 
 	// #315: GET /events answers at most 100 rows (RestController::MAX_PER_PAGE). The 101st event of
@@ -203,7 +204,8 @@ test.describe( 'Run now', () => {
 
 		await expect( rows ).toHaveCount( 1 );
 		expect( await row.evaluate( ( tr ) => tr.isConnected ) ).toBe( true );
-		await expect( page.locator( '#perfcron-events-notice' ) ).not.toContainText( 'no longer scheduled' );
+		// No notice at all: the box is made only when a row leaves the list.
+		await expect( page.locator( '#perfcron-events-notice' ) ).toHaveCount( 0 );
 	} );
 
 	test( 'has no Run now button for an orphaned event', async ( { admin, page } ) => {
