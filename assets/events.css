@@ -282,6 +282,26 @@
 	.perfcron-table .perfcron-actions {
 		white-space: normal;
 	}
+
+	.perfcron-table tbody th.check-column {
+		display: block;
+		width: auto;
+		padding: 4px 10px;
+	}
+}
+
+/* Bulk delete (F10, #340): the bulk action bar above the table, and one block per event in its dialog. */
+.perfcron-bulk {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	height: auto;
+	margin: 8px 0;
+}
+
+.perfcron-bulk-item + .perfcron-bulk-item {
+	border-block-start: 1px solid #dcdcde;
 }
 
 /* Add event (F10, #339): the form opens above the table, below the heading's button. */

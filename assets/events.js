@@ -10,6 +10,8 @@
  * pausing never moves the schedule, so nothing else in the row changes.
  * Edit (#170) opens a dialog for the next run (site time) and the recurrence, calls POST /events/edit,
  * then redraws its row from GET /events, since the event's key changes with its next run.
+ * Bulk delete (F10, #340): tick rows, pick Delete, Apply; one dialog lists every ticked event as Delete's
+ * does, then POST /events/delete-many. Selection is per page: every load draws fresh, unticked rows.
  * The Add event form (add-event.js) asks for a reload through the `perfcron-events-changed` event.
  * Plain JS on purpose (AGENTS.md): no build step. Text comes translated from AdminScreens::screen_data().
  */
@@ -66,6 +68,7 @@
 		tr.dataset.key = event.key;
 		tr.dataset.status = event.status;
 		tr.append(
+			tickCell( event ),
 			el( 'td', helpers.hookName( event.hook ), 'perfcron-hook' ),
 			ownerCell( event.owner || {} ),
 			el( 'td', recurrence( event ) ),
@@ -561,6 +564,101 @@
 			} );
 	}
 
+	// F10 bulk delete (#340). Each row's checkbox remembers its event, so the dialog lists exactly it.
+	const ticked = new WeakMap();
+	const tickAll = document.getElementById( 'perfcron-select-all' );
+	const bulkAction = document.getElementById( 'perfcron-bulk-action' );
+	const bulkApply = document.getElementById( 'perfcron-bulk-apply' );
+	const bulkMessage = document.getElementById( 'perfcron-bulk-message' );
+	const rowBoxes = () => Array.from( table.querySelectorAll( 'tbody .perfcron-tick' ) );
+
+	function tickCell( event ) {
+		const cell = el( 'th', null, 'check-column' );
+		cell.scope = 'row';
+		const box = el( 'input', null, 'perfcron-tick' );
+		box.type = 'checkbox';
+		box.setAttribute( 'aria-label', format( text.selectRow, event.hook ) );
+		box.addEventListener( 'change', syncTickAll );
+		ticked.set( box, event );
+		cell.append( box );
+		return cell;
+	}
+
+	function syncTickAll() {
+		if ( ! tickAll ) {
+			return;
+		}
+		const boxes = rowBoxes();
+		const on = boxes.filter( ( box ) => box.checked ).length;
+		tickAll.checked = on > 0 && on === boxes.length;
+		tickAll.indeterminate = on > 0 && on < boxes.length;
+	}
+
+	function askBulkDelete() {
+		bulkMessage.textContent = '';
+		const events = rowBoxes().filter( ( box ) => box.checked ).map( ( box ) => ticked.get( box ) );
+		if ( bulkAction.value !== 'delete' || events.length === 0 ) {
+			bulkMessage.textContent = events.length === 0 ? text.selectSome : text.selectAction;
+			return;
+		}
+		const body = [ el( 'p', text.bulkLists ) ];
+		const core = events.filter( ( event ) => ( event.owner || {} ).type === 'core' ).length;
+		events.forEach( ( event ) => body.push( bulkItem( event ) ) );
+		if ( core ) {
+			body.push( el( 'p', format( text.bulkCore, core ) ) );
+		}
+		ask( bulkApply, format( text.bulkTitle, events.length ), body, text.bulkConfirm ).then( ( yes ) => yes && destroyMany( events, core > 0 ) );
+	}
+
+	// One event as Delete's dialog lists it: what goes, "its future runs go too", the owner's line.
+	function bulkItem( event ) {
+		const owner = event.owner || {};
+		const item = el( 'div', null, 'perfcron-bulk-item' );
+		item.append( details( event ) );
+		if ( event.schedule ) {
+			item.append( el( 'p', text.everyRun ) );
+		}
+		if ( owner.type === 'core' ) {
+			item.append( el( 'p', text.coreOwned ) );
+		} else if ( [ 'plugin', 'theme', 'mu-plugin' ].includes( owner.type ) ) {
+			item.append( el( 'p', format( text.mayReschedule, owner.label ) ) );
+		}
+		return item;
+	}
+
+	function destroyMany( events, confirmed ) {
+		bulkApply.disabled = true;
+		const keys = events.map( ( event ) => event.key );
+		return window.wp
+			.apiFetch( { path: data.deleteManyPath, method: 'POST', data: { keys, confirmed } } )
+			.then( ( answer ) => {
+				const rows = Array.from( table.tBodies[ 0 ].rows );
+				const rowFor = ( key ) => rows.find( ( tr ) => tr.dataset.key === key );
+				( answer.deleted || [] ).forEach( ( key ) => rowFor( key ) && rowFor( key ).remove() );
+				( answer.failed || [] ).forEach( ( failure ) => {
+					const tr = rowFor( failure.key );
+					if ( tr ) {
+						showFailure( tr.querySelector( '.perfcron-run-result' ), format( text.deleteError, String( failure.message ).replace( /\.$/, '' ) ) );
+					}
+				} );
+				const count = ( answer.deleted || [] ).length;
+				showNotice( count === 1 ? text.bulkDeletedOne : format( text.bulkDeleted, count ), false );
+			} )
+			.catch( ( error ) => {
+				bulkMessage.textContent = format( text.deleteError, String( ( error && error.message ) || error ).replace( /\.$/, '' ) );
+			} )
+			.finally( () => {
+				bulkApply.disabled = false;
+				syncTickAll();
+				table.caption.focus();
+			} );
+	}
+
+	if ( tickAll && bulkAction && bulkApply && bulkMessage ) {
+		tickAll.addEventListener( 'change', () => rowBoxes().forEach( ( box ) => ( box.checked = tickAll.checked ) ) );
+		bulkApply.addEventListener( 'click', askBulkDelete );
+	}
+
 	// #233: under each type in the Owner select, one entry per plugin, theme or mu-plugin that has
 	// events (`plugin:<slug>`), from the response's `owners`. The type's own option names the group.
 	const ownerSelect = form.elements.namedItem( 'owner' );
@@ -595,7 +693,16 @@
 		}
 	}
 
-	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult: showOwners } );
+	// Each load draws fresh rows, so a new page, filter or search starts with nothing ticked (#340).
+	function onResult( result ) {
+		showOwners( result );
+		if ( tickAll ) {
+			tickAll.checked = false;
+			tickAll.indeterminate = false;
+		}
+	}
+
+	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult } );
 	// add-event.js (F10, #339) added an event: load the open page again.
 	document.addEventListener( 'perfcron-events-changed', () => list.reload() );
 } )();

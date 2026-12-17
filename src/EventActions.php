@@ -33,7 +33,7 @@ final class EventActions {
 	public function __construct( private RunLog $log, private OwnerResolver $owners ) {}
 
 	/**
-	 * Register POST /events/add, /events/delete, /events/pause and /events/edit.
+	 * Register POST /events/add, /events/delete, /events/delete-many, /events/pause and /events/edit.
 	 *
 	 * @param Rest $rest REST base.
 	 */
@@ -64,6 +64,23 @@ final class EventActions {
 			'manage_options',
 			fn( WP_REST_Request $r ) => $this->route( $r, fn( array $e ) => $this->remove( $e, 'admin' ) ),
 			compact( 'key', 'confirmed' )
+		);
+		$rest->route(
+			'/events/delete-many',
+			'POST',
+			'manage_options',
+			fn( WP_REST_Request $r ) => $this->delete_many( (array) $r->get_param( 'keys' ), true === $r->get_param( 'confirmed' ) ),
+			array(
+				'keys'      => array(
+					'type'        => 'array',
+					'required'    => true,
+					'minItems'    => 1,
+					'maxItems'    => RestController::MAX_PER_PAGE,
+					'uniqueItems' => true,
+					'items'       => $key,
+				),
+				'confirmed' => $confirmed,
+			)
 		);
 		$rest->route(
 			'/events/pause',
@@ -162,6 +179,52 @@ final class EventActions {
 	public function delete( string $key, string $context ): array|WP_Error {
 		$event = $this->find( $key );
 		return is_wp_error( $event ) ? $event : $this->remove( $event, $context );
+	}
+
+	/**
+	 * Bulk delete (F10, #340): each key goes through delete(), as one Delete does. Core's events need
+	 * `confirmed`; without it nothing is deleted and the 409 names their hooks. There is no
+	 * all-or-nothing: each delete is its own write, so a stale key fails and the others still go.
+	 *
+	 * @param array<mixed> $keys      Event keys, checked unique by the route.
+	 * @param bool         $confirmed Whether the user confirmed deleting core's events.
+	 * @return array{deleted: list<string>, failed: list<array{key: string, code: string, message: string}>}|WP_Error
+	 */
+	public function delete_many( array $keys, bool $confirmed ): array|WP_Error {
+		$keys = array_map( 'strval', $keys );
+		$core = array();
+		foreach ( $keys as $key ) {
+			$event = $this->find( $key );
+			if ( ! is_wp_error( $event ) && 'core' === $this->owners->resolve( $event['hook'] )['type'] ) {
+				$core[] = $event['hook'];
+			}
+		}
+		if ( $core && ! $confirmed ) {
+			/* translators: %d: number of events. */
+			$message = sprintf( _n( '%d of these events belongs to WordPress core. Confirm to delete them.', '%d of these events belong to WordPress core. Confirm to delete them.', count( $core ), 'performant-cron-manager' ), count( $core ) );
+			$data    = array(
+				'status' => 409,
+				'core'   => $core,
+			);
+			return new WP_Error( 'perfcron_confirm_required', $message, $data );
+		}
+		$done = array(
+			'deleted' => array(),
+			'failed'  => array(),
+		);
+		foreach ( $keys as $key ) {
+			$result = $this->delete( $key, 'admin' );
+			if ( is_wp_error( $result ) ) {
+				$done['failed'][] = array(
+					'key'     => $key,
+					'code'    => (string) $result->get_error_code(),
+					'message' => $result->get_error_message(),
+				);
+			} else {
+				$done['deleted'][] = $key;
+			}
+		}
+		return $done;
 	}
 
 	/**

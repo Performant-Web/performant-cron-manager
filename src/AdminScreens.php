@@ -205,6 +205,7 @@ final class AdminScreens {
 			'path'           => '/performant-cron/v1/events',
 			'runPath'        => '/performant-cron/v1/events/run',
 			'deletePath'     => '/performant-cron/v1/events/delete',
+			'deleteManyPath' => '/performant-cron/v1/events/delete-many',
 			'pausePath'      => '/performant-cron/v1/events/pause',
 			'editPath'       => '/performant-cron/v1/events/edit',
 			// Edit's "Next run" is site time (F2, #170): a zone name or a manual ±HH:MM offset.
@@ -276,10 +277,12 @@ final class AdminScreens {
 				<button type="submit" class="button"><?php esc_html_e( 'Filter', 'performant-cron-manager' ); ?></button>
 			</form>
 			<p id="perfcron-events-state" class="perfcron-state" role="status" aria-live="polite"></p>
+			<?php $this->render_bulk_actions(); ?>
 			<table id="perfcron-events" class="widefat striped perfcron-table perfcron-events">
 				<?php // Focus lands here when Delete empties the page (#176). ?>
 				<caption class="screen-reader-text" tabindex="-1"><?php esc_html_e( 'Scheduled events', 'performant-cron-manager' ); ?></caption>
 				<thead><tr>
+					<td class="check-column"><input type="checkbox" id="perfcron-select-all" aria-label="<?php esc_attr_e( 'Select all on this page', 'performant-cron-manager' ); ?>" /></td>
 				<?php foreach ( $columns as $column ) : ?>
 					<th scope="col"><?php echo esc_html( $column ); ?></th>
 				<?php endforeach; ?>
@@ -288,6 +291,23 @@ final class AdminScreens {
 			</table>
 			<nav id="perfcron-pager" class="perfcron-pager" aria-label="<?php esc_attr_e( 'Events pages', 'performant-cron-manager' ); ?>" hidden></nav>
 			<noscript><p><?php esc_html_e( 'This screen needs JavaScript to list events.', 'performant-cron-manager' ); ?></p></noscript>
+		<?php
+	}
+
+	/**
+	 * The bulk action select and Apply above the table, as WordPress's list tables have them (F10, #340).
+	 */
+	private function render_bulk_actions(): void {
+		?>
+			<div class="tablenav top perfcron-bulk">
+				<label for="perfcron-bulk-action" class="screen-reader-text"><?php esc_html_e( 'Select bulk action', 'performant-cron-manager' ); ?></label>
+				<select id="perfcron-bulk-action">
+					<option value=""><?php esc_html_e( 'Bulk actions', 'performant-cron-manager' ); ?></option>
+					<option value="delete"><?php esc_html_e( 'Delete', 'performant-cron-manager' ); ?></option>
+				</select>
+				<button type="button" id="perfcron-bulk-apply" class="button action"><?php esc_html_e( 'Apply', 'performant-cron-manager' ); ?></button>
+				<span id="perfcron-bulk-message" role="status" aria-live="polite"></span>
+			</div>
 		<?php
 	}
 
@@ -417,17 +437,31 @@ final class AdminScreens {
 	 */
 	private function delete_text(): array {
 		return array(
-			'delete'        => __( 'Delete', 'performant-cron-manager' ),
-			'deleteTitle'   => __( 'Delete this event?', 'performant-cron-manager' ),
-			'deleteLists'   => __( 'This deletes exactly this event:', 'performant-cron-manager' ),
+			'delete'         => __( 'Delete', 'performant-cron-manager' ),
+			'deleteTitle'    => __( 'Delete this event?', 'performant-cron-manager' ),
+			'deleteLists'    => __( 'This deletes exactly this event:', 'performant-cron-manager' ),
 			/* translators: %s: who scheduled the event, such as "Plugin: WooCommerce". */
-			'mayReschedule' => __( '%s may schedule this event again the next time it loads.', 'performant-cron-manager' ),
-			'coreOwned'     => __( 'This event belongs to WordPress core.', 'performant-cron-manager' ),
-			'deleteConfirm' => __( 'Delete event', 'performant-cron-manager' ),
+			'mayReschedule'  => __( '%s may schedule this event again the next time it loads.', 'performant-cron-manager' ),
+			'coreOwned'      => __( 'This event belongs to WordPress core.', 'performant-cron-manager' ),
+			'deleteConfirm'  => __( 'Delete event', 'performant-cron-manager' ),
 			/* translators: %s: the event's hook name. */
-			'deleted'       => __( 'Deleted %s.', 'performant-cron-manager' ),
+			'deleted'        => __( 'Deleted %s.', 'performant-cron-manager' ),
 			/* translators: %s: error message from the server. */
-			'deleteError'   => __( "Couldn't delete the event: %s.", 'performant-cron-manager' ),
+			'deleteError'    => __( "Couldn't delete the event: %s.", 'performant-cron-manager' ),
+			// Bulk delete (F10, #340).
+			/* translators: %s: the event's hook name. */
+			'selectRow'      => __( 'Select %s', 'performant-cron-manager' ),
+			'selectSome'     => __( 'Select one or more events.', 'performant-cron-manager' ),
+			'selectAction'   => __( 'Choose a bulk action.', 'performant-cron-manager' ),
+			/* translators: %d: number of events. */
+			'bulkTitle'      => __( 'Delete %d events?', 'performant-cron-manager' ),
+			'bulkLists'      => __( 'This deletes exactly these events:', 'performant-cron-manager' ),
+			/* translators: %d: number of events. */
+			'bulkCore'       => __( '%d of these events belong to WordPress core.', 'performant-cron-manager' ),
+			'bulkConfirm'    => __( 'Delete events', 'performant-cron-manager' ),
+			'bulkDeletedOne' => __( 'Deleted 1 event.', 'performant-cron-manager' ),
+			/* translators: %d: number of events. */
+			'bulkDeleted'    => __( 'Deleted %d events.', 'performant-cron-manager' ),
 		);
 	}
 
