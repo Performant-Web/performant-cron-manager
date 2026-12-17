@@ -219,7 +219,7 @@
 .perfcron-missed {
 	margin: 16px 0 24px;
 	padding: 4px 16px 8px;
-	border-left: 4px solid #dba617;
+	border-inline-start: 4px solid #dba617;
 	background: #fff;
 }
 
