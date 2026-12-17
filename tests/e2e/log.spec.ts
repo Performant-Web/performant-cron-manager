@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { clearDebugLog, e2eLog, ourLogLines, readDebugLog } from './utils/debug-log';
 
@@ -242,6 +243,23 @@ test.describe( 'Log screen', () => {
 		const unlabelled = await page.locator( '#perfcron-log tbody tr' ).first().locator( 'td:not([data-colname])' ).count();
 		expect( unlabelled ).toBe( 0 );
 		await expect( page.locator( '#perfcron-log tbody tr' ).first().locator( 'td' ).nth( 0 ) ).toHaveAttribute( 'data-colname', 'Started' );
+	} );
+
+	test( 'Export CSV downloads the rows the filters show, newest first (F11)', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const firstHook = page.locator( '#perfcron-log tbody tr' ).first().locator( 'td' ).nth( 1 );
+		await expect( firstHook ).toBeVisible();
+		const exportLink = page.getByRole( 'link', { name: 'Export CSV' } );
+
+		const [ download ] = await Promise.all( [ page.waitForEvent( 'download' ), exportLink.click() ] );
+		expect( download.suggestedFilename() ).toMatch( /^cron-log-\d{4}-\d\d-\d\d\.csv$/ );
+		const csv = readFileSync( ( await download.path() ) as string, 'utf8' );
+		const lines = csv.replace( /^\uFEFF/, '' ).split( '\n' );
+		expect( lines[ 0 ] ).toBe( 'Started,Hook,Owner,Status,"Duration (ms)","Peak memory (KB)","Ran from",Error' );
+		expect( lines[ 1 ].split( ',' )[ 1 ] ).toBe( ( await firstHook.textContent() )?.trim() );
+
+		await page.getByLabel( 'Status' ).selectOption( 'ok' );
+		await expect( exportLink ).toHaveAttribute( 'href', /[?&]status=ok(&|$)/ );
 	} );
 
 	test( 'has no axe-core violations', async ( { admin, page } ) => {

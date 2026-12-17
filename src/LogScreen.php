@@ -35,7 +35,7 @@ final class LogScreen {
 			'repairPath'     => '/performant-cron/v1/log/repair',
 			'diagnosticsUrl' => AdminScreens::diagnostics_url(),
 			'perPage'        => 50,
-			'statuses'       => $this->statuses(),
+			'statuses'       => self::statuses(),
 			'text'           => $this->text() + array( 'copyDiagnostics' => AdminScreens::diagnostics_text() ),
 		);
 	}
@@ -63,8 +63,9 @@ final class LogScreen {
 		<h2><?php esc_html_e( 'Log', 'performant-cron-manager' ); ?></h2>
 		<form id="perfcron-log-filters" class="perfcron-filters" role="search">
 			<?php AdminScreens::select( 'perfcron-log-hook', 'hook', __( 'Hook', 'performant-cron-manager' ), array_combine( $hooks, $hooks ) ); ?>
-			<?php AdminScreens::select( 'perfcron-log-status', 'status', __( 'Status', 'performant-cron-manager' ), $this->statuses() ); ?>
+			<?php AdminScreens::select( 'perfcron-log-status', 'status', __( 'Status', 'performant-cron-manager' ), self::statuses() ); ?>
 			<button type="submit" class="button"><?php esc_html_e( 'Refresh', 'performant-cron-manager' ); ?></button>
+			<a id="perfcron-log-export" class="button" href="<?php echo esc_url( CsvExport::log_url() ); ?>"><?php esc_html_e( 'Export CSV', 'performant-cron-manager' ); ?></a>
 		</form>
 		<p id="perfcron-log-state" class="perfcron-state" role="status" aria-live="polite"></p>
 		<table id="perfcron-log" class="widefat striped perfcron-table perfcron-log">
@@ -104,7 +105,7 @@ final class LogScreen {
 	 *
 	 * @return array<string, string>
 	 */
-	private function statuses(): array {
+	public static function statuses(): array {
 		return array(
 			'ok'         => __( 'Succeeded', 'performant-cron-manager' ),
 			'failed'     => __( 'Failed', 'performant-cron-manager' ),

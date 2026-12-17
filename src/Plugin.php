@@ -135,6 +135,7 @@ final class Plugin {
 			$overview = new OverviewScreen( new CronReader(), $owners, $log, $queue, $offer );
 			$settings = new SettingsScreen( self::settings(), $alert );
 			( new AdminScreens( new LogScreen( $log ), new ActionSchedulerScreen( $queue ), $overview, $settings, new DiagnosisScreen( new CopyDiagnosticsSection( self::diagnostics() ) ), new MissedScreen(), new SchedulesScreen( $schedules ) ) )->hook();
+			( new CsvExport( new LogRows( $log, $owners ) ) )->hook();
 			( new SiteHealthTests( new ActionSchedulerAdapter() ) )->hook();
 			( new SiteHealthInfo( self::diagnostics() ) )->hook();
 			$dashboard->hook();
