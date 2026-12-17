@@ -518,7 +518,7 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->assertSame( 'daily', $event->schedule );
 		$this->assertCount( 1, array_filter( _get_cron_array(), static fn( $hooks ) => isset( $hooks[ RunLog::PRUNE_HOOK ] ) ) );
 
-		$this->log->record( $this->row( array( 'started_at' => gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS ) ) ) );
+		$this->log->record( $this->row( array( 'started_at' => gmdate( 'Y-m-d H:i:s', time() - 31 * DAY_IN_SECONDS ) ) ) );
 		$this->log->record( $this->row() );
 		$this->log->hook();
 		do_action( RunLog::PRUNE_HOOK ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- our own hook.
@@ -528,11 +528,61 @@ class RunLogTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Defaults are the free tier: 7 days, 5,000 rows.
+	 * Defaults are the free tier: 30 days, 10,000 rows (SPEC §4, §8 F6).
 	 */
 	public function test_defaults_are_the_free_limits(): void {
-		$this->assertSame( 7, RunLog::DEFAULT_MAX_AGE_DAYS );
-		$this->assertSame( 5000, RunLog::DEFAULT_MAX_ROWS );
+		$this->assertSame( 30, RunLog::DEFAULT_MAX_AGE_DAYS );
+		$this->assertSame( 10000, RunLog::DEFAULT_MAX_ROWS );
+	}
+
+	/**
+	 * With the defaults, a 29-day-old row stays and a 31-day-old row goes.
+	 */
+	public function test_default_prune_keeps_29_days_and_drops_31(): void {
+		$now = time();
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'kept',
+					'started_at' => gmdate( 'Y-m-d H:i:s', $now - 29 * DAY_IN_SECONDS ),
+				)
+			)
+		);
+		$this->log->record(
+			$this->row(
+				array(
+					'hook'       => 'gone',
+					'started_at' => gmdate( 'Y-m-d H:i:s', $now - 31 * DAY_IN_SECONDS ),
+				)
+			)
+		);
+
+		$this->assertSame( 1, $this->log->prune() );
+		$this->assertSame( array( 'kept' ), array_column( $this->log->recent( 10 ), 'hook' ) );
+	}
+
+	/**
+	 * With the defaults, 10,005 recent rows are trimmed to exactly 10,000, the oldest going first.
+	 */
+	public function test_default_cap_keeps_the_newest_10000(): void {
+		$now  = time();
+		$rows = array();
+		for ( $i = 1; $i <= 10005; $i++ ) {
+			$rows[] = $this->row(
+				array(
+					'run_id'     => sprintf( 'r%015d', $i ),
+					'hook'       => "h$i",
+					'started_at' => gmdate( 'Y-m-d H:i:s', $now - $i ),
+				)
+			);
+		}
+		$this->assertSame( 10005, $this->log->record_many( $rows ) );
+
+		$this->assertSame( 5, $this->log->prune() );
+		$kept = array_column( $this->log->recent( 20000 ), 'hook' );
+		$this->assertCount( 10000, $kept );
+		$this->assertSame( 'h1', $kept[0], 'the newest survives' );
+		$this->assertNotContains( 'h10005', $kept, 'the oldest goes first' );
 	}
 
 	/**

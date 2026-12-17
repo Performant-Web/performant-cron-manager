@@ -658,7 +658,7 @@ class TickRecorderTest extends WP_UnitTestCase {
 		$this->log->record(
 			array(
 				'hook'       => 'perfcron_test_old',
-				'started_at' => gmdate( 'Y-m-d H:i:s', time() - 8 * DAY_IN_SECONDS ),
+				'started_at' => gmdate( 'Y-m-d H:i:s', time() - 31 * DAY_IN_SECONDS ),
 				'status'     => 'ok',
 				'context'    => 'cron',
 			)
