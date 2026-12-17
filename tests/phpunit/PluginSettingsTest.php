@@ -21,6 +21,7 @@ class PluginSettingsTest extends WP_UnitTestCase {
 		$this->assertSame(
 			array(
 				'stopped_alert'          => false, // F8: off until the owner switches it on (DECISIONS row 115, #334).
+				'failure_summary'        => false, // F12: off until the owner switches it on (#333, #343).
 				'stopped_after_hours'    => 2,     // F8: 2 h, configurable 1–24.
 				'alert_email'            => '',    // F8: empty sends to admin_email (#128).
 				'dashboard_widget'       => false, // §7: opt-in, off by default.
@@ -28,6 +29,13 @@ class PluginSettingsTest extends WP_UnitTestCase {
 			),
 			Plugin::settings()->all()
 		);
+	}
+
+	public function test_failure_summary_sits_right_after_the_stopped_alert_switch() {
+		$keys = array_keys( Plugin::settings()->schema()['properties'] );
+
+		$this->assertSame( 'failure_summary', $keys[ array_search( 'stopped_alert', $keys, true ) + 1 ] );
+		$this->assertSame( 'boolean', Plugin::settings()->schema()['properties']['failure_summary']['type'] );
 	}
 
 	public function test_alert_threshold_is_limited_to_1_to_24_hours() {

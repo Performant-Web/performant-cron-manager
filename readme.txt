@@ -23,6 +23,7 @@ Cron Manager does this, free:
 * Run a task now without changing its schedule.
 * Find out why cron stopped, with the fix.
 * Get one email when cron stops, and one when it runs again: off until you switch it on, offered once on the Overview tab.
+* Get a daily summary of failed events by email: which tasks failed, how often, and the last error. Off until you switch it on in the settings.
 * See Action Scheduler queues next to WP-Cron.
 * Use WP-CLI: `wp performant-cron status` and `events`.
 * Add an event for any hook, once or on any schedule (never PHP code or a URL).
@@ -46,7 +47,7 @@ Nothing needs configuring. The cron-stopped email is off until you switch it on:
 
 == Privacy ==
 
-Performant Cron Manager sends nothing from your site: no tracking, no usage statistics, no error reports, and no outside services. It stores a log of your scheduled tasks (task name, which plugin or theme it belongs to, when it ran, how long it took, memory used, and any PHP error with its file and line) for 30 days, up to 10,000 runs, and its own settings. The cron-stopped email is off until you switch it on. If you enter an alert email address, it is stored in the settings; otherwise alerts go to the site admin email through your site's own mail. Deleting the plugin removes all of it, unless you tick "Keep the run log and settings when the plugin is deleted".
+Performant Cron Manager sends nothing from your site: no tracking, no usage statistics, no error reports, and no outside services. It stores a log of your scheduled tasks (task name, which plugin or theme it belongs to, when it ran, how long it took, memory used, and any PHP error with its file and line) for 30 days, up to 10,000 runs, and its own settings. The cron-stopped email is off until you switch it on. If you enter an alert email address, it is stored in the settings; otherwise alerts go to the site admin email through your site's own mail. If you switch it on, a daily summary of failed events goes to the same address, which you can turn off. Deleting the plugin removes all of it, unless you tick "Keep the run log and settings when the plugin is deleted".
 
 == Frequently Asked Questions ==
 
@@ -86,6 +87,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Daily summary of failed events: once a day, if any scheduled task failed since the last summary, one plain-text email to the alert address lists each failed task with its owner, how often it failed, when it last failed and the first line of its error (at most 20 tasks, the rest counted), with a link to the Log tab. No failures, no email. Off until you switch on "Email a daily summary of failed events" in the settings. A summary that can't be sent is logged, and the next one covers both days.
 * Events tab: Export CSV downloads the events the owner, status and search filters show, every event, with its owner, recurrence, next run (with its offset), arguments as JSON, status and last run. Cells that a spreadsheet would run as a formula start with `'`.
 * Log tab: Export CSV downloads the runs the hook and status filters show, every page, newest first, with times in your site's time zone. Cells that a spreadsheet would run as a formula start with `'`.
 * Events tab: bulk delete. Tick events (or "Select all on this page"), choose Delete and Apply; one confirmation lists exactly what goes, as Delete does for one event, and says how many belong to WordPress core. Each deletion is logged. Through the REST API: `POST performant-cron/v1/events/delete-many` with up to 100 event keys.

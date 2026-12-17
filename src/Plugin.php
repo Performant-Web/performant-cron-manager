@@ -46,6 +46,8 @@ final class Plugin {
 		self::$settings ??= new Settings(
 			'perfcron_settings',
 			Field::boolean( 'stopped_alert', false, static fn() => __( 'Email the site admin when cron stops running', 'performant-cron-manager' ) ),
+			// F12: off until the owner switches it on (SPEC §8 F12), beside F8's switch.
+			Field::boolean( 'failure_summary', false, static fn() => __( 'Email a daily summary of failed events', 'performant-cron-manager' ) ),
 			Field::integer( 'stopped_after_hours', 2, 1, 24, static fn() => __( 'Hours without a cron run before the email is sent', 'performant-cron-manager' ) ),
 			Field::email( 'alert_email', '', static fn() => __( 'Send the email to (empty: the site admin email)', 'performant-cron-manager' ) ),
 			Field::boolean( 'dashboard_widget', false, static fn() => __( 'Show the cron status widget on the Dashboard', 'performant-cron-manager' ) ),
@@ -85,6 +87,7 @@ final class Plugin {
 			static function ( RunLog $log ): void {
 				$log->schedule_prune();
 				( new StoppedAlert( $log ) )->schedule();
+				( new FailureSummary( $log, new OwnerResolver() ) )->schedule();
 			},
 			array( self::lifecycle(), 'for_each_site' )
 		);
@@ -117,6 +120,7 @@ final class Plugin {
 
 		// Before TickRecorder: it records the tick (and so ends an outage) as soon as it is hooked.
 		$alert->hook();
+		( new FailureSummary( $log, $owners ) )->hook();
 		$setup = self::site_setup();
 		$setup->hook( 'load-tools_page_' . AdminScreens::SLUG );
 		( new TickRecorder( $log, $owners, null, $setup ) )->hook();

@@ -166,7 +166,7 @@ final class StoppedAlert {
 		$this->save( $state );
 		return array(
 			'sent'  => $delivery['sent'],
-			'to'    => $this->recipient(),
+			'to'    => self::recipient(),
 			'error' => $delivery['sent'] ? null : $delivery['error'],
 		);
 	}
@@ -313,7 +313,7 @@ final class StoppedAlert {
 			$error = $e->get_error_message();
 		};
 		add_action( 'wp_mail_failed', $capture );
-		$sent = wp_mail( $this->recipient(), $subject, $body );
+		$sent = wp_mail( self::recipient(), $subject, $body );
 		remove_action( 'wp_mail_failed', $capture );
 		$delivery = array(
 			'time'  => time(),
@@ -338,9 +338,9 @@ final class StoppedAlert {
 	}
 
 	/**
-	 * The alert address: the setting, or the site's admin email.
+	 * The alert address: the setting, or the site's admin email. F12's daily summary uses it too.
 	 */
-	private function recipient(): string {
+	public static function recipient(): string {
 		$email = (string) Plugin::settings()->get( 'alert_email' );
 		return '' !== $email ? $email : (string) get_option( 'admin_email' );
 	}
