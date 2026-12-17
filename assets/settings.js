@@ -60,7 +60,8 @@
 		if ( ! lastTest ) {
 			return;
 		}
-		const when = new Date().toLocaleString();
+		// The site's format and timezone, as delivery() prints it after a reload (#315).
+		const when = window.wp.date.dateI18n( data.dateFormat, new Date() );
 		lastTest.textContent = response.sent
 			? format( text.sentAt, text.lastTest, when )
 			: format( text.notSentAt, text.lastTest, when, response.error || text.noError );

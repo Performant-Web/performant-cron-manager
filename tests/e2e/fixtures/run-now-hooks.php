@@ -16,6 +16,8 @@ add_action(
 		throw new RuntimeException( 'perfcron e2e boom' );
 	}
 );
+// #315: one of 101 events on this hook, more than one REST page of them.
+add_action( 'perfcron_e2e_run_many', static function (): void {} );
 // #235: an overdue single event whose run takes it off the schedule, as a real cron run of a single
 // event does. Real cron leaves it alone (below), so it is still listed when the spec clicks Run now.
 add_action(

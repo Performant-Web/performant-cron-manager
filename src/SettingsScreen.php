@@ -38,6 +38,8 @@ final class SettingsScreen {
 		return array(
 			'settingsPath' => '/performant-cron/v1/settings',
 			'testPath'     => '/performant-cron/v1/alerts/test',
+			// What delivery() formats "Last test email" with, for settings.js after a send (#315).
+			'dateFormat'   => get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
 			'text'         => array(
 				'saving'       => __( 'Saving…', 'performant-cron-manager' ),
 				'saved'        => __( 'Settings saved.', 'performant-cron-manager' ),

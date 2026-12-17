@@ -214,14 +214,18 @@
 	}
 
 	// After a run, the row as GET /events has it now. A failed lookup leaves the row as it was.
+	// One page of at most 100 rows (RestController::MAX_PER_PAGE): when the hook has more matches
+	// than that, "not found" proves nothing, so the row stays (#315).
 	function refreshAfterRun( event, tr, result ) {
 		const query = new URLSearchParams( { search: event.hook, per_page: 100 } );
 		return window.wp
 			.apiFetch( { path: data.path + '?' + query } )
 			.then( ( answer ) => {
-				const found = ( answer.events || [] ).find( ( item ) => item.key === event.key );
+				const events = answer.events || [];
+				const found = events.find( ( item ) => item.key === event.key );
 				if ( ! found ) {
-					if ( tr.isConnected ) {
+					const complete = Number( answer.total ) <= events.length;
+					if ( complete && tr.isConnected ) {
 						dropRow( tr, format( text.ranGone, event.hook, result.textContent ) );
 					}
 					return;
