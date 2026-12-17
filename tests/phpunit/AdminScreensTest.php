@@ -11,6 +11,7 @@ namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\ActionSchedulerAdapter;
 use Performant\CronManager\ActionSchedulerScreen;
+use Performant\CronManager\AddEventForm;
 use Performant\CronManager\AdminScreens;
 use Performant\CronManager\CopyDiagnosticsSection;
 use Performant\CronManager\Core\RunLog\RunLog;
@@ -70,7 +71,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, CopyDiagnosticsSection::SCRIPT, MissedScreen::SCRIPT, SchedulesScreen::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
+		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, CopyDiagnosticsSection::SCRIPT, MissedScreen::SCRIPT, SchedulesScreen::SCRIPT, AddEventForm::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
 			wp_dequeue_script( $handle );
 			wp_deregister_script( $handle );
 		}
@@ -176,6 +177,87 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertContains( AdminScreens::TABLE_SCRIPT, wp_scripts()->registered[ LogScreen::SCRIPT ]->deps );
 		$this->assertStringContainsString( 'perfcronLog', implode( '', wp_scripts()->get_data( LogScreen::SCRIPT, 'before' ) ) );
+	}
+
+	/**
+	 * SPEC §8 F10 (#339): the Add event script loads on the Events tab only, with the schedules
+	 * (Once first, then by interval, custom ones included) and the site's timezone.
+	 */
+	public function test_add_event_script_loads_on_the_events_tab_only_with_schedules_and_timezone(): void {
+		$custom = static fn( array $schedules ): array => $schedules + array(
+			'perfcron_test_ninety' => array(
+				'interval' => 90,
+				'display'  => 'Every 90 seconds',
+			),
+		);
+		add_filter( 'cron_schedules', $custom ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- 90 s, test only.
+		update_option( 'timezone_string', 'Europe/Berlin' );
+		$this->screens->add_menu();
+		$suffix = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );
+
+		foreach ( array( 'overview', 'log', 'diagnosis', 'settings' ) as $tab ) {
+			$_GET['tab'] = $tab;
+			$this->screens->enqueue( $suffix );
+			$this->assertFalse( wp_script_is( AddEventForm::SCRIPT, 'enqueued' ), "Not on the $tab tab." );
+		}
+
+		$_GET['tab'] = 'events';
+		$this->screens->enqueue( $suffix );
+		$this->assertTrue( wp_script_is( AddEventForm::SCRIPT, 'enqueued' ) );
+		$this->assertContains( 'wp-api-fetch', wp_scripts()->registered[ AddEventForm::SCRIPT ]->deps );
+		$this->assertContains( 'wp-a11y', wp_scripts()->registered[ AddEventForm::SCRIPT ]->deps );
+		$inline = implode( '', wp_scripts()->get_data( AddEventForm::SCRIPT, 'before' ) );
+		$this->assertStringStartsWith( 'window.perfcronAddEvent = ', $inline );
+		$data = json_decode( substr( rtrim( $inline, ';' ), strlen( 'window.perfcronAddEvent = ' ) ), true );
+
+		$this->assertSame( '/performant-cron/v1/events/add', $data['path'] );
+		$this->assertSame( 'Europe/Berlin', $data['timezone'] );
+		$this->assertSame(
+			array(
+				'name'  => '',
+				'label' => 'Once',
+			),
+			$data['schedules'][0]
+		);
+		$all       = wp_get_schedules();
+		$names     = array_slice( array_column( $data['schedules'], 'name' ), 1 );
+		$intervals = array_map( static fn( string $name ): int => (int) $all[ $name ]['interval'], $names );
+		$sorted    = $intervals;
+		sort( $sorted );
+		$this->assertSame( $sorted, $intervals, 'Ordered by interval.' );
+		$this->assertEqualsCanonicalizing( array_keys( $all ), $names, 'Every schedule, custom ones included.' );
+		$labels = array_column( $data['schedules'], 'label', 'name' );
+		$this->assertSame( 'Every 90 seconds', $labels['perfcron_test_ninety'] );
+		$this->assertSame( $all['hourly']['display'], $labels['hourly'] );
+		$this->assertSame( AdminScreens::diagnostics_url(), $data['diagnosticsUrl'] );
+		$this->assertSame( 'Site time (Europe/Berlin). Leave empty to run at the next cron run.', $data['text']['firstRunHelp'] ?? '' );
+		remove_filter( 'cron_schedules', $custom );
+	}
+
+	/**
+	 * SPEC §8 F10 (#339): the Events tab prints the Add event button and its closed form, hidden
+	 * until the script shows the button: the list itself needs JavaScript.
+	 */
+	public function test_events_tab_prints_the_add_event_button_and_its_closed_form(): void {
+		$_GET['tab'] = 'events';
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+
+		$this->assertMatchesRegularExpression( '#<button[^>]*id="perfcron-add-event-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="perfcron-add-event"[^>]*hidden[^>]*>Add event</button>#', $html );
+		$this->assertMatchesRegularExpression( '#<form[^>]*id="perfcron-add-event"[^>]*hidden#', $html );
+		foreach ( array( 'hook', 'args', 'first-run', 'schedule' ) as $field ) {
+			$this->assertStringContainsString( 'for="perfcron-add-' . $field . '"', $html );
+			$this->assertStringContainsString( 'id="perfcron-add-' . $field . '"', $html );
+		}
+		$this->assertStringContainsString( 'type="datetime-local"', $html );
+		$this->assertStringContainsString( 'placeholder="[]"', $html );
+		$this->assertLessThan( strpos( $html, 'id="perfcron-events"' ), strpos( $html, 'id="perfcron-add-event"' ), 'The form is above the table.' );
+
+		$_GET['tab'] = 'log';
+		ob_start();
+		$this->screens->render();
+		$this->assertStringNotContainsString( 'perfcron-add-event', (string) ob_get_clean() );
 	}
 
 	/**
@@ -348,10 +430,14 @@ class AdminScreensTest extends WP_UnitTestCase {
 	 */
 	public function test_screen_data_carries_the_remove_route_and_texts_translated(): void {
 		$translate = static fn( string $translation, string $text, string $domain ): string => 'performant-cron-manager' === $domain ? '[x] ' . $text : $translation;
+		// "Removed %s." has a context ("event hook"): the Schedules section words it for a schedule.
+		$with_context = static fn( string $translation, string $text, string $context, string $domain ): string => $translate( $translation, $text, $domain );
 		add_filter( 'gettext', $translate, 10, 3 );
+		add_filter( 'gettext_with_context', $with_context, 10, 4 );
 
 		$data = $this->screens->screen_data();
 		remove_filter( 'gettext', $translate );
+		remove_filter( 'gettext_with_context', $with_context );
 
 		$this->assertSame( '/performant-cron/v1/events/delete', $data['deletePath'] );
 		$keys = array( 'remove', 'removeTitle', 'removeWhy', 'removeLists', 'removeConfirm', 'removing', 'removed', 'removeError', 'hook', 'arguments', 'nextRun', 'recurrence', 'everyRun' );

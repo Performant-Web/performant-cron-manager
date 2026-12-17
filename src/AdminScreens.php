@@ -99,6 +99,12 @@ final class AdminScreens {
 		)[ $handle ] ?? array( self::TABLE_SCRIPT );
 		wp_enqueue_script( $handle, $base . $file, $deps, PERFCRON_VERSION, true );
 		wp_add_inline_script( $handle, 'window.' . $global . ' = ' . wp_json_encode( $screen->screen_data() ) . ';', 'before' );
+		if ( self::SCRIPT === $handle ) {
+			// The Add event form (F10, #339): its own script, so events.js doesn't grow.
+			$add_event = new AddEventForm();
+			wp_enqueue_script( AddEventForm::SCRIPT, $base . 'add-event.js', array( 'wp-api-fetch', 'wp-a11y' ), PERFCRON_VERSION, true );
+			wp_add_inline_script( AddEventForm::SCRIPT, 'window.perfcronAddEvent = ' . wp_json_encode( $add_event->screen_data() ) . ';', 'before' );
+		}
 		if ( DiagnosisScreen::SCRIPT === $handle ) {
 			// Copy diagnostics (#156): its messages are in the button's data-* attributes.
 			wp_enqueue_script( CopyDiagnosticsSection::SCRIPT, $base . 'copy-diagnostics.js', array( 'wp-a11y' ), PERFCRON_VERSION, true );
@@ -242,7 +248,8 @@ final class AdminScreens {
 	}
 
 	/**
-	 * Print the Events tab: filters, the table shell and a live region for its states.
+	 * Print the Events tab: the Add event button and form (F10), filters, the table shell and a
+	 * live region for its states.
 	 */
 	private function render_events(): void {
 		$columns = array(
@@ -255,8 +262,12 @@ final class AdminScreens {
 			__( 'Last run', 'performant-cron-manager' ),
 			__( 'Actions', 'performant-cron-manager' ),
 		);
+
+		$add_event = new AddEventForm();
 		?>
-			<h2><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
+			<h2 class="wp-heading-inline"><?php esc_html_e( 'Events', 'performant-cron-manager' ); ?></h2>
+			<?php $add_event->render_button(); ?>
+			<?php $add_event->render_form(); ?>
 			<form id="perfcron-filters" class="perfcron-filters" role="search">
 				<?php self::select( 'perfcron-owner', 'owner', __( 'Owner', 'performant-cron-manager' ), $this->owners() ); ?>
 				<?php self::select( 'perfcron-status', 'status', __( 'Status', 'performant-cron-manager' ), $this->statuses() ); ?>
@@ -389,7 +400,7 @@ final class AdminScreens {
 			'removeConfirm' => __( 'Remove event', 'performant-cron-manager' ),
 			'removing'      => __( 'Removing…', 'performant-cron-manager' ),
 			/* translators: %s: the event's hook name. */
-			'removed'       => __( 'Removed %s.', 'performant-cron-manager' ),
+			'removed'       => _x( 'Removed %s.', 'event hook', 'performant-cron-manager' ),
 			/* translators: %s: error message from the server. */
 			'removeError'   => __( "Couldn't remove the event: %s", 'performant-cron-manager' ),
 			'hook'          => __( 'Hook', 'performant-cron-manager' ),
