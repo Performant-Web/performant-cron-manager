@@ -1,6 +1,6 @@
 <?php
 /**
- * Edit, delete, pause/resume, all logged (SPEC §9 component 3). The only writer of the cron array.
+ * Add, edit, delete, pause/resume, all logged (SPEC §9 component 3). The only writer of the cron array.
  *
  * @package Performant\CronManager
  */
@@ -11,6 +11,7 @@ use Performant\CronManager\Core\Rest\Rest;
 use Performant\CronManager\Core\RunLog\RunLog;
 use WP_Error;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Events are addressed by GET /events' key (`timestamp:hook:signature`), so the exact stored args
@@ -32,7 +33,7 @@ final class EventActions {
 	public function __construct( private RunLog $log, private OwnerResolver $owners ) {}
 
 	/**
-	 * Register POST /events/delete, /events/pause and /events/edit.
+	 * Register POST /events/add, /events/delete, /events/pause and /events/edit.
 	 *
 	 * @param Rest $rest REST base.
 	 */
@@ -43,6 +44,20 @@ final class EventActions {
 			'minLength' => 1,
 		);
 		$confirmed = array( 'type' => 'boolean' );
+		$text      = array( 'type' => 'string' );
+		$rest->route(
+			'/events/add',
+			'POST',
+			'manage_options',
+			fn( WP_REST_Request $r ) => $this->add_from( $r ),
+			array(
+				'hook'      => array( 'required' => true ) + $text,
+				'args'      => $text,
+				'first_run' => $text,
+				'schedule'  => $text,
+				'confirmed' => $confirmed,
+			)
+		);
 		$rest->route(
 			'/events/delete',
 			'POST',
@@ -78,6 +93,43 @@ final class EventActions {
 					'minimum'  => 1,
 				),
 			)
+		);
+	}
+
+	/**
+	 * POST /events/add: parse, then add; 201 on success.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	private function add_from( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$event  = NewEvent::from_input( $request->get_params() );
+		$result = is_wp_error( $event ) ? $event : $this->add( $event, 'admin', true === $request->get_param( 'confirmed' ) );
+		return is_wp_error( $result ) ? $result : new WP_REST_Response( $result, 201 );
+	}
+
+	/**
+	 * Schedule a new event. A hook nothing handles needs confirmation (F2's orphan rule); an
+	 * event WordPress refuses (a duplicate within 10 minutes, a `pre_schedule_event` filter) writes nothing.
+	 *
+	 * @param NewEvent $event     Checked input.
+	 * @param string   $context   Log context: admin or cli.
+	 * @param bool     $confirmed Whether the user confirmed an orphaned hook.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public function add( NewEvent $event, string $context, bool $confirmed ): array|WP_Error {
+		if ( 'orphaned' === $this->owners->resolve( $event->hook )['type'] && ! $confirmed ) {
+			return new WP_Error( 'perfcron_confirm_required', __( 'Nothing handles this event: no plugin or theme added a callback. It will do nothing when it runs unless a plugin adds one while cron runs.', 'performant-cron-manager' ), array( 'status' => 409 ) );
+		}
+		$added = $this->schedule( $event->timestamp, $event->schedule, $event->hook, $event->args );
+		if ( true !== $added ) {
+			$message = is_wp_error( $added ) ? $added->get_error_message() : __( 'WordPress refused to schedule this event.', 'performant-cron-manager' );
+			return new WP_Error( 'perfcron_schedule_refused', $message, array( 'status' => 400 ) );
+		}
+		$this->record( $event->hook, 'added', $context, $event->describe() );
+		return array(
+			'status' => 'added',
+			'key'    => $this->key( $event->timestamp, $event->hook, $event->args ),
 		);
 	}
 
@@ -249,8 +301,19 @@ final class EventActions {
 		$this->record( $event['hook'], 'edited', $context, $this->describe( (string) $event['schedule'], $event['timestamp'] ) . ' → ' . $this->describe( $schedule, $timestamp ) );
 		return array(
 			'status' => 'edited',
-			'key'    => $timestamp . ':' . $event['hook'] . ':' . md5( serialize( $event['args'] ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- WordPress's own event signature.
+			'key'    => $this->key( $timestamp, $event['hook'], $event['args'] ),
 		);
+	}
+
+	/**
+	 * GET /events' key: `timestamp:hook:signature`.
+	 *
+	 * @param int          $timestamp Run time.
+	 * @param string       $hook      Hook.
+	 * @param array<mixed> $args      Args.
+	 */
+	private function key( int $timestamp, string $hook, array $args ): string {
+		return $timestamp . ':' . $hook . ':' . md5( serialize( $args ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- WordPress's own event signature.
 	}
 
 	/**
@@ -308,9 +371,9 @@ final class EventActions {
 	 * Log one write: no duration, the owner as for runs.
 	 *
 	 * @param string      $hook   Hook.
-	 * @param string      $status deleted, edited, paused or resumed.
+	 * @param string      $status added, deleted, edited, paused or resumed.
 	 * @param string      $context admin or cli.
-	 * @param string|null $note   Old → new, for edits.
+	 * @param string|null $note   Old → new for edits; the recurrence and first run for adds.
 	 */
 	private function record( string $hook, string $status, string $context, ?string $note = null ): void {
 		$owner = $this->owners->resolve( $hook );
