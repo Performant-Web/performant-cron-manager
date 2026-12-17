@@ -56,6 +56,39 @@ final class LogRows {
 	}
 
 	/**
+	 * One page of matching rows, newest first, with whole errors: the CSV export reads the log in
+	 * these batches (SPEC §8 F11). Null when the log could not be read.
+	 *
+	 * @param string $hook     Only this exact hook ('' for all).
+	 * @param string $status   Only this status ('' for all).
+	 * @param int    $page     Page, from 1.
+	 * @param int    $per_page Rows per page.
+	 * @return array<int, array<string, mixed>>|null
+	 */
+	public function page( string $hook, string $status, int $page, int $per_page ): ?array {
+		$result = $this->log->query(
+			array(
+				'hook'   => $hook,
+				'status' => $status,
+			),
+			$page,
+			$per_page
+		);
+		if ( null === $result ) {
+			return null;
+		}
+		$labels = $this->owners->stored_labels( array_map( 'strval', array_column( $result['rows'], 'owner' ) ) );
+		return array_map( fn( array $row ): array => $this->row( $row, $labels, true ), $result['rows'] );
+	}
+
+	/**
+	 * Whether the run log table exists, so a failed read can say why.
+	 */
+	public function table_exists(): bool {
+		return $this->log->table_exists();
+	}
+
+	/**
 	 * How many rows match, whatever the limit (`--format=count`). Null when the log could not be read.
 	 *
 	 * @param string $hook   Only this exact hook ('' for all).

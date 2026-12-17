@@ -53,6 +53,27 @@
 		return tr;
 	}
 
+	// Export CSV downloads what the filters show (SPEC §8 F11). A plain link, so without
+	// JavaScript it still exports the whole log.
+	const exportLink = document.getElementById( 'perfcron-log-export' );
+	function syncExport() {
+		if ( ! exportLink ) {
+			return;
+		}
+		const url = new URL( exportLink.href );
+		[ 'hook', 'status' ].forEach( ( key ) => {
+			const value = form.elements[ key ] ? form.elements[ key ].value : '';
+			if ( value ) {
+				url.searchParams.set( key, value );
+			} else {
+				url.searchParams.delete( key );
+			}
+		} );
+		exportLink.href = url.toString();
+	}
+	form.addEventListener( 'change', syncExport );
+	syncExport();
+
 	helpers.list( {
 		data,
 		form,
