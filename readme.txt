@@ -85,6 +85,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 = 0.1.0 =
 * In development.
 * Alerts: the cron-stopped email is off until you switch it on. The Overview tab offers it once, with the address it goes to, Save and No thanks; either answer hides the offer for every administrator. While it is off, nothing is emailed and nothing is written when cron stops; the Overview tab still shows the stopped state, its cause and its fix.
+* Custom schedules: add a schedule with a name, label and interval (one minute to one year) and remove it when no event uses it, through the `performant-cron/v1/schedules` REST routes. Names WordPress or another plugin already uses are refused.
 * Overview: the "Missed scheduled posts" block, with Publish now, moved here from the Events tab, after the status header. It still shows only when posts missed their schedule.
 * Diagnosis, Overview, Site Health, WP-CLI and Copy diagnostics: the server cron line is shown on its own (in a code block on screen), with no full stop after it, so it can be copied as it is. `POST /diagnose` checks have a new `command` field with it.
 * Run log: kept for 30 days and up to 10,000 runs, so the Log tab and `wp performant-cron log` show a month of runs.
