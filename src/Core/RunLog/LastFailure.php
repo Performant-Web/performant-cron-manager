@@ -15,8 +15,11 @@ final class LastFailure {
 	// A transient with an expiry, so it is never autoloaded. The name is unchanged from RunLog's, so stored data and uninstall still match.
 	public const TRANSIENT = 'perfcron_log_failure';
 
+	// SPEC §8 F6: 7 days. Its own constant, so a longer run-log retention doesn't stretch it.
+	public const EXPIRES_DAYS = 7;
+
 	/**
-	 * Keep the last failure for the Overview, for as long as the free log keeps rows.
+	 * Keep the last failure for the Overview for EXPIRES_DAYS.
 	 *
 	 * @param string $during write or activate.
 	 * @param string $error  The database's error message.
@@ -27,7 +30,7 @@ final class LastFailure {
 			'during' => $during,
 			'error'  => mb_substr( $error, 0, 500 ),
 		);
-		set_transient( self::TRANSIENT, $failure, RunLog::DEFAULT_MAX_AGE_DAYS * DAY_IN_SECONDS );
+		set_transient( self::TRANSIENT, $failure, self::EXPIRES_DAYS * DAY_IN_SECONDS );
 	}
 
 	/**
