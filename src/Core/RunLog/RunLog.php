@@ -15,8 +15,9 @@ use wpdb;
  */
 final class RunLog {
 
-	public const DEFAULT_MAX_AGE_DAYS = 7;
-	public const DEFAULT_MAX_ROWS     = 5000;
+	// SPEC §4, §8 F6: the free log keeps 30 days and at most 10,000 rows.
+	public const DEFAULT_MAX_AGE_DAYS = 30;
+	public const DEFAULT_MAX_ROWS     = 10000;
 	private const BATCH               = 500;
 	private const INSERT_BATCH        = 100; // Rows per INSERT, so long errors can't pass max_allowed_packet (STANDARDS §4.4).
 	private const VERSION_OPTION      = 'perfcron_db_version';

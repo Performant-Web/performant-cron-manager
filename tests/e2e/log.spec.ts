@@ -67,7 +67,7 @@ test.describe( 'Log screen', () => {
 
 	test( 'a Run now row shows the plugin that owns the hook and that Run now ran it (#230)', async ( { admin, page, requestUtils } ) => {
 		// One of this plugin's own cron hooks: its owner is an installed plugin, with no fixture to load.
-		// Pruning keeps 7 days, so the spec's rows (all newer) stay.
+		// Pruning keeps 30 days, so the spec's rows (all newer) stay.
 		const result = ( await requestUtils.rest( {
 			path: '/performant-cron/v1/events/run',
 			method: 'POST',
