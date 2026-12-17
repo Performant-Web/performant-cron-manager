@@ -27,12 +27,14 @@ final class OverviewScreen {
 	 * @param OwnerResolver          $owners Owner resolver (overdue matches the Events screen's status).
 	 * @param RunLog                 $log    Run log, for failures in the last 24 h.
 	 * @param ActionSchedulerAdapter $queue  Action Scheduler, when a plugin bundles it.
+	 * @param AlertOffer|null        $offer  F8's one-time offer of the cron-stopped email.
 	 */
 	public function __construct(
 		private CronReader $reader,
 		private OwnerResolver $owners,
 		private RunLog $log,
-		private ActionSchedulerAdapter $queue
+		private ActionSchedulerAdapter $queue,
+		private ?AlertOffer $offer = null
 	) {}
 
 	/**
@@ -206,6 +208,10 @@ final class OverviewScreen {
 			'amber' => __( 'Needs attention', 'performant-cron-manager' ),
 			'red'   => __( 'Not working', 'performant-cron-manager' ),
 		);
+		// F8: the offer goes first, except under a stopped state, which stays on top.
+		if ( 'red' !== $status['level'] ) {
+			$this->offer?->render();
+		}
 		?>
 		<section class="perfcron-overview perfcron-overview-<?php echo esc_attr( $status['level'] ); ?>" aria-labelledby="perfcron-overview-title">
 			<h2 id="perfcron-overview-title">
@@ -226,6 +232,9 @@ final class OverviewScreen {
 			<?php $this->render_help( $status['level'] ); ?>
 		</section>
 		<?php
+		if ( 'red' === $status['level'] ) {
+			$this->offer?->render();
+		}
 		if ( null !== $missed ) {
 			$missed->render();
 		}

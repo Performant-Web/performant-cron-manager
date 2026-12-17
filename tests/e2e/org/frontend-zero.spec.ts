@@ -173,7 +173,8 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		clearDebugLog();
 	} );
 
-	test.afterEach( () => {
+	test.afterEach( async ( { requestUtils } ) => {
+		await requestUtils.rest( { method: 'POST', path: '/performant-cron/v1/settings', data: { stopped_alert: false } } );
 		e2ePerf( 'probe-off' );
 		e2eNoNags( 'healthy' );
 		wpCli( `plugin activate ${ SLUG }` );
@@ -208,9 +209,10 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		expect( overBudget( result, false ) ).toEqual( [] );
 	} );
 
-	test( 'admin pages during a cron outage: one flag and one send, both on one load', async () => {
+	test( 'admin pages during a cron outage: one flag and one send, both on one load', async ( { requestUtils } ) => {
 		test.setTimeout( 300_000 );
-		// Flagging needs a baseline state (created on the first admin load after activation).
+		// The alert is off until the owner switches it on (#334); this measures it on.
+		await requestUtils.rest( { method: 'POST', path: '/performant-cron/v1/settings', data: { stopped_alert: true } } );
 		await load( administrator, [ '/wp-admin/index.php' ], 'warm-up', 1 );
 		e2eNoNags( 'outage' );
 		e2ePerf( 'reset' );

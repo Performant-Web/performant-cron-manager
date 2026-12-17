@@ -22,7 +22,7 @@ Cron Manager does this, free:
 * See every scheduled task, which plugin it belongs to, and the ones nothing handles any more.
 * Run a task now without changing its schedule.
 * Find out why cron stopped, with the fix.
-* Get one email when cron stops, and one when it runs again.
+* Get one email when cron stops, and one when it runs again: off until you switch it on, offered once on the Overview tab.
 * See Action Scheduler queues next to WP-Cron.
 * Use WP-CLI: `wp performant-cron status` and `events`.
 
@@ -40,13 +40,17 @@ What it never does:
 2. Activate the plugin.
 3. Open Tools → Cron Manager.
 
-Nothing needs configuring. The cron-stopped email is on by default and goes to the site admin email address; you can change it or turn it off in Tools → Cron Manager → Settings.
+Nothing needs configuring. The cron-stopped email is off until you switch it on: the Overview tab offers it once (tick "Email me when cron stops", check the address and Save, or choose No thanks). It goes to the site admin email address unless you enter another; you can change either later in Tools → Cron Manager → Settings.
 
 == Privacy ==
 
-Performant Cron Manager sends nothing from your site: no tracking, no usage statistics, no error reports, and no outside services. It stores a log of your scheduled tasks (task name, which plugin or theme it belongs to, when it ran, how long it took, memory used, and any PHP error with its file and line) for 30 days, up to 10,000 runs, and its own settings. If you enter an alert email address, it is stored in the settings; otherwise alerts go to the site admin email through your site's own mail. Deleting the plugin removes all of it, unless you tick "Keep the run log and settings when the plugin is deleted".
+Performant Cron Manager sends nothing from your site: no tracking, no usage statistics, no error reports, and no outside services. It stores a log of your scheduled tasks (task name, which plugin or theme it belongs to, when it ran, how long it took, memory used, and any PHP error with its file and line) for 30 days, up to 10,000 runs, and its own settings. The cron-stopped email is off until you switch it on. If you enter an alert email address, it is stored in the settings; otherwise alerts go to the site admin email through your site's own mail. Deleting the plugin removes all of it, unless you tick "Keep the run log and settings when the plugin is deleted".
 
 == Frequently Asked Questions ==
+
+= How do I get an email when cron stops? =
+
+The email is off until you switch it on. The Overview tab (Tools → Cron Manager) offers it once: tick "Email me when cron stops", check the address and Save. If you chose No thanks, switch it on later on the Settings tab, where "Send test email" checks that your site can send it. Cron Manager sends one email when cron hasn't run for 2 hours (you can choose 1 to 24), and one when it runs again.
 
 = "Action Scheduler: past-due actions found" =
 
@@ -80,6 +84,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Alerts: the cron-stopped email is off until you switch it on. The Overview tab offers it once, with the address it goes to, Save and No thanks; either answer hides the offer for every administrator. While it is off, nothing is emailed and nothing is written when cron stops; the Overview tab still shows the stopped state, its cause and its fix.
 * Overview: the "Missed scheduled posts" block, with Publish now, moved here from the Events tab, after the status header. It still shows only when posts missed their schedule.
 * Diagnosis, Overview, Site Health, WP-CLI and Copy diagnostics: the server cron line is shown on its own (in a code block on screen), with no full stop after it, so it can be copied as it is. `POST /diagnose` checks have a new `command` field with it.
 * Run log: kept for 30 days and up to 10,000 runs, so the Log tab and `wp performant-cron log` show a month of runs.

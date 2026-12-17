@@ -50,6 +50,8 @@ class StoppedAlertTest extends WP_UnitTestCase {
 		add_filter( 'pre_wp_mail', array( $this, 'capture' ), 10, 2 );
 		delete_option( StoppedAlert::STATE_OPTION );
 		delete_option( 'perfcron_settings' );
+		// Off by default (#334); these tests cover the alert once the owner has switched it on.
+		Plugin::settings()->update( array( 'stopped_alert' => true ) );
 		$this->alert = new StoppedAlert( new RunLog( $wpdb ) );
 	}
 
@@ -193,6 +195,45 @@ class StoppedAlertTest extends WP_UnitTestCase {
 		$this->alert->check_in_cron();
 
 		$this->assertSame( array(), $this->mails );
+	}
+
+	public function test_off_by_default_a_stale_tick_sends_nothing_and_writes_nothing(): void {
+		delete_option( 'perfcron_settings' );
+		delete_option( StoppedAlert::STATE_OPTION ); // set_up's save synced it through the booted plugin.
+		$this->last_tick_hours_ago( 30 );
+
+		$writes = $this->state_writes(
+			function (): void {
+				$this->alert->check_on_admin_load();
+				$this->alert->check_on_front_load();
+				$this->alert->send_pending();
+				$this->alert->check_in_cron();
+			}
+		);
+
+		$this->assertSame( 0, $writes, 'No pending flag is written while the alert is off.' );
+		$this->assertFalse( get_option( StoppedAlert::STATE_OPTION ) );
+		$this->assertSame( array(), $this->mails );
+	}
+
+	public function test_off_with_an_existing_state_writes_no_pending_flag(): void {
+		delete_option( 'perfcron_settings' );
+		$this->alert->sync_settings();
+		$this->last_tick_hours_ago( 30 );
+
+		$writes = $this->state_writes( array( $this->alert, 'check_on_admin_load' ) );
+
+		$this->assertSame( 0, $writes );
+		$this->assertSame( '', $this->alert->state()['status'] );
+	}
+
+	public function test_a_saved_true_still_sends(): void {
+		$this->assertTrue( get_option( 'perfcron_settings' )['stopped_alert'] );
+		$this->last_tick_hours_ago( 3 );
+
+		$this->alert->check_in_cron();
+
+		$this->assertCount( 1, $this->mails );
 	}
 
 	public function test_threshold_follows_the_setting(): void {
