@@ -11,8 +11,10 @@
 
 namespace Performant\CronManager\Tests;
 
+use Performant\CronManager\Cli\EventRows;
 use Performant\CronManager\Cli\LogRows;
 use Performant\CronManager\Core\RunLog\RunLog;
+use Performant\CronManager\CronReader;
 use Performant\CronManager\CsvExport;
 use Performant\CronManager\OwnerResolver;
 use WPDieException;
@@ -83,7 +85,7 @@ class CsvExportTest extends WP_UnitTestCase {
 	 */
 	private function export( array $params = array() ): string {
 		$output = fopen( 'php://temp/maxmemory:65536', 'w+' );
-		( new CsvExport( new LogRows( $this->log, new OwnerResolver() ) ) )->serve( $params + array( 'what' => 'log' ), $output );
+		( new CsvExport( new LogRows( $this->log, new OwnerResolver() ), new EventRows( new CronReader(), new OwnerResolver() ), $this->log ) )->serve( $params + array( 'what' => 'log' ), $output );
 		rewind( $output );
 		$csv = (string) stream_get_contents( $output );
 		fclose( $output );
@@ -217,7 +219,7 @@ class CsvExportTest extends WP_UnitTestCase {
 	}
 
 	public function test_unknown_export_or_status_is_400(): void {
-		$this->assertSame( 400, $this->die_code( array( 'what' => 'events' ) ) );
+		$this->assertSame( 400, $this->die_code( array( 'what' => 'nope' ) ) );
 		$this->assertSame( 400, $this->die_code( array( 'status' => 'nope' ) ) );
 	}
 }

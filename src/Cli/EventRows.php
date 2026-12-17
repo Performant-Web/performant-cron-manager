@@ -44,6 +44,7 @@ final class EventRows {
 			yield array(
 				'hook'              => $event['hook'],
 				'owner'             => $event['owner']['label'],
+				'also'              => implode( '; ', $event['owner']['also'] ),
 				'status'            => $event['status'],
 				'next_run'          => Format::local( $event['timestamp'] ),
 				'next_run_relative' => Format::relative( $event['timestamp'], $now ),

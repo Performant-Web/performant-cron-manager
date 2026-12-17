@@ -1,18 +1,20 @@
 <?php
 /**
- * CSV export of the run log (SPEC §8 F11, §9 `CsvExport`).
+ * CSV exports of the run log and the Events list (SPEC §8 F11, §9 `CsvExport`).
  *
  * @package Performant\CronManager
  */
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Cli\EventRows;
 use Performant\CronManager\Cli\LogRows;
+use Performant\CronManager\Core\RunLog\RunLog;
 
 /**
- * `admin-post.php?action=perfcron_export&what=log`: the rows the Log tab's filters show, every page,
- * as a CSV download. Read and written 500 rows at a time, so a full log (10,000 rows) never sits in
- * memory at once. REST answers JSON, so the download is an admin-post action.
+ * `admin-post.php?action=perfcron_export&what=log|events`: the rows the screen's filters show, every
+ * one, as a CSV download. Read and written 500 rows at a time, so a full log or cron list never sits
+ * in memory at once. REST answers JSON, so the download is an admin-post action.
  */
 final class CsvExport {
 
@@ -23,9 +25,11 @@ final class CsvExport {
 	/**
 	 * Create the export.
 	 *
-	 * @param LogRows $rows The run log's rows, formatted as WP-CLI prints them.
+	 * @param LogRows   $rows   The run log's rows, formatted as WP-CLI prints them.
+	 * @param EventRows $events The events, as WP-CLI prints them, with the Events list's filters.
+	 * @param RunLog    $log    The run log, for each event's last run.
 	 */
-	public function __construct( private LogRows $rows ) {}
+	public function __construct( private LogRows $rows, private EventRows $events, private RunLog $log ) {}
 
 	/**
 	 * Register the admin-post action.
@@ -38,7 +42,23 @@ final class CsvExport {
 	 * The link the Log tab's Export CSV button starts from; log.js adds the filters.
 	 */
 	public static function log_url(): string {
-		return wp_nonce_url( admin_url( 'admin-post.php?action=' . self::ACTION . '&what=log' ), self::ACTION );
+		return self::url( 'log' );
+	}
+
+	/**
+	 * The link the Events tab's Export CSV button starts from; events.js adds the filters.
+	 */
+	public static function events_url(): string {
+		return self::url( 'events' );
+	}
+
+	/**
+	 * A nonce-protected export link.
+	 *
+	 * @param string $what `log` or `events`.
+	 */
+	private static function url( string $what ): string {
+		return wp_nonce_url( admin_url( 'admin-post.php?action=' . self::ACTION . '&what=' . $what ), self::ACTION );
 	}
 
 	/**
@@ -65,9 +85,14 @@ final class CsvExport {
 	 */
 	public function serve( array $params, $output ): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'Sorry, you are not allowed to export the run log.', 'performant-cron-manager' ), '', array( 'response' => 403 ) );
+			wp_die( esc_html__( 'Sorry, you are not allowed to export this list.', 'performant-cron-manager' ), '', array( 'response' => 403 ) );
 		}
 		check_admin_referer( self::ACTION );
+
+		if ( 'events' === ( $params['what'] ?? '' ) ) {
+			$this->serve_events( $params, $output );
+			return;
+		}
 
 		$hook   = is_string( $params['hook'] ?? null ) ? $params['hook'] : '';
 		$status = is_string( $params['status'] ?? null ) ? $params['status'] : '';
@@ -81,7 +106,7 @@ final class CsvExport {
 		if ( null === $first ) {
 			$this->unavailable();
 		}
-		$this->send_headers();
+		$this->send_headers( 'log' );
 		$this->write( $output, $hook, $status, (array) $first );
 	}
 
@@ -112,7 +137,55 @@ final class CsvExport {
 	}
 
 	/**
-	 * The header row.
+	 * The Events list's export: the filters it accepts (GET /events) or a 400, then one CSV row per event.
+	 *
+	 * @param array<string, mixed> $params Query parameters.
+	 * @param resource             $output Writable stream.
+	 */
+	private function serve_events( array $params, $output ): void {
+		$status  = is_string( $params['status'] ?? null ) ? $params['status'] : '';
+		$owner   = is_string( $params['owner'] ?? null ) ? $params['owner'] : '';
+		$search  = is_string( $params['search'] ?? null ) ? $params['search'] : '';
+		$pattern = '~^(?:' . implode( '|', RestController::OWNERS ) . '|(?:' . implode( '|', CronReader::OWNER_TYPES ) . '):[^:/\\\\]+)$~';
+		$valid   = ( '' === $status || in_array( $status, RestController::STATUSES, true ) )
+			&& ( '' === $owner || 1 === preg_match( $pattern, $owner ) );
+		if ( ! $valid ) {
+			wp_die( esc_html__( 'Unknown export or filter.', 'performant-cron-manager' ), '', array( 'response' => 400 ) );
+		}
+
+		$this->send_headers( 'events' );
+		CsvWriter::bom( $output );
+		CsvWriter::row( $output, CsvEventRows::columns() );
+		$batch = array();
+		foreach ( $this->events->rows( $status, $owner, $search ) as $event ) {
+			$batch[] = $event;
+			if ( count( $batch ) === self::BATCH ) {
+				$this->write_events( $output, $batch );
+				$batch = array();
+			}
+		}
+		$this->write_events( $output, $batch );
+	}
+
+	/**
+	 * One batch of events: their last runs are read with one query, then the rows are written and flushed.
+	 *
+	 * @param resource                         $output Writable stream.
+	 * @param array<int, array<string, mixed>> $batch  Events, at most BATCH.
+	 */
+	private function write_events( $output, array $batch ): void {
+		if ( array() !== $batch ) {
+			$last = $this->log->last_runs( array_column( $batch, 'hook' ) );
+			foreach ( $batch as $event ) {
+				CsvWriter::row( $output, CsvEventRows::cells( $event, $last[ (string) $event['hook'] ] ?? null ) );
+			}
+		}
+		fflush( $output );
+		flush();
+	}
+
+	/**
+	 * The header row of the run log.
 	 *
 	 * @return string[]
 	 */
@@ -152,14 +225,16 @@ final class CsvExport {
 
 	/**
 	 * A download, never cached or sniffed. Skipped when output has started (the test suite).
+	 *
+	 * @param string $what `log` or `events`, for the file name.
 	 */
-	private function send_headers(): void {
+	private function send_headers( string $what ): void {
 		if ( headers_sent() ) {
 			return;
 		}
 		nocache_headers();
 		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename="cron-log-' . wp_date( 'Y-m-d' ) . '.csv"' );
+		header( 'Content-Disposition: attachment; filename="cron-' . $what . '-' . wp_date( 'Y-m-d' ) . '.csv"' );
 		header( 'X-Content-Type-Options: nosniff' );
 	}
 

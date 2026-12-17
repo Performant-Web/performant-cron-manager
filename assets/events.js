@@ -704,6 +704,28 @@
 		}
 	}
 
+	// Export CSV downloads what the filters show (SPEC §8 F11). A plain link, so without JavaScript
+	// it still exports every event.
+	const exportLink = document.getElementById( 'perfcron-events-export' );
+	function syncExport() {
+		if ( ! exportLink ) {
+			return;
+		}
+		const url = new URL( exportLink.href );
+		[ 'owner', 'status', 'search' ].forEach( ( key ) => {
+			const value = form.elements[ key ] ? form.elements[ key ].value.trim() : '';
+			if ( value ) {
+				url.searchParams.set( key, value );
+			} else {
+				url.searchParams.delete( key );
+			}
+		} );
+		exportLink.href = url.toString();
+	}
+	form.addEventListener( 'change', syncExport );
+	form.addEventListener( 'input', syncExport );
+	syncExport();
+
 	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult } );
 	// add-event.js (F10, #339) added an event: load the open page again.
 	document.addEventListener( 'perfcron-events-changed', () => list.reload() );

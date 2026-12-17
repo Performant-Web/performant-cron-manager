@@ -275,6 +275,7 @@ final class AdminScreens {
 				<label for="perfcron-search"><?php esc_html_e( 'Search hooks', 'performant-cron-manager' ); ?></label>
 				<input type="search" id="perfcron-search" name="search" />
 				<button type="submit" class="button"><?php esc_html_e( 'Filter', 'performant-cron-manager' ); ?></button>
+				<a id="perfcron-events-export" class="button" href="<?php echo esc_url( CsvExport::events_url() ); ?>"><?php esc_html_e( 'Export CSV', 'performant-cron-manager' ); ?></a>
 			</form>
 			<p id="perfcron-events-state" class="perfcron-state" role="status" aria-live="polite"></p>
 			<?php $this->render_bulk_actions(); ?>

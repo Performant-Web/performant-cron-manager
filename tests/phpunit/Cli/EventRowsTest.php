@@ -47,7 +47,7 @@ class EventRowsTest extends WP_UnitTestCase {
 
 		$this->assertCount( 2, $rows );
 		$this->assertSame(
-			array( 'hook', 'owner', 'status', 'next_run', 'next_run_relative', 'recurrence', 'args', 'owner_type', 'owner_slug', 'timestamp', 'schedule', 'interval', 'key' ),
+			array( 'hook', 'owner', 'also', 'status', 'next_run', 'next_run_relative', 'recurrence', 'args', 'owner_type', 'owner_slug', 'timestamp', 'schedule', 'interval', 'key' ),
 			array_keys( $rows[0] )
 		);
 
