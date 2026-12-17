@@ -71,6 +71,10 @@ A post shows "Missed schedule" when the cron event that should have published it
 
 WP-Cron isn't a real server cron: WordPress checks for due tasks when someone visits the site, then runs them in a background request to `wp-cron.php`, so on a quiet site tasks run late, and if that request is blocked they don't run at all. A server cron that calls `wp-cron.php` every few minutes makes it reliable. Read the full guide: [WordPress cron explained](https://performantweb.com/guides/wordpress-cron-explained).
 
+= What happens to events on my custom schedules if I deactivate Cron Manager? =
+
+They run once more and then stop, because WordPress no longer knows the schedule and won't schedule the next run. The same happens if you delete the plugin. To keep them running, first move those events to a WordPress schedule (such as hourly or daily), or to one another plugin provides. The Schedules section on the Settings tab (Tools → Cron Manager) shows how many events use each of your schedules, and says this while any of them is in use.
+
 = How do I get help? =
 
 Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the text into your post on the support forum. It lists versions, settings and recent cron runs, with no email addresses, passwords or links beyond your site's domain.
@@ -95,7 +99,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 * Add an event: `POST performant-cron/v1/events/add` schedules a hook, once or on any registered schedule, with arguments as a JSON array and a first run in site time (empty means now). Bad input says which field is wrong and writes nothing; a hook nothing handles asks for confirmation first. Each add is logged as "Added" in the Log tab and `wp performant-cron log --status=added`. Never PHP code and never a URL: WP Crontrol's PHP and URL event hooks are refused.
 * Alerts: the cron-stopped email is off until you switch it on. The Overview tab offers it once, with the address it goes to, Save and No thanks; either answer hides the offer for every administrator. While it is off, nothing is emailed and nothing is written when cron stops; the Overview tab still shows the stopped state, its cause and its fix.
 * Custom schedules: add a schedule with a name, label and interval (one minute to one year) and remove it when no event uses it, through the `performant-cron/v1/schedules` REST routes. Names are 1 to 64 lowercase letters, digits or underscores (nothing else, not even a trailing newline), and names WordPress or another plugin already uses are refused.
-* Settings tab: a "Schedules" section lists every cron schedule, with its interval, whether it comes from WordPress, another plugin or you, and how many events use it. Add your own there, and remove one when no event uses it; the message lists the events that still do.
+* Settings tab: a "Schedules" section lists every cron schedule, with its interval, whether it comes from WordPress, another plugin or you, and how many events use it. Add your own there, and remove one when no event uses it; the message lists the events that still do. While any of your schedules is in use, a line under the list says that those events run once more and then stop if Cron Manager is deactivated or deleted (also in the FAQ).
 * Overview: the "Missed scheduled posts" block, with Publish now, moved here from the Events tab, after the status header. It still shows only when posts missed their schedule.
 * Diagnosis, Overview, Site Health, WP-CLI and Copy diagnostics: the server cron line is shown on its own (in a code block on screen), with no full stop after it, so it can be copied as it is. `POST /diagnose` checks have a new `command` field with it.
 * Run log: kept for 30 days and up to 10,000 runs, so the Log tab and `wp performant-cron log` show a month of runs.

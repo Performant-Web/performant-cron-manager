@@ -123,9 +123,26 @@ final class SchedulesScreen {
 			</tbody>
 		</table>
 		<p id="perfcron-schedules-empty" class="description"<?php echo $ours ? ' hidden' : ''; ?>><?php esc_html_e( 'No custom schedules yet.', 'performant-cron-manager' ); ?></p>
+		<?php $this->stop_note( $ours ); ?>
 		<p id="perfcron-schedules-state" class="perfcron-state" role="status" aria-live="polite"></p>
 		<?php
 		$this->form();
+	}
+
+	/**
+	 * Without the plugin, WordPress refuses to reschedule an event whose recurrence it no longer
+	 * knows (#349), so say so while any of ours is used. Only an unused schedule can be added or
+	 * removed here, so the line never changes without a reload and the script leaves it alone.
+	 *
+	 * @param array<int|string, array<string, mixed>> $ours Our rows of CustomSchedules::all().
+	 */
+	private function stop_note( array $ours ): void {
+		foreach ( $ours as $row ) {
+			if ( (int) $row['in_use'] > 0 ) {
+				printf( '<p id="perfcron-schedules-stop-note" class="description">%s</p>', esc_html__( 'Events on your custom schedules run once more and then stop if Cron Manager is deactivated or deleted, because WordPress no longer knows the schedule.', 'performant-cron-manager' ) );
+				return;
+			}
+		}
 	}
 
 	/**
