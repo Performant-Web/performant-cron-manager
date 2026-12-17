@@ -77,6 +77,9 @@ test.describe( 'Diagnosis names the P5 cause', () => {
 		await expect( row ).not.toContainText( 'Cause:' );
 
 		await page.goto( `/wp-admin/${ OVERVIEW }` );
+		// Green has no amber reasons (#234). Checked first, so a failure prints the reasons themselves:
+		// the nightly's full run saw amber here that no single-spec run reproduced (#365).
+		await expect( page.locator( '.perfcron-overview-reasons li' ) ).toHaveText( [] );
 		await expect( page.locator( '.perfcron-overview' ) ).toHaveClass( /perfcron-overview-green/ );
 		await expect( page.locator( '.perfcron-overview-headline' ) ).toContainText( /^\s*Cron ran 3 min(ute)?s ago/ );
 		await expect( page.locator( '.perfcron-overview-cause' ) ).toHaveCount( 0 );
