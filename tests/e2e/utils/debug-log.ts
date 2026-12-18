@@ -98,9 +98,20 @@ export function wpCliExit( command: string, memoryLimit = '128M' ): { code: numb
 	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-/** Test-only cron states and memory use for the WP-CLI status spec (tests/e2e/fixtures/cli-status.php). */
-export function e2eCliStatus( action: 'healthy' | 'stale' | 'heavy' | 'exhaust' | 'remove' ): void {
-	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/cli-status.php ${ action }` );
+/**
+ * Test-only cron states and memory use for the WP-CLI status spec (tests/e2e/fixtures/cli-status.php).
+ * wpArgs go before the command, such as conflict.spec.ts's --exec that gives the set-up call room.
+ */
+export function e2eCliStatus( action: 'healthy' | 'stale' | 'heavy' | 'exhaust' | 'remove', wpArgs = '' ): void {
+	testsCli( `wp ${ wpArgs } eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/cli-status.php ${ action }` );
+}
+
+/**
+ * Test-only: mark the newest Action Scheduler action before a spec installs a plugin that uses it,
+ * and clean the actions added since once the plugin is gone (tests/e2e/fixtures/as-leftovers.php, #369).
+ */
+export function e2eAsLeftovers( action: 'mark' | 'clean', wpArgs = '' ): void {
+	testsCli( `wp ${ wpArgs } eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/as-leftovers.php ${ action }` );
 }
 
 /** Test-only run-log rows, and a dropped table, for the WP-CLI log spec (tests/e2e/fixtures/cli-log.php). */

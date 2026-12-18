@@ -1,12 +1,14 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
-import { clearDebugLog, e2eCliStatus, ourLogLines, readDebugLog, wpCli, wpCliExit } from './utils/debug-log';
+import { clearDebugLog, e2eAsLeftovers, e2eCliStatus, ourLogLines, readDebugLog, wpCli, wpCliExit } from './utils/debug-log';
 
 // #228, SPEC §9 WP-CLI: `status` and `events` finish at PHP's usual 128 MB CLI limit on a site
 // with a heavy plugin stack (they raise the limit as wp-admin does), and a monitor can tell their
 // exit codes apart: 0 checked, cron running; 1 checked, cron stopped; 2 could not check.
 const SLUG = 'performant-cron-manager';
 const WOOCOMMERCE = 'woocommerce';
-const COULD_NOT = /^Error: Could not check cron: Allowed memory size of \d+ bytes exhausted/m;
+// Room for the spec's own set-up WP-CLI calls while WooCommerce is active, as in conflict.spec.ts.
+const SETUP_ROOM = `--exec='ini_set( "memory_limit", "512M" );'`;
+const COULD_NOT =/^Error: Could not check cron: Allowed memory size of \d+ bytes exhausted/m;
 
 test.describe( 'wp performant-cron exit codes', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
@@ -69,14 +71,17 @@ test.describe( 'wp performant-cron exit codes', () => {
 		const available = wpCli( `plugin is-installed ${ WOOCOMMERCE } && echo yes` ).trim() === 'yes';
 		test.skip( ! available, 'WooCommerce is not installed and could not be: the site cannot reach downloads.wordpress.org and there is no zip in artifacts/.' );
 		const wasActive = wpCli( `plugin is-active ${ WOOCOMMERCE } && echo yes` ).trim() === 'yes';
+		e2eAsLeftovers( 'mark' );
 		if ( ! wasActive ) {
 			// WP-CLI, not requestUtils: its plugin list was read before WooCommerce was installed.
 			// The activation runs WooCommerce's installer at the CLI's own limit, as a site that already has it set up.
 			wpCli( `plugin activate ${ WOOCOMMERCE }` );
 		}
 		try {
-			expect( wpCli( `plugin is-active ${ WOOCOMMERCE } && echo yes` ).trim() ).toBe( 'yes' );
-			e2eCliStatus( 'healthy' );
+			expect( wpCli( `${ SETUP_ROOM } plugin is-active ${ WOOCOMMERCE } && echo yes` ).trim() ).toBe( 'yes' );
+			// The set-up call only, not the commands under test: since 11.4 WooCommerce builds its whole
+			// REST index in every WP-CLI command, past 128 MB on its own. Ours raise the limit first (#228).
+			e2eCliStatus( 'healthy', SETUP_ROOM );
 			const status = wpCliExit( 'performant-cron status --format=json' );
 			expect( status.code, status.stderr ).toBe( 0 );
 			const count = wpCliExit( 'performant-cron events --format=count' );
@@ -84,11 +89,13 @@ test.describe( 'wp performant-cron exit codes', () => {
 			expect( Number( count.stdout.trim().split( '\n' ).pop() ) ).toBeGreaterThan( 0 );
 		} finally {
 			if ( ! wasActive ) {
-				wpCli( `plugin deactivate ${ WOOCOMMERCE }` );
+				wpCli( `${ SETUP_ROOM } plugin deactivate ${ WOOCOMMERCE }` );
 			}
 			if ( ! installed ) {
 				wpCli( `plugin delete ${ WOOCOMMERCE }` );
 			}
+			// WooCommerce's pending actions would fail once due, without its callbacks (#369).
+			e2eAsLeftovers( 'clean' );
 		}
 	} );
 } );
