@@ -7,8 +7,10 @@
  *   install a must-use plugin that stops wp-cron.php requests, so no spawn records a tick meanwhile.
  * - fresh: keep the last tick and alert state aside and record a tick now (the Overview's green
  *   state, for tests/e2e/org/a11y.spec.ts). Failed runs other specs logged in the last 24 hours
- *   move two days back, as in tests/e2e/fixtures/diagnosis.php, so green depends only on cron.
- * - healthy: remove the must-use plugin and put the tick, alert state and moved runs back.
+ *   move two days back, as in tests/e2e/fixtures/diagnosis.php, and so do failed Action Scheduler
+ *   actions whose last attempt was in the last 24 hours (#381), so green depends only on cron.
+ * - healthy: remove the must-use plugin and put the tick, alert state, moved runs and moved
+ *   actions back.
  * - nag-on / nag-off: the self-check's must-use plugin, which prints a notice of ours on every admin screen.
  *
  * @package Performant\CronManager
@@ -17,7 +19,7 @@
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals -- WP-CLI passes $args.
 // phpcs:disable WordPress.WP.AlternativeFunctions -- Test-only file writes on the tests site.
 // phpcs:disable WordPress.DB.DirectDatabaseQuery -- Test-only moves of our own table's rows.
-// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name is ours.
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names: ours and Action Scheduler's.
 
 global $wpdb;
 
@@ -27,6 +29,10 @@ $perfcron_e2e_nag    = WPMU_PLUGIN_DIR . '/perfcron-e2e-nag.php';
 $perfcron_e2e_saved  = 'perfcron_e2e_no_nags_saved';
 $perfcron_e2e_moved  = 'perfcron_e2e_no_nags_moved_runs';
 $perfcron_e2e_table  = $wpdb->prefix . 'perfcron_log';
+$perfcron_e2e_as     = $wpdb->prefix . 'actionscheduler_actions';
+$perfcron_e2e_as_set = 'perfcron_e2e_no_nags_moved_actions';
+// No table until Action Scheduler first runs on the site: then no action can have failed.
+$perfcron_e2e_has_as = $perfcron_e2e_as === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $perfcron_e2e_as ) ) );
 
 if ( 'outage' === $perfcron_e2e_action || 'fresh' === $perfcron_e2e_action ) {
 	if ( false === get_option( $perfcron_e2e_saved ) ) {
@@ -48,6 +54,14 @@ if ( 'fresh' === $perfcron_e2e_action ) {
 		update_option( $perfcron_e2e_moved, array_map( 'intval', $perfcron_e2e_ids ), false );
 		foreach ( $perfcron_e2e_ids as $perfcron_e2e_id ) {
 			$wpdb->query( $wpdb->prepare( "UPDATE {$perfcron_e2e_table} SET started_at = started_at - INTERVAL 2 DAY WHERE id = %d", $perfcron_e2e_id ) );
+		}
+	}
+	// The Overview's "Action Scheduler actions failed in the last 24 hours" counts by last attempt (GMT).
+	if ( $perfcron_e2e_has_as && false === get_option( $perfcron_e2e_as_set ) ) {
+		$perfcron_e2e_ids = $wpdb->get_col( $wpdb->prepare( "SELECT action_id FROM {$perfcron_e2e_as} WHERE status = 'failed' AND last_attempt_gmt >= %s", gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ) ) );
+		update_option( $perfcron_e2e_as_set, array_map( 'intval', $perfcron_e2e_ids ), false );
+		foreach ( $perfcron_e2e_ids as $perfcron_e2e_id ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE {$perfcron_e2e_as} SET last_attempt_gmt = last_attempt_gmt - INTERVAL 2 DAY, last_attempt_local = last_attempt_local - INTERVAL 2 DAY WHERE action_id = %d", $perfcron_e2e_id ) );
 		}
 	}
 	return;
@@ -79,6 +93,10 @@ if ( 'healthy' === $perfcron_e2e_action ) {
 		$wpdb->query( $wpdb->prepare( "UPDATE {$perfcron_e2e_table} SET started_at = started_at + INTERVAL 2 DAY WHERE id = %d", $perfcron_e2e_id ) );
 	}
 	delete_option( $perfcron_e2e_moved );
+	foreach ( array_map( 'intval', (array) get_option( $perfcron_e2e_as_set, array() ) ) as $perfcron_e2e_id ) {
+		$wpdb->query( $wpdb->prepare( "UPDATE {$perfcron_e2e_as} SET last_attempt_gmt = last_attempt_gmt + INTERVAL 2 DAY, last_attempt_local = last_attempt_local + INTERVAL 2 DAY WHERE action_id = %d", $perfcron_e2e_id ) );
+	}
+	delete_option( $perfcron_e2e_as_set );
 	return;
 }
 

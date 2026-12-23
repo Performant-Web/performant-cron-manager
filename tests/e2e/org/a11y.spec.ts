@@ -38,7 +38,8 @@ const STATES: Record< string, State[] > = {
 				e2eNoNags( 'fresh' );
 				await page.goto( url );
 				// Green has no amber reasons (#234). Checked first, so a failure prints the reasons themselves,
-				// as in diagnosis-causes.spec.ts (#365): the nightly's full run saw amber here (#371).
+				// as in diagnosis-causes.spec.ts (#365): the nightly's full run saw amber here, from another
+				// spec's failed WP-Cron run (#371) and then its failed Action Scheduler action (#381).
 				await expect( page.locator( '.perfcron-overview-reasons li' ) ).toHaveText( [] );
 				await expect( page.locator( '.perfcron-overview' ) ).toHaveClass( /perfcron-overview-green/ );
 			},
