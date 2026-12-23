@@ -1,4 +1,5 @@
 === Performant Cron Manager ===
+Contributors: performantweb
 Tags: cron, wp cron, cron manager, action scheduler, missed schedule
 Requires at least: 6.8
 Tested up to: 7.2
