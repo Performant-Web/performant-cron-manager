@@ -92,6 +92,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Overview: "Action Scheduler actions failed in the last 24 hours" counts only actions whose last attempt was in the last 24 hours. It counted every failed action still stored, however old, so an old failure kept the Overview amber.
 * Daily summary of failed events: once a day, if any scheduled task failed since the last summary, one plain-text email to the alert address lists each failed task with its owner, how often it failed, when it last failed and the first line of its error (at most 20 tasks, the rest counted), with a link to the Log tab. No failures, no email. Off until you switch on "Email a daily summary of failed events" in the settings. A summary that can't be sent is logged, and the next one covers both days.
 * Events tab: Export CSV downloads the events the owner, status and search filters show, every event, with its owner, recurrence, next run (with its offset), arguments as JSON, status and last run. Cells that a spreadsheet would run as a formula start with `'`.
 * Log tab: Export CSV downloads the runs the hook and status filters show, every page, newest first, with times in your site's time zone. Cells that a spreadsheet would run as a formula start with `'`.

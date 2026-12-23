@@ -292,4 +292,18 @@ class ActionSchedulerAdapterTest extends WP_UnitTestCase {
 		$failed = self::queries( fn() => $this->adapter->failed( array( 'per_page' => 100 ) ) );
 		$this->assertSame( $small + 3, $failed );
 	}
+
+	public function test_failed_since_counts_only_actions_last_attempted_since_then() {
+		// Action Scheduler filters on the last attempt with `modified`: an unknown key is dropped, and then every failure counted (#381).
+		$this->empty_store();
+		global $wpdb;
+		foreach ( array( 2 * DAY_IN_SECONDS, HOUR_IN_SECONDS ) as $age ) {
+			$id = $this->failed_action( $this->action( time() - $age ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Test fixture row: when it was last attempted.
+			$wpdb->update( $wpdb->actionscheduler_actions, array( 'last_attempt_gmt' => gmdate( 'Y-m-d H:i:s', time() - $age ) ), array( 'action_id' => $id ) );
+		}
+
+		$this->assertSame( 1, $this->adapter->failed_since( time() - DAY_IN_SECONDS ) );
+		$this->assertSame( 2, $this->adapter->failed_since( time() - 3 * DAY_IN_SECONDS ) );
+	}
 }
