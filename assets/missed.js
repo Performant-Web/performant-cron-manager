@@ -16,7 +16,7 @@
 	if ( ! data || ! helpers || ! section || ! state || ! table || ! confirmBox || ! publish ) {
 		return;
 	}
-	const { el, format, timeCell } = helpers;
+	const { el, format, timeCell, labelCells } = helpers;
 	const text = data.text;
 	const body = table.querySelector( 'tbody' );
 	let posts = [];
@@ -69,6 +69,7 @@
 	function show( result ) {
 		posts = result.posts || [];
 		body.replaceChildren( ...posts.map( row ) );
+		labelCells( table );
 		table.hidden = posts.length === 0;
 		publish.hidden = posts.length === 0;
 		section.hidden = posts.length === 0 && outcome.length === 0;

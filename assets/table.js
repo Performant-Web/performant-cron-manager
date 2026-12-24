@@ -134,16 +134,6 @@
 			return node;
 		}
 
-		// On a phone the table stacks (#229): each cell carries its column's heading for the CSS to show.
-		function labelCells() {
-			const headings = table.tHead ? Array.from( table.tHead.rows[ 0 ].cells, ( th ) => th.textContent ) : [];
-			Array.from( body.rows ).forEach( ( tr ) =>
-				Array.from( tr.cells ).forEach( ( td, i ) => {
-					td.dataset.colname = headings[ i ] || '';
-				} )
-			);
-		}
-
 		function show( result, params ) {
 			const failure = options.failure && options.failure( result );
 			if ( failure ) {
@@ -160,7 +150,7 @@
 				options.onResult( result );
 			}
 			body.replaceChildren( ...items.map( options.row ) );
-			labelCells();
+			labelCells( table );
 			if ( options.onRows ) {
 				options.onRows();
 			}
@@ -208,5 +198,16 @@
 		return { reload: () => load( page ) };
 	}
 
-	window.perfcronTable = { format, el, timeCell, hookName, list, appendDiagnosticsLink };
+	// On a phone the table stacks (#229): each cell carries its column's heading for the CSS to show.
+	// Call it again after rows are added or replaced.
+	function labelCells( table ) {
+		const headings = table.tHead ? Array.from( table.tHead.rows[ 0 ].cells, ( th ) => th.textContent ) : [];
+		Array.from( table.tBodies[ 0 ].rows ).forEach( ( tr ) =>
+			Array.from( tr.cells ).forEach( ( td, i ) => {
+				td.dataset.colname = headings[ i ] || '';
+			} )
+		);
+	}
+
+	window.perfcronTable = { format, el, timeCell, hookName, list, labelCells, appendDiagnosticsLink };
 } )();

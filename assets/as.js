@@ -14,7 +14,7 @@
 	if ( ! data || ! helpers || ! table || ! state ) {
 		return;
 	}
-	const { el, format } = helpers;
+	const { el, format, labelCells } = helpers;
 	const text = data.text;
 	const body = table.querySelector( 'tbody' );
 
@@ -55,6 +55,7 @@
 		const minutes = Math.round( Number( result.past_due_after ) / 60 );
 		rows.push( row( 'past-due', text.pastDue, result.past_due || 0, format( text.pastDueHelp, minutes ) ) );
 		body.replaceChildren( ...rows );
+		labelCells( table );
 		state.className = 'perfcron-state screen-reader-text';
 		state.textContent = text.loaded;
 	}

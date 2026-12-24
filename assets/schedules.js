@@ -22,6 +22,8 @@
 	const speak = ( message ) => window.wp.a11y && window.wp.a11y.speak( message );
 	const text = data.text;
 	const body = table.querySelector( 'tbody' );
+	const labelCells = window.perfcronTable ? window.perfcronTable.labelCells : () => {};
+	labelCells( table );
 	const format = ( template, ...values ) => {
 		let i = 0;
 		return template.replace( /%(\d\$)?[sd]/g, ( match, position ) => String( values[ position ? parseInt( position, 10 ) - 1 : i++ ] ) );
@@ -80,6 +82,7 @@
 			return interval > schedule.interval || ( interval === schedule.interval && r.dataset.name > schedule.name );
 		} );
 		body.insertBefore( tr, before || null );
+		labelCells( table );
 	}
 
 	function updateEmpty() {

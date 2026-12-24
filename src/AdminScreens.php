@@ -111,7 +111,7 @@ final class AdminScreens {
 		}
 		if ( SettingsScreen::SCRIPT === $handle ) {
 			// The Schedules section (F10): wp.i18n words a new row's interval with the language's plurals.
-			wp_enqueue_script( SchedulesScreen::SCRIPT, $base . 'schedules.js', array( 'wp-api-fetch', 'wp-a11y', 'wp-i18n' ), PERFCRON_VERSION, true );
+			wp_enqueue_script( SchedulesScreen::SCRIPT, $base . 'schedules.js', array( self::TABLE_SCRIPT, 'wp-a11y', 'wp-i18n' ), PERFCRON_VERSION, true );
 			wp_set_script_translations( SchedulesScreen::SCRIPT, 'performant-cron-manager' );
 			wp_add_inline_script( SchedulesScreen::SCRIPT, 'window.perfcronSchedules = ' . wp_json_encode( $this->schedules->screen_data() ) . ';', 'before' );
 		}

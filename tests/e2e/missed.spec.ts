@@ -22,6 +22,19 @@ test.describe( 'Missed scheduled posts', () => {
 		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
 	} );
 
+	test( 'at 390 px each cell shows its column label (#229)', async ( { admin, page } ) => {
+		await page.setViewportSize( { width: 390, height: 844 } );
+		await admin.visitAdminPage( SCREEN );
+		const first = page.locator( '#perfcron-missed-posts tbody tr' ).first();
+		await expect( first ).toBeVisible();
+		const headings = await page.locator( '#perfcron-missed-posts thead th' ).allTextContents();
+		const cells = first.locator( 'td' );
+		await expect( cells ).toHaveCount( headings.length );
+		for ( let i = 0; i < headings.length; i++ ) {
+			await expect( cells.nth( i ) ).toHaveAttribute( 'data-colname', headings[ i ] );
+		}
+	} );
+
 	test( 'lists missed posts, oldest first, and not ones still within the grace', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const block = page.getByRole( 'region', { name: 'Missed scheduled posts' } );
