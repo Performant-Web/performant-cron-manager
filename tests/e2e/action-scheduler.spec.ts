@@ -1,5 +1,6 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { clearDebugLog, e2eActionScheduler, ourLogLines, readDebugLog } from './utils/debug-log';
+import { expectEveryCellLabelled } from './utils/labels';
 
 // SPEC §8 F5 and §9 AdminScreens: with Action Scheduler loaded (SPEC §12 P4), an Action Scheduler
 // tab shows the count of actions in each status and the past-due count from GET /as/summary,
@@ -177,5 +178,11 @@ test.describe( 'Action Scheduler tab', () => {
 			return result.violations.map( ( v: { id: string; nodes: unknown[] } ) => `${ v.id } (${ v.nodes.length })` );
 		} );
 		expect( violations ).toEqual( [] );
+	} );
+
+	test( 'at 390 px every row is labelled', async ( { admin, page } ) => {
+		await page.setViewportSize( { width: 390, height: 844 } );
+		await admin.visitAdminPage( SCREEN );
+		await expectEveryCellLabelled( page.locator( '#perfcron-as' ) );
 	} );
 } );
