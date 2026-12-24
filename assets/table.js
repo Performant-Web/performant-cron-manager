@@ -66,8 +66,8 @@
 	 * key holding the rows), row (item → <tr>), filterKeys, and optionally failure (result → a
 	 * message when a 200 response still means the list couldn't be read) and fix ({ label,
 	 * working, failed, run }: a button shown with that message; run() returns a promise, and the
-	 * list reloads once it resolves), and onResult (result → nothing: called with each response
-	 * that loaded). Returns { reload }, which loads the open page again with the
+	 * list reloads once it resolves), onResult (result → nothing: called with each response
+	 * that loaded) and onRows (called once the rows are in the table). Returns { reload }, which loads the open page again with the
 	 * same filters.
 	 */
 	function list( options ) {
@@ -161,6 +161,9 @@
 			}
 			body.replaceChildren( ...items.map( options.row ) );
 			labelCells();
+			if ( options.onRows ) {
+				options.onRows();
+			}
 			state.className = 'perfcron-state';
 			if ( items.length === 0 ) {
 				const filtered = options.filterKeys.some( ( key ) => params.has( key ) );

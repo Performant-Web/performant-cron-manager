@@ -8,8 +8,29 @@
 	margin: 12px 0;
 }
 
-.perfcron-state:empty {
-	display: none;
+/* Layout shift (#390): the state line keeps its height while empty, and the list keeps room while it loads. */
+/* The Owner select gets one option per plugin after the list loads; a set width keeps the row from reflowing (#390). */
+.perfcron-filters select {
+	width: 12em;
+	max-width: 100%;
+}
+
+.perfcron-state {
+	min-height: 2.2em;
+	margin: 8px 0;
+	line-height: 2.2em;
+}
+
+.perfcron-state.notice {
+	line-height: 1.5;
+}
+
+.perfcron-table[aria-busy="true"] tbody {
+	opacity: 0.5;
+}
+
+.perfcron-table {
+	min-height: 14em;
 }
 
 .perfcron-table code {
@@ -76,6 +97,7 @@
 
 .perfcron-run-result {
 	display: block;
+	min-height: 1.5em; /* One line of room, so a one-line result moves nothing (#390). */
 	margin-top: 4px;
 	white-space: normal;
 }
@@ -250,6 +272,49 @@
 	width: 30%;
 }
 
+/* Fixed columns above the phone width (#390): a text change in one row can't move the others.
+ * Widths are shares of the table; long text wraps inside its cell. */
+@media screen and (min-width: 783px) {
+	.perfcron-table {
+		table-layout: fixed;
+	}
+
+	.perfcron-table td,
+	.perfcron-table th {
+		overflow-wrap: anywhere;
+	}
+
+	.perfcron-table th.check-column,
+	.perfcron-table td.check-column {
+		width: 2.5em;
+	}
+
+	.perfcron-events th:nth-child(2) { width: 17%; }
+	.perfcron-events th:nth-child(3) { width: 10%; }
+	.perfcron-events th:nth-child(4) { width: 9%; }
+	.perfcron-events th:nth-child(5) { width: 11%; }
+	.perfcron-events th:nth-child(6) { width: 9%; }
+	.perfcron-events th:nth-child(7) { width: 9%; }
+	.perfcron-events th:nth-child(8) { width: 12%; }
+	.perfcron-events th:nth-child(9) { width: 23%; }
+
+	.perfcron-log th:nth-child(1) { width: 13%; }
+	.perfcron-log th:nth-child(2) { width: 17%; }
+	.perfcron-log th:nth-child(3) { width: 10%; }
+	.perfcron-log th:nth-child(4) { width: 9%; }
+	.perfcron-log th:nth-child(5) { width: 8%; }
+	.perfcron-log th:nth-child(6) { width: 9%; }
+	.perfcron-log th:nth-child(7) { width: 9%; }
+
+	.perfcron-as th:nth-child(1) { width: 12%; }
+	.perfcron-as th:nth-child(2) { width: 12%; }
+	.perfcron-as-list th:nth-child(1) { width: 16%; }
+	.perfcron-as-list th:nth-child(2) { width: 24%; }
+	.perfcron-as-list th:nth-child(3) { width: 14%; }
+
+	.perfcron-schedules th:nth-child(1) { width: 20%; }
+}
+
 /* Phone width (#229): WordPress's responsive list-table pattern. The primary cell stays; the others
  * stack under it, each labelled with its column heading (data-colname, set by table.js). */
 @media screen and (max-width: 782px) {
@@ -277,6 +342,11 @@
 
 	.perfcron-table td.perfcron-error {
 		width: auto;
+	}
+
+	/* The Action Scheduler counts stack into one block per status; keep room for them while they load (#390). */
+	.perfcron-table.perfcron-as {
+		min-height: 34em;
 	}
 
 	.perfcron-table .perfcron-actions {
@@ -341,4 +411,10 @@
 .perfcron-add-event-notice:empty,
 .perfcron-add-event-result:empty {
 	display: none;
+}
+
+/* The Add event button is revealed by JavaScript; its place is kept so the page doesn't jump when it appears (#390). */
+#perfcron-add-event-toggle[hidden] {
+	display: inline-block;
+	visibility: hidden;
 }
