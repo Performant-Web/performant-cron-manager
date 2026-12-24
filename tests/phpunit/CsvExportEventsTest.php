@@ -248,4 +248,59 @@ class CsvExportEventsTest extends WP_UnitTestCase {
 		$this->assertCount( 1201, $rows );
 		$this->assertLessThanOrEqual( 3, $queries );
 	}
+
+	/**
+	 * Build the cron array in one pass: event() re-sorts it on every call, too slow at 10,000.
+	 *
+	 * @param int $count Events to add, each with its own arguments and time.
+	 */
+	private function fill_cron( int $count ): void {
+		$cron = array();
+		$when = time() + 3600;
+		for ( $i = 0; $i < $count; $i++ ) {
+			$args = array( $i );
+			$key  = md5( (string) wp_json_encode( $args ) );
+			$cron[ $when + $i ]['perfcron_test_handled'][ $key ] = array(
+				'schedule' => false,
+				'args'     => $args,
+			);
+		}
+		_set_cron_array( $cron );
+	}
+
+	public function test_ten_thousand_events_take_at_most_20_log_queries_and_16_mb(): void {
+		$this->fill_cron( 10000 );
+		$table   = $this->log->table();
+		$queries = 0;
+		$count   = static function ( string $sql ) use ( $table, &$queries ): string {
+			if ( str_starts_with( $sql, 'SELECT l.hook, l.status' ) && str_contains( $sql, $table ) ) {
+				++$queries;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$owners = new OwnerResolver();
+		$output = fopen( 'php://temp/maxmemory:65536', 'w+' );
+		// Measured around serve() alone: reading the CSV back afterwards is not the export's cost.
+		if ( function_exists( 'memory_reset_peak_usage' ) ) {
+			memory_reset_peak_usage();
+		}
+		$before = memory_get_usage();
+		( new CsvExport( new LogRows( $this->log, $owners ), new EventRows( new CronReader(), $owners ), $this->log ) )
+			->serve( array( 'what' => 'events' ), $output );
+		$added = memory_get_peak_usage() - $before;
+		remove_filter( 'query', $count );
+
+		rewind( $output );
+		$lines = substr_count( (string) stream_get_contents( $output ), "\n" );
+		fclose( $output );
+
+		$this->assertSame( 10001, $lines );
+		$this->assertLessThanOrEqual( 20, $queries );
+		if ( ! function_exists( 'memory_reset_peak_usage' ) ) {
+			// Before PHP 8.2 the peak so far is counted too, so the figure overstates; the bound is not checked.
+			$this->markTestSkipped( 'Memory bound not checked: memory_reset_peak_usage() needs PHP 8.2+.' );
+		}
+		$this->assertLessThan( 16 * MB_IN_BYTES, $added );
+	}
 }
