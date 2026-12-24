@@ -229,7 +229,7 @@ check_e2e() {
 	step playwright playwright.log "rm -rf /tmp/perfcron-e2e && mkdir -p /tmp/perfcron-e2e && chown www-data /tmp/perfcron-e2e &&
 		mkdir -p /var/www/html/wp-content/mu-plugins && chown -R www-data:www-data /var/www/html/wp-content/mu-plugins &&
 		runuser -u www-data -- env HOME=/tmp/perfcron-e2e WP_ARTIFACTS_PATH=/tmp/perfcron-e2e \
-			WP_BASE_URL=\"\$(runuser -u www-data -- wp option get home)\" PERFCRON_WP_ROOT=/var/www/html PERFCRON_BROWSER_CHANNEL=chromium \
+			WP_BASE_URL=\"\$(runuser -u www-data -- wp option get home)\" PERFCRON_WP_ROOT=/var/www/html PERFCRON_BROWSER_CHANNEL=chromium PERFCRON_CONFLICT=${PERFCRON_CONFLICT:-} \
 			node_modules/.bin/playwright test --reporter=list ${CI:+--retries=1} $specs"
 	counts="$(grep -E '^ *[0-9]+ (passed|failed|flaky|skipped)' "$LOGS/playwright.log" | sed 's/^ *//; s/ (.*//' | paste -sd, - | sed 's/,/, /g')"
 	e2e_ci_details

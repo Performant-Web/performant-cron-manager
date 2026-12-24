@@ -37,6 +37,7 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       legs: ${{ steps.legs.outputs.legs }}
+      db: ${{ steps.legs.outputs.db }}
     steps:
       - id: plan
         if: github.event_name == 'schedule'
@@ -54,6 +55,7 @@ jobs:
             + [ $extra | split(" ")[] | select(. != "") | { setup: "most-common", db: . } ]
             | { include: . }' docker/dev/setups.json)
           echo "legs=$legs" >> "$GITHUB_OUTPUT"
+          echo "db=$db" >> "$GITHUB_OUTPUT"
           echo "$legs" | jq .
 
   leg:
@@ -72,6 +74,9 @@ jobs:
       SETUP: ${{ matrix.setup }}
       DB: ${{ matrix.db }}
       QUERY_MONITOR: "off"
+      # The conflict spec (SPEC §11: WooCommerce, Yoast, Wordfence and the rest
+      # active alongside) on one leg: most-common with the default database (#261).
+      PERFCRON_CONFLICT: ${{ matrix.setup == 'most-common' && matrix.db == needs.plan.outputs.db && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

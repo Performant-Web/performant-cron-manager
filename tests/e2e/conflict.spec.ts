@@ -117,8 +117,8 @@ async function settle( page: Page ) {
 }
 
 // It takes longer than the 3 minutes #195 allows in every bin/check --full (6 min in a sandboxed
-// session): it runs only when PERFCRON_CONFLICT=1. CI does not set it yet, so CI does not run this
-// spec: #261 passes the variable through bin/check and sets it in the nightly run.
+// session): it runs only when PERFCRON_CONFLICT=1, which dev-nightly.yml sets
+// on one leg (#261).
 test.describe( 'The SPEC §11 plugins active alongside', { tag: '@conflict' }, () => {
 	test.skip( process.env.PERFCRON_CONFLICT !== '1', 'The conflict spec runs only with PERFCRON_CONFLICT=1 (#195).' );
 	// Seven more plugins make every admin page slower.
