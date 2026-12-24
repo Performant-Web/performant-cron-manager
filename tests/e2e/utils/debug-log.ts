@@ -95,7 +95,9 @@ export function wpCliExit( command: string, memoryLimit = '128M' ): { code: numb
 	const result = root
 		? spawnSync( 'sh', [ '-c', script ], { cwd: root, encoding: 'utf8' } )
 		: spawnSync( 'npx', [ 'wp-env', 'run', 'tests-cli', 'sh', '-c', script ], { encoding: 'utf8' } );
-	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+	// `wp-env run` exits 1 for any failure and prints the command's own code ("Command failed with exit code 2").
+	const reported = root ? null : /Command failed with exit code (\d+)/.exec( result.stderr );
+	return { code: reported ? Number( reported[ 1 ] ) : result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 /**
