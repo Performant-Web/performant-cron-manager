@@ -15,9 +15,9 @@
 		"fixtures:large": "wp-env run tests-cli wp plugin activate action-scheduler && wp-env run tests-cli --env-cwd=wp-content/plugins/performant-cron-manager wp eval-file tests/fixtures/build.php large"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.66.0",
-		"@wordpress/e2e-test-utils-playwright": "^3.4.0",
-		"@wordpress/env": "^12.3.0",
+		"@playwright/test": "^1.66.1",
+		"@wordpress/e2e-test-utils-playwright": "^3.5.1",
+		"@wordpress/env": "^12.4.1",
 		"@wordpress/scripts": "^37.3.0"
 	},
 	"overrides": {
