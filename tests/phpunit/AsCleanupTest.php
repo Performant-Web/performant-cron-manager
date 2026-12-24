@@ -194,11 +194,15 @@ class AsCleanupTest extends WP_UnitTestCase {
 		$recent = $this->action( 'complete', 5 );
 		$old    = $this->action( 'complete', 8 );
 
-		$data = $this->post( array( 'statuses' => array( 'complete' ) ) )->get_data();
+		$before = time();
+		$data   = $this->post( array( 'statuses' => array( 'complete' ) ) )->get_data();
+		$after  = time();
 
 		$this->assertTrue( $this->exists( $recent ) );
 		$this->assertFalse( $this->exists( $old ) );
-		$this->assertEqualsWithDelta( time() - 7 * DAY_IN_SECONDS, $data['cutoff'], 5 );
+		// The call takes seconds on a site with the large fixture: the cutoff is somewhere in its own window.
+		$this->assertGreaterThanOrEqual( $before - 7 * DAY_IN_SECONDS, $data['cutoff'] );
+		$this->assertLessThanOrEqual( $after - 7 * DAY_IN_SECONDS, $data['cutoff'] );
 	}
 
 	public function test_each_batch_is_logged(): void {
