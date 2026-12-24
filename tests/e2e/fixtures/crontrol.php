@@ -5,7 +5,7 @@
  *
  * - `add`: the must-use handler, an hourly test event an hour ahead (so a real cron run can't move it),
  *   and two events WP Crontrol handles, a week ahead (they are only listed, never run).
- * - `due`: three single test events that are due now.
+ * - `due`: three single test events that are due, older than any fixture event.
  * - `state`: our log rows for the test hooks, the hourly event's next run, the run counts and both
  *   plugins' paused lists, as JSON.
  * - `remove`: undo all of it, including both plugins' pauses.
@@ -49,8 +49,10 @@ if ( 'state' === $perfcron_e2e_action ) {
 }
 
 if ( 'due' === $perfcron_e2e_action ) {
+	// Older than anything the large fixture leaves overdue (up to 2 h): WP-Cron runs due events oldest first,
+	// so on a big site these three would otherwise queue behind ~1,000 fixture events and miss the poll window.
 	foreach ( array_slice( $perfcron_e2e_hooks, 1 ) as $perfcron_e2e_hook ) {
-		wp_schedule_single_event( time() - 60, $perfcron_e2e_hook );
+		wp_schedule_single_event( time() - DAY_IN_SECONDS, $perfcron_e2e_hook );
 	}
 	return;
 }
