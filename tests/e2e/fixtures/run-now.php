@@ -1,7 +1,7 @@
 <?php
 /**
  * Test-only: set up tests/e2e/run-now.spec.ts on the tests site.
- * Run with `wp eval-file <this file> add|many|block|unblock|remove|list`. `many` adds 101 events
+ * Run with `wp eval-file <this file> add|many|block|unblock|unpause|remove|list`. `unpause` resumes perfcron_e2e_run_ok (clears its pause key) and changes nothing else. `many` adds 101 events
  * on one hook (#315), more than GET /events returns in one page. `list` prints the
  * perfcron_e2e_run_ok events as JSON (next run, schedule), to check Run now left them alone.
  *
@@ -12,6 +12,11 @@
 // phpcs:disable WordPress.WP.AlternativeFunctions -- Test-only file copy on the tests site.
 
 $perfcron_e2e_action = $args[0] ?? '';
+
+// Pause keys are perfcron_paused_hooks entries: hook . ':' . md5( serialize( $args ) ). run_ok has no args.
+function perfcron_e2e_unpause_run_ok() {
+	update_option( 'perfcron_paused_hooks', array_values( array_diff( (array) get_option( 'perfcron_paused_hooks', array() ), array( 'perfcron_e2e_run_ok:' . md5( serialize( array() ) ) ) ) ) );
+}
 $perfcron_e2e_mu     = WPMU_PLUGIN_DIR . '/perfcron-e2e-run-now.php';
 
 if ( 'list' === $perfcron_e2e_action ) {
@@ -37,11 +42,16 @@ if ( 'block' === $perfcron_e2e_action || 'unblock' === $perfcron_e2e_action ) {
 	update_option( 'perfcron_e2e_block_loopback', 'block' === $perfcron_e2e_action ? 1 : 0 );
 	return;
 }
+if ( 'unpause' === $perfcron_e2e_action ) {
+	perfcron_e2e_unpause_run_ok();
+	return;
+}
 
 foreach ( array( 'perfcron_e2e_run_ok', 'perfcron_e2e_run_throws', 'perfcron_e2e_run_not_in_ajax', 'perfcron_e2e_run_once', 'perfcron_e2e_run_many' ) as $perfcron_e2e_hook ) {
 	wp_unschedule_hook( $perfcron_e2e_hook );
 }
 delete_option( 'perfcron_e2e_block_loopback' );
+perfcron_e2e_unpause_run_ok();
 if ( 'remove' === $perfcron_e2e_action ) {
 	wp_delete_file( $perfcron_e2e_mu );
 	return;

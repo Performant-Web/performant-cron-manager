@@ -61,7 +61,7 @@ export function e2eLog( action: 'add' | 'empty' | 'drop' | 'remove' ): void {
 }
 
 /** Test-only hooks, events and loopback switch for the Run now spec (tests/e2e/fixtures/run-now.php). Returns what it prints. */
-export function e2eRunNow( action: 'add' | 'many' | 'block' | 'unblock' | 'remove' | 'list' ): string {
+export function e2eRunNow( action: 'add' | 'many' | 'block' | 'unblock' | 'unpause' | 'remove' | 'list' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/run-now.php ${ action }` );
 }
 
