@@ -248,4 +248,46 @@ class CsvExportEventsTest extends WP_UnitTestCase {
 		$this->assertCount( 1201, $rows );
 		$this->assertLessThanOrEqual( 3, $queries );
 	}
+
+	/**
+	 * #362. The 16 MB bound is not asserted: reading the 10,000-event cron array alone takes about 16.3 MB
+	 * (WordPress's own unserialize), so it can't be met from here; see the issue.
+	 */
+	public function test_ten_thousand_events_export_in_20_log_queries(): void {
+		$when = time() + 3600;
+		$cron = array();
+		for ( $i = 0; $i < 10000; $i++ ) {
+			$cron[ $when + $i ]['perfcron_test_handled'][ md5( (string) wp_json_encode( array( $i ) ) ) ] = array(
+				'schedule' => false,
+				'args'     => array( $i ),
+			);
+		}
+		_set_cron_array( $cron );
+		unset( $cron );
+
+		$table   = $this->log->table();
+		$queries = 0;
+		$count   = static function ( string $sql ) use ( $table, &$queries ): string {
+			if ( str_starts_with( $sql, 'SELECT l.hook, l.status' ) && str_contains( $sql, $table ) ) {
+				++$queries;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $count );
+
+		$output = fopen( 'php://temp/maxmemory:65536', 'w+' );
+		$export = new CsvExport( new LogRows( $this->log, new OwnerResolver() ), new EventRows( new CronReader(), new OwnerResolver() ), $this->log );
+		$export->serve( array( 'what' => 'events' ), $output );
+
+		remove_filter( 'query', $count );
+		rewind( $output );
+		$lines = 0;
+		while ( false !== fgets( $output ) ) {
+			++$lines;
+		}
+		fclose( $output );
+
+		$this->assertSame( 10001, $lines );
+		$this->assertLessThanOrEqual( 20, $queries );
+	}
 }
