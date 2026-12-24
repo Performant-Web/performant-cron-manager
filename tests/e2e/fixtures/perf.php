@@ -36,6 +36,17 @@ if ( 'install' === $perfcron_e2e_action ) {
 
 if ( 'urls' === $perfcron_e2e_action ) {
 	$perfcron_e2e_post  = get_posts( array( 'numberposts' => 1 ) )[0] ?? null;
+	if ( ! $perfcron_e2e_post ) {
+		// The PHPUnit run reinstalls the shared site without WordPress's sample post, and the large fixture adds none.
+		$perfcron_e2e_new  = wp_insert_post(
+			array(
+				'post_title'   => 'Hello performance',
+				'post_content' => 'A post for the front-end query budget.',
+				'post_status'  => 'publish',
+			)
+		);
+		$perfcron_e2e_post = $perfcron_e2e_new ? get_post( $perfcron_e2e_new ) : null;
+	}
 	$perfcron_e2e_page  = get_posts(
 		array(
 			'numberposts' => 1,
