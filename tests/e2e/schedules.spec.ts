@@ -1,5 +1,6 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { clearDebugLog, e2eLog, ourLogLines, readDebugLog } from './utils/debug-log';
+import { expectEveryCellLabelled } from './utils/labels';
 
 // SPEC §8 F10 (#337): the Schedules section of the Settings tab adds and removes custom schedules,
 // and shows the route's refusal for a name WordPress already uses.
@@ -62,5 +63,13 @@ test.describe( 'Schedules section', () => {
 		await form.getByRole( 'button', { name: 'Add schedule' } ).click();
 		await expect( page.locator( '#perfcron-schedule-add-result' ) ).toHaveText( /already has a schedule called daily/ );
 		await expect( table.locator( 'tr[data-name="daily"]' ) ).toHaveCount( 1 );
+	} );
+
+	test( 'at 390 px every row is labelled, with no custom schedules', async ( { admin, page } ) => {
+		await page.setViewportSize( { width: 390, height: 844 } );
+		await admin.visitAdminPage( SCREEN );
+		// No custom schedules (the test above removes its own): the note shows, and the core rows still stack.
+		await expect( page.getByText( 'No custom schedules yet.' ) ).toBeVisible();
+		await expectEveryCellLabelled( page.locator( '#perfcron-schedules' ) );
 	} );
 } );
