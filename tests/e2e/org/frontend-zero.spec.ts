@@ -55,24 +55,16 @@ function rows( paths: string[], logged: Sample[] ): Row[] {
 }
 
 /**
- * How far an admin page's active median may fall below its inactive one. SPEC §10 budgets added
- * queries, so fewer is within budget, but a plugin that adds nothing shouldn't remove any either:
- * CI has shown `/wp-admin/tools.php` at 34 inactive and 26 active, for a reason not yet known
- * (#283). The bound keeps that drop from hiding an added query behind a larger one.
+ * What breaks the query budget: any difference between the plugin inactive and active, on every
+ * page (SPEC §10 rows 1–2). Wall-clock time is recorded in the table but not asserted: it is not a
+ * PR gate (#194's Decisions; the nightly run trends it).
  */
-const ADMIN_FEWER_LIMIT = 10;
-
-/**
- * What breaks the query budget. `exact`: any difference (the front end, SPEC §10's strictest row).
- * Otherwise added queries, or more than ADMIN_FEWER_LIMIT fewer. Wall-clock time is recorded in the
- * table but not asserted: it is not a PR gate (#194's Decisions; the nightly run trends it).
- */
-function overBudget( table: Row[], exact: boolean ): string[] {
+function overBudget( table: Row[] ): string[] {
 	const failures: string[] = [];
 	for ( const row of table ) {
 		const inactive = row.inactive.queries;
 		const active = row.active.queries;
-		if ( exact ? active !== inactive : active > inactive || inactive - active > ADMIN_FEWER_LIMIT ) {
+		if ( active !== inactive ) {
 			failures.push( `${ row.url }: ${ inactive } → ${ active } queries` );
 		}
 	}
@@ -163,6 +155,10 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		wpCli( `plugin activate ${ SLUG }` );
 		// Category archives 404 when the stored rewrite rules predate the category taxonomy's.
 		wpCli( 'rewrite flush' );
+		// Action Scheduler (active on the tests site, not ours) schedules a data migration a minute after
+		// its first request and runs it from the queue; its checks then add queries to whichever side is
+		// measured at that moment, which was always the inactive one. Finish it before measuring.
+		wpCli( 'eval "as_unschedule_all_actions( \'action_scheduler/migration_hook\' ); update_option( \'action_scheduler_migration_status\', \'complete\' );"' );
 		e2ePerf( 'install' );
 		frontPaths = ( JSON.parse( e2ePerf( 'urls' ) ) as string[] ).map( local );
 		anonymous = await request.newContext( { baseURL } );
@@ -196,7 +192,7 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		const result = await compare( anonymous, frontPaths, FRONT_RUNS );
 		await report( 'Front end', result );
 		expect( samples().filter( ( s ) => s.label === 'active' && s.writes.length > 0 ) ).toEqual( [] );
-		expect( overBudget( result, true ) ).toEqual( [] );
+		expect( overBudget( result ) ).toEqual( [] );
 	} );
 
 	test( 'admin pages other than ours, healthy cron: +0 queries', async () => {
@@ -206,7 +202,7 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		await report( 'Admin pages, healthy cron', result );
 		// Nothing of ours is written on these loads either.
 		expect( samples().filter( ( s ) => s.label === 'active' && s.writes.length > 0 ) ).toEqual( [] );
-		expect( overBudget( result, false ) ).toEqual( [] );
+		expect( overBudget( result ) ).toEqual( [] );
 	} );
 
 	test( 'admin pages during a cron outage: one flag and one send, both on one load', async ( { requestUtils } ) => {
@@ -236,7 +232,7 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		e2ePerf( 'probe-on' );
 		const result = await compare( anonymous, [ '/' ], 5 );
 		await report( 'Self-check (probe on)', result );
-		expect( overBudget( result, true ) ).toEqual( [ expect.stringMatching( /^\/: \d+ → \d+ queries$/ ) ] );
+		expect( overBudget( result ) ).toEqual( [ expect.stringMatching( /^\/: \d+ → \d+ queries$/ ) ] );
 		// The report names the added query.
 		expect( queryDiff( result[ 0 ] ) ).toContainEqual( expect.stringMatching( /^\+ SELECT .*wp_posts/ ) );
 	} );
