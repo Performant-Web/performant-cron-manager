@@ -34,7 +34,19 @@ class BlueprintTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+		$this->empty_action_tables();
 		$this->assertTrue( class_exists( ActionScheduler::class ), 'Action Scheduler is installed in the dev image and CI' );
+	}
+
+	/**
+	 * Start with no Action Scheduler rows, so a large fixture on the shared site can't change the counts.
+	 * DELETE, not TRUNCATE: it is rolled back with the test's transaction.
+	 */
+	private function empty_action_tables(): void {
+		global $wpdb;
+		foreach ( array( 'actionscheduler_logs', 'actionscheduler_actions', 'actionscheduler_claims' ) as $table ) {
+			$wpdb->query( "DELETE FROM {$wpdb->prefix}{$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Fixed table names, test setup.
+		}
 	}
 
 	public function tear_down() {
