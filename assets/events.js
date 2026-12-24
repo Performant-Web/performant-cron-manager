@@ -116,6 +116,7 @@
 		const orphaned = event.status === 'orphaned';
 		const button = el( 'button', orphaned ? text.remove : text.runNow, 'button button-small' );
 		button.type = 'button';
+		button.holdLabels = orphaned ? [ text.remove, text.removing ] : [ text.runNow, text.running ];
 		const result = el( 'span', null, 'perfcron-run-result' );
 		result.setAttribute( 'role', 'status' );
 		result.setAttribute( 'aria-live', 'polite' );
@@ -125,6 +126,7 @@
 			const paused = event.status === 'paused';
 			const toggle = el( 'button', paused ? text.resume : text.pause, 'button button-small perfcron-pause' );
 			toggle.type = 'button';
+			toggle.holdLabels = [ text.pause, text.resume ];
 			toggle.addEventListener( 'click', () => setPaused( event, toggle, result, ! paused, false ) );
 			cell.append( ' ', toggle );
 		}
@@ -153,6 +155,24 @@
 		return event.next_run < Date.now() / 1000 - data.overdueGrace ? 'overdue' : 'scheduled';
 	}
 
+	// A button keeps the width of its widest label (#390): measured from its own labels, so translations
+	// fit. Run once the buttons are in the page, in the same task, so nothing is painted before it.
+	function holdWidths( scope ) {
+		scope.querySelectorAll( 'button' ).forEach( ( button ) => {
+			if ( ! button.holdLabels ) {
+				return;
+			}
+			const current = button.textContent;
+			let widest = button.offsetWidth;
+			button.holdLabels.forEach( ( label ) => {
+				button.textContent = label;
+				widest = Math.max( widest, button.offsetWidth );
+			} );
+			button.textContent = current;
+			button.style.minWidth = widest + 'px';
+		} );
+	}
+
 	function setPaused( event, toggle, result, paused, confirmed ) {
 		const hadFocus = document.activeElement === toggle;
 		toggle.disabled = true;
@@ -167,7 +187,10 @@
 				tr.querySelector( '.perfcron-status' ).replaceWith( badge( updated.status ) );
 				// A new cell, so the buttons' handlers see the new status (a resumed orphan gets Remove).
 				const cell = actions( updated );
+				// The phone layout shows each cell's column heading (table.js labelCells): keep it on the new cell.
+				cell.dataset.colname = toggle.closest( 'td' ).dataset.colname || '';
 				toggle.closest( 'td' ).replaceWith( cell );
+				holdWidths( cell );
 				const message = format( paused ? text.paused : text.resumed, event.hook );
 				cell.querySelector( '.perfcron-run-result' ).append( message );
 				window.wp.a11y.speak( message, 'polite' );
@@ -553,7 +576,11 @@
 					throw new Error( 'not listed' );
 				}
 				const fresh = row( found );
+				Array.from( tr.cells ).forEach( ( old, i ) => {
+					fresh.cells[ i ].dataset.colname = old.dataset.colname || '';
+				} );
 				tr.replaceWith( fresh );
+				holdWidths( fresh );
 				fresh.querySelector( '.perfcron-run-result' ).append( message );
 				window.wp.a11y.speak( message, 'polite' );
 				fresh.querySelector( '.perfcron-edit' ).focus();
@@ -726,7 +753,7 @@
 	form.addEventListener( 'input', syncExport );
 	syncExport();
 
-	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult } );
+	const list = helpers.list( { data, form, table, state, pager, row, items: 'events', filterKeys: [ 'owner', 'status', 'search' ], onResult, onRows: () => holdWidths( table ) } );
 	// add-event.js (F10, #339) added an event: load the open page again.
 	document.addEventListener( 'perfcron-events-changed', () => list.reload() );
 } )();
