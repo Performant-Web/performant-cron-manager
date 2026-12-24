@@ -186,3 +186,8 @@ export function e2eMissed( action: 'add' | 'remove' ): void {
 export function e2eAddEvent( action: 'add' | 'remove' | 'state' ): string {
 	return testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/add-event.php ${ action }` );
 }
+
+/** Test-only events, Action Scheduler actions and cron switch for the accuracy spec (tests/e2e/fixtures/accuracy.php). */
+export function e2eAccuracy( action: 'add' | 'stop' | 'remove' ): void {
+	testsCli( `wp eval-file wp-content/plugins/performant-cron-manager/tests/e2e/fixtures/accuracy.php ${ action }` );
+}
