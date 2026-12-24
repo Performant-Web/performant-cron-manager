@@ -36,6 +36,24 @@ function near( after: number[], before: number[] ) {
 	after.forEach( ( value, i ) => expect( Math.abs( value - before[ i ] ) ).toBeLessThanOrEqual( 1 ) );
 }
 
+// What each tab's script has filled once it has settled: a table row, or its state line with text.
+// The heading (overview) and the form (settings) are there from the start, so they wait for nothing.
+const SETTLED: Record< string, string > = {
+	overview: '.wrap h1',
+	events: '#perfcron-events tbody tr, #perfcron-events-state:not(:empty)',
+	log: '#perfcron-log tbody tr, #perfcron-log-state:not(:empty)',
+	as: '#perfcron-as tbody tr, #perfcron-as-state:not(:empty)',
+	schedules: '.wrap h1', // not a nav tab in this build: tab=schedules renders Overview
+	diagnosis: '#perfcron-diagnose',
+	settings: '.wrap form',
+};
+
+/** Waits for the tab's scripts to finish (no aria-busy under .wrap) and for what they fill. Web-first, no timers. */
+async function waitSettled( page: Page, tab: string ) {
+	await expect( page.locator( '.wrap [aria-busy="true"]' ) ).toHaveCount( 0 );
+	await expect( page.locator( SETTLED[ tab ] ).first() ).toBeAttached();
+}
+
 test.describe( 'Layout shift', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
 		await requestUtils.activatePlugin( SLUG );
@@ -74,8 +92,7 @@ test.describe( 'Layout shift', () => {
 			for ( const tab of [ 'overview', 'events', 'log', 'as', 'schedules', 'diagnosis', 'settings' ] ) {
 				test( `the ${ tab } tab loads without shifting`, async ( { admin, page }, info ) => {
 					await admin.visitAdminPage( URL( tab ) );
-					await page.waitForLoadState( 'networkidle' );
-					await page.waitForTimeout( 500 );
+					await waitSettled( page, tab );
 					await info.attach( `${ tab }-${ size.name }`, { body: await page.screenshot(), contentType: 'image/png' } );
 					const sources = await page.evaluate( () => ( window as unknown as { __perfcronSources: string[] } ).__perfcronSources );
 					expect( await shiftScore( page ), sources.join( '\n' ) ).toBeLessThanOrEqual( 0.05 );
@@ -94,6 +111,8 @@ test.describe( 'Layout shift', () => {
 			} );
 
 			test( 'Run now, Pause, Resume, filter and paging keep columns and rows in place', async ( { admin, page } ) => {
+				// Known state: scheduled and not paused, whatever a previous test or attempt left behind.
+				e2eRunNow( 'unpause' );
 				await admin.visitAdminPage( URL( 'events' ) );
 				const table = page.locator( '#perfcron-events' );
 				const row = table.locator( 'tbody tr', { hasText: 'perfcron_e2e_run_ok' } ).first();
@@ -105,12 +124,6 @@ test.describe( 'Layout shift', () => {
 					near( await columnEdges( table ), before.edges );
 					expect( Math.abs( ( await top( next ) ) - before.next ) ).toBeLessThanOrEqual( 1 );
 				};
-
-				// A retry may find the event paused.
-				if ( await row.getByRole( 'button', { name: 'Resume' } ).count() ) {
-					await row.getByRole( 'button', { name: 'Resume' } ).click();
-					await expect( row.getByRole( 'button', { name: 'Pause' } ) ).toBeVisible();
-				}
 
 				let before = await measure();
 				await row.getByRole( 'button', { name: 'Run now' } ).click();
@@ -142,6 +155,7 @@ test.describe( 'Layout shift', () => {
 				await page.getByRole( 'button', { name: 'Next page' } ).click();
 				await expect( page.locator( '#perfcron-pager' ) ).toContainText( 'Page 2' );
 				near( await columnEdges( table ), paged );
+					e2eRunNow( 'unpause' );
 			} );
 		} );
 	}
