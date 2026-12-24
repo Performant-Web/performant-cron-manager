@@ -155,6 +155,10 @@ test.describe( 'Front end and admin pages: nothing added (SPEC §10)', () => {
 		wpCli( `plugin activate ${ SLUG }` );
 		// Category archives 404 when the stored rewrite rules predate the category taxonomy's.
 		wpCli( 'rewrite flush' );
+		// Action Scheduler (active on the tests site, not ours) schedules a data migration a minute after
+		// its first request and runs it from the queue; its checks then add queries to whichever side is
+		// measured at that moment, which was always the inactive one. Finish it before measuring.
+		wpCli( 'eval "as_unschedule_all_actions( \'action_scheduler/migration_hook\' ); update_option( \'action_scheduler_migration_status\', \'complete\' );"' );
 		e2ePerf( 'install' );
 		frontPaths = ( JSON.parse( e2ePerf( 'urls' ) ) as string[] ).map( local );
 		anonymous = await request.newContext( { baseURL } );
