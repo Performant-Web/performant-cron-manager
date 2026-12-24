@@ -346,7 +346,12 @@
 
 	/* The Action Scheduler counts stack into one block per status; keep room for them while they load (#390). */
 	.perfcron-table.perfcron-as {
-		min-height: 34em;
+		min-height: 46em; /* Stacked and labelled, the counts take 588px at 390px wide (#403). */
+	}
+
+	/* A few stacked, labelled log rows; reserve them so the footer does not jump when they arrive (#403). */
+	.perfcron-table.perfcron-log {
+		min-height: 46em;
 	}
 
 	.perfcron-table .perfcron-actions {
