@@ -157,6 +157,8 @@ test.describe( 'Remove an orphaned event', () => {
 		await expect( dialog.getByRole( 'button', { name: 'Remove event' } ) ).toBeFocused();
 		await page.keyboard.press( 'Enter' );
 		await expect( page.locator( '#perfcron-events-notice' ) ).toBeFocused();
+		// The list reloads after a removal and its rows sit at half opacity until it is done; axe reads that as low contrast.
+		await expect( page.locator( '#perfcron-events' ) ).not.toHaveAttribute( 'aria-busy', 'true' );
 		expect( await seriousViolations( page ) ).toEqual( [] );
 	} );
 } );

@@ -261,6 +261,13 @@
 					tr.dataset.status = found.status;
 					tr.querySelector( '.perfcron-status' ).replaceWith( badge( found.status ) );
 				}
+				// The run just logged: the Last run cell says so too (it kept "No run logged"). Keep its phone label.
+				const old = tr.cells[ 7 ];
+				if ( old ) {
+					const fresh = lastRun( found.last_run );
+					fresh.dataset.colname = old.dataset.colname || '';
+					old.replaceWith( fresh );
+				}
 			} )
 			.catch( () => {} );
 	}
