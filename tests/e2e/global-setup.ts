@@ -13,6 +13,7 @@ export default async function globalSetup( config: FullConfig ) {
 	await requestUtils.setupRest();
 	await requestContext.dispose();
 	resetToEnglish();
+	ensureTheme();
 }
 
 type TextdomainState = { locale: string; corePack: boolean; translation: boolean };
@@ -51,4 +52,22 @@ function resetToEnglish(): void {
 	console.log(
 		`global-setup: site language ${ changed ? `reset to English from ${ JSON.stringify( before ) }` : 'already English' } (${ Date.now() - started } ms)`
 	);
+}
+
+/**
+ * PHPUnit reinstalls the shared tests site and can leave it with no installed theme, so every front-end
+ * request (the home page, favicon.ico) answers 500. Activate an installed default theme when the active one is missing.
+ */
+function ensureTheme(): void {
+	if ( step( 'theme status', () => wpCli( 'theme list --status=active --field=name' ) ).trim() !== '' ) {
+		return;
+	}
+	const installed = step( 'theme list', () => wpCli( 'theme list --field=name' ) ).split( '\n' ).map( ( name ) => name.trim() );
+	const fallback = installed.find( ( name ) => /^twenty/.test( name ) );
+	if ( ! fallback ) {
+		throw new Error( 'global-setup: the tests site has no active theme and no default theme installed, so the front end answers 500.' );
+	}
+	step( `theme activate ${ fallback }`, () => wpCli( `theme activate ${ fallback }` ) );
+	// eslint-disable-next-line no-console
+	console.log( `global-setup: activated ${ fallback }, the site had no active theme` );
 }
