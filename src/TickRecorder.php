@@ -23,9 +23,9 @@ final class TickRecorder {
 	public const LAST_TICK_OPTION = 'perfcron_last_tick';
 
 	/**
-	 * Hooks still running, innermost last: each is [hook, start time].
+	 * Hooks still running, innermost last: each is [hook, start time, RunActivity snapshot at the start].
 	 *
-	 * @var array<int, array{0: string, 1: float}>
+	 * @var array<int, array{0: string, 1: float, 2: array<string, int>}>
 	 */
 	private array $running = array();
 
@@ -79,16 +79,25 @@ final class TickRecorder {
 	private PauseGuard $guard;
 
 	/**
+	 * Counts each run's HTTP requests, emails and queries (SPEC §8 F14).
+	 *
+	 * @var RunActivity
+	 */
+	private RunActivity $activity;
+
+	/**
 	 * Create a recorder.
 	 *
-	 * @param RunLog          $log    Where rows are written.
-	 * @param OwnerResolver   $owners Who owns each hook.
-	 * @param PauseGuard|null $guard  Pause guard (a new one by default).
-	 * @param SiteSetup|null  $setup  Per-site setup for a site that missed activation (only the table when null).
+	 * @param RunLog           $log      Where rows are written.
+	 * @param OwnerResolver    $owners   Who owns each hook.
+	 * @param PauseGuard|null  $guard    Pause guard (a new one by default).
+	 * @param SiteSetup|null   $setup    Per-site setup for a site that missed activation (only the table when null).
+	 * @param RunActivity|null $activity Activity counters (new ones by default).
 	 */
-	public function __construct( private RunLog $log, private OwnerResolver $owners, ?PauseGuard $guard = null, private ?SiteSetup $setup = null ) {
-		$this->run_id = bin2hex( random_bytes( 8 ) );
-		$this->guard  = $guard ?? new PauseGuard();
+	public function __construct( private RunLog $log, private OwnerResolver $owners, ?PauseGuard $guard = null, private ?SiteSetup $setup = null, ?RunActivity $activity = null ) {
+		$this->run_id   = bin2hex( random_bytes( 8 ) );
+		$this->guard    = $guard ?? new PauseGuard();
+		$this->activity = $activity ?? new RunActivity();
 	}
 
 	/**
@@ -155,6 +164,8 @@ final class TickRecorder {
 	 */
 	private function start_recording( bool $tick ): void {
 		$this->recording = true;
+		// Only here, so the HTTP and mail listeners exist on no other load (SPEC §6.4).
+		$this->activity->listen();
 		if ( $tick ) {
 			$this->record_tick();
 		}
@@ -239,7 +250,8 @@ final class TickRecorder {
 		$this->close_emptied();
 		$hook = (string) current_filter();
 		$this->guard->hold( $hook, $args );
-		$this->running[] = array( $hook, microtime( true ) );
+		// Last, so the hook's counts leave out the pause check (SPEC §8 F14).
+		$this->running[] = array( $hook, microtime( true ), $this->activity->snapshot() );
 	}
 
 	/**
@@ -251,11 +263,11 @@ final class TickRecorder {
 		for ( $i = count( $this->running ) - 1; $i >= 0; $i-- ) {
 			if ( $this->running[ $i ][0] === $hook ) {
 				if ( $skipped ) {
-					$this->add_row( $hook, $this->running[ $i ][1], 'skipped', __( 'Paused: its callbacks did not run.', 'performant-cron-manager' ) );
+					$this->add_row( $this->running[ $i ], 'skipped', __( 'Paused: its callbacks did not run.', 'performant-cron-manager' ) );
 				} elseif ( $this->has_no_handler( $hook ) ) {
-					$this->add_row( $hook, $this->running[ $i ][1], 'no_handler', self::no_handler_error() );
+					$this->add_row( $this->running[ $i ], 'no_handler', self::no_handler_error() );
 				} else {
-					$this->add_row( $hook, $this->running[ $i ][1], 'ok', null );
+					$this->add_row( $this->running[ $i ], 'ok', null );
 				}
 				array_splice( $this->running, $i, 1 );
 				return;
@@ -290,10 +302,11 @@ final class TickRecorder {
 	 * WP Crontrol's pause does with remove_all_actions() (#172). Its callbacks didn't run; not a failure.
 	 */
 	private function close_emptied(): void {
-		foreach ( $this->running as $i => [ $hook, $started ] ) {
+		foreach ( $this->running as $i => $frame ) {
+			$hook = $frame[0];
 			if ( false === has_action( $hook, array( $this, 'finish' ) ) ) {
 				$this->guard->release( $hook );
-				$this->add_row( $hook, $started, 'skipped', __( 'Paused by another plugin, such as WP Crontrol: its callbacks were removed before they ran.', 'performant-cron-manager' ) );
+				$this->add_row( $frame, 'skipped', __( 'Paused by another plugin, such as WP Crontrol: its callbacks were removed before they ran.', 'performant-cron-manager' ) );
 				unset( $this->running[ $i ] );
 			}
 		}
@@ -323,7 +336,7 @@ final class TickRecorder {
 		$this->close_emptied();
 		// The innermost hook gets the fatal; any outer hook was interrupted by it.
 		foreach ( array_reverse( $this->running ) as $frame ) {
-			$this->add_row( $frame[0], $frame[1], 'failed', $error );
+			$this->add_row( $frame, 'failed', $error );
 		}
 		$this->running = array();
 
@@ -338,16 +351,18 @@ final class TickRecorder {
 	}
 
 	/**
-	 * Queue one row, and tell listeners about a failure.
+	 * Queue one row with the run's activity counts, and tell listeners about a failure.
 	 *
-	 * @param string      $hook    Hook name.
-	 * @param float       $started Start time.
-	 * @param string      $status  ok, no_handler, skipped or failed.
-	 * @param string|null $error   Error message.
+	 * @param array{0: string, 1: float, 2: array<string, int>} $frame  The run: hook, start time, activity snapshot.
+	 * @param string                                            $status ok, no_handler, skipped or failed.
+	 * @param string|null                                       $error  Error message.
 	 */
-	private function add_row( string $hook, float $started, string $status, ?string $error ): void {
-		$owner = $this->owner_of[ $hook ] ?? $this->owners->resolve( $hook );
-		$row   = array(
+	private function add_row( array $frame, string $status, ?string $error ): void {
+		[ $hook, $started, $snapshot ] = $frame;
+		// First, before the owner lookup can run a query of ours.
+		$activity = $this->activity->since( $snapshot );
+		$owner    = $this->owner_of[ $hook ] ?? $this->owners->resolve( $hook );
+		$row      = array(
 			'run_id'      => $this->run_id,
 			'hook'        => substr( $hook, 0, 191 ),
 			'owner'       => OwnerResolver::stored( $owner ),
@@ -357,7 +372,7 @@ final class TickRecorder {
 			'status'      => $status,
 			'error'       => $error,
 			'context'     => $this->context,
-		);
+		) + $activity;
 
 		$this->rows[] = $row;
 		if ( 'failed' === $status ) {
