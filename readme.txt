@@ -92,6 +92,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Week tab: the coming seven days' events by day on the left and the last seven days' failed runs on the right, each half with its own empty and error states.
 * Coming week (groundwork): the last seven days' failed runs, grouped by site-time day and hook, and the `GET /week` route that returns them with the coming events. The Week tab comes later.
 * Coming week (groundwork): the list of the next seven days' events by site-time day, with recurring events repeated each time they are due (50 per hook, 500 in all), is built in code. The Week tab that shows it comes in a later release.
 * Log tab: a new Activity column opens each run's counts, for example "3 HTTP requests (1 failed), 2 emails, 41 queries". Runs from before this version show a dash.
