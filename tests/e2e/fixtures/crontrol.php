@@ -54,6 +54,9 @@ if ( 'due' === $perfcron_e2e_action ) {
 	foreach ( array_slice( $perfcron_e2e_hooks, 1 ) as $perfcron_e2e_hook ) {
 		wp_schedule_single_event( time() - DAY_IN_SECONDS, $perfcron_e2e_hook );
 	}
+	// A run already working through the backlog holds the lock for up to a minute and never sees these events;
+	// release it (as WP Crontrol's Run now does) so the spec's next wp-cron.php request starts a run that does.
+	delete_transient( 'doing_cron' );
 	return;
 }
 
