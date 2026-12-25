@@ -274,6 +274,51 @@ class LogRouteTest extends WP_UnitTestCase {
 		$this->assertSame( '2026-07-01 12:30:00 EDT', $run['started_at_local'] );
 	}
 
+	/**
+	 * Store one row with its five activity counts and read it back through the route.
+	 *
+	 * @param array<int, int|null> $counts http, http failed, mail, mail failed, queries.
+	 * @return array<string, mixed>
+	 */
+	private function run_with_counts( array $counts ): array {
+		$names = array( 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' );
+		$this->log->record(
+			array(
+				'hook'       => 'counted',
+				'started_at' => gmdate( 'Y-m-d H:i:s', time() - 5 ),
+				'status'     => 'ok',
+			) + array_combine( $names, $counts )
+		);
+		return $this->get()->get_data()['runs'][0];
+	}
+
+	public function test_a_row_carries_its_counts_and_the_activity_sentence(): void {
+		$run = $this->run_with_counts( array( 3, 1, 2, 0, 41 ) );
+		$this->assertSame( 3, $run['http_count'] );
+		$this->assertSame( 1, $run['http_failed'] );
+		$this->assertSame( 2, $run['mail_count'] );
+		$this->assertSame( 0, $run['mail_failed'] );
+		$this->assertSame( 41, $run['query_count'] );
+		$this->assertSame( '3 HTTP requests (1 failed), 2 emails, 41 queries', $run['activity'] );
+	}
+
+	public function test_activity_sentence_is_singular_and_marks_failed_mail(): void {
+		$run = $this->run_with_counts( array( 1, 0, 1, 1, 1 ) );
+		$this->assertSame( '1 HTTP request, 1 email (1 failed), 1 query', $run['activity'] );
+	}
+
+	public function test_activity_of_five_zeros_says_nothing_was_counted(): void {
+		$run = $this->run_with_counts( array( 0, 0, 0, 0, 0 ) );
+		$this->assertSame( 'No HTTP requests, emails or queries counted', $run['activity'] );
+	}
+
+	public function test_an_old_row_has_null_counts_and_no_activity(): void {
+		$run = $this->run_with_counts( array( null, null, null, null, null ) );
+		foreach ( array( 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count', 'activity' ) as $key ) {
+			$this->assertNull( $run[ $key ], $key );
+		}
+	}
+
 	public function test_duration_and_memory_are_localised(): void {
 		global $wp_locale;
 		$this->log->record(

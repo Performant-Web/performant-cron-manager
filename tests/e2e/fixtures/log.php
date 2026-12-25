@@ -57,7 +57,18 @@ $perfcron_e2e_row = static function ( string $hook, int $ago, array $fields = ar
 for ( $perfcron_e2e_i = 0; $perfcron_e2e_i < 60; $perfcron_e2e_i++ ) {
 	$perfcron_e2e_row( 'perfcron_e2e_log_bulk_hook_for_wrap_test', 3600 + $perfcron_e2e_i );
 }
-$perfcron_e2e_row( 'perfcron_e2e_log_ok', 120, array( 'duration_ms' => 250 ) );
+$perfcron_e2e_row(
+	'perfcron_e2e_log_ok',
+	120,
+	array(
+		'duration_ms' => 250,
+		'http_count'  => 3,
+		'http_failed' => 1,
+		'mail_count'  => 2,
+		'mail_failed' => 0,
+		'query_count' => 41,
+	)
+);
 $perfcron_e2e_row(
 	'perfcron_e2e_log_run_now',
 	90,

@@ -234,6 +234,19 @@ test.describe( 'Log screen', () => {
 		expect( brokenWords ).toEqual( [] );
 	} );
 
+	test( 'shows a run\'s activity under a disclosure, and a dash for a row from before v0.2 (F14)', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const counted = page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_log_ok' } ).locator( 'td' ).last();
+		await expect( counted.locator( 'details pre, details p' ) ).toBeHidden();
+		await counted.locator( 'summary' ).click();
+		await expect( counted ).toContainText( '3 HTTP requests (1 failed), 2 emails, 41 queries' );
+
+		const old = page.locator( '#perfcron-log tbody tr', { hasText: 'perfcron_e2e_log_failed' } ).locator( 'td' ).last();
+		await expect( old ).toHaveText( '—' );
+		await expect( old ).toHaveAttribute( 'aria-label', 'Not recorded' );
+		await expect( old.locator( 'details' ) ).toHaveCount( 0 );
+	} );
+
 	test( 'at 390 px the table stacks: no horizontal overflow, and every cell has its column label', async ( { admin, page } ) => {
 		await page.setViewportSize( { width: 390, height: 844 } );
 		await admin.visitAdminPage( SCREEN );

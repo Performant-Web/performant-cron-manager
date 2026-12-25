@@ -396,7 +396,51 @@ final class RestController {
 			'error'               => $row['error'],
 			'context'             => $row['context'],
 			'context_label'       => LogScreen::context_label( (string) $row['context'] ),
-		);
+		) + $this->activity( $row );
+	}
+
+	/**
+	 * A run's five activity counts (null for a row from before v0.2) and the sentence for them (F14).
+	 *
+	 * @param array<string, mixed> $row Log row.
+	 * @return array<string, int|string|null>
+	 */
+	private function activity( array $row ): array {
+		$keys   = array( 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' );
+		$counts = array();
+		foreach ( $keys as $key ) {
+			$counts[ $key ] = isset( $row[ $key ] ) ? (int) $row[ $key ] : null;
+		}
+		$whole = array_filter( $counts, static fn( ?int $n ): bool => null !== $n );
+		return $counts + array( 'activity' => count( $whole ) === count( $keys ) ? $this->activity_sentence( $whole ) : null );
+	}
+
+	/**
+	 * "3 HTTP requests (1 failed), 2 emails, 41 queries"; all zeros read as nothing counted.
+	 *
+	 * @param array<string, int> $c The five counts.
+	 */
+	private function activity_sentence( array $c ): string {
+		if ( 0 === array_sum( $c ) ) {
+			return __( 'No HTTP requests, emails or queries counted', 'performant-cron-manager' );
+		}
+		/* translators: %s: number of HTTP requests. */
+		$http = sprintf( _n( '%s HTTP request', '%s HTTP requests', $c['http_count'], 'performant-cron-manager' ), number_format_i18n( $c['http_count'] ) );
+		/* translators: %s: number of emails. */
+		$mail = sprintf( _n( '%s email', '%s emails', $c['mail_count'], 'performant-cron-manager' ), number_format_i18n( $c['mail_count'] ) );
+		/* translators: %s: number of database queries. */
+		$sql = sprintf( _n( '%s query', '%s queries', $c['query_count'], 'performant-cron-manager' ), number_format_i18n( $c['query_count'] ) );
+		return implode( ', ', array( $http . $this->failed( $c['http_failed'] ), $mail . $this->failed( $c['mail_failed'] ), $sql ) );
+	}
+
+	/**
+	 * " (1 failed)" when something failed, else nothing.
+	 *
+	 * @param int $failed Failed count.
+	 */
+	private function failed( int $failed ): string {
+		/* translators: %s: number that failed. */
+		return $failed > 0 ? ' ' . sprintf( __( '(%s failed)', 'performant-cron-manager' ), number_format_i18n( $failed ) ) : '';
 	}
 
 	/**
