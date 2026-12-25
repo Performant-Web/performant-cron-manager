@@ -21,7 +21,7 @@ final class LogRows {
 	 *
 	 * @var string[]
 	 */
-	public const DEFAULT_FIELDS = array( 'started_at', 'hook', 'owner', 'status', 'duration_ms', 'peak_mem_kb', 'context', 'error' );
+	public const DEFAULT_FIELDS = array( 'started_at', 'hook', 'owner', 'status', 'duration_ms', 'peak_mem_kb', 'context', 'error', 'http_requests', 'http_failed', 'emails', 'emails_failed', 'queries' );
 
 	// The Log screen's and GET /log's page size: the run log can hold thousands of rows (SPEC §8 F6).
 	public const DEFAULT_LIMIT = 50;
@@ -152,9 +152,25 @@ final class LogRows {
 			'peak_mem_kb'    => (int) $row['peak_mem_kb'],
 			'context'        => (string) $row['context'],
 			'error'          => $error,
+			// Counts only, never addresses or request data (SPEC F14); null for a row from before v0.2.
+			'http_requests'  => $this->activity_count( $row, 'http_count' ),
+			'http_failed'    => $this->activity_count( $row, 'http_failed' ),
+			'emails'         => $this->activity_count( $row, 'mail_count' ),
+			'emails_failed'  => $this->activity_count( $row, 'mail_failed' ),
+			'queries'        => $this->activity_count( $row, 'query_count' ),
 			'id'             => (int) $row['id'],
 			'run_id'         => (string) $row['run_id'],
 			'started_at_utc' => (string) $row['started_at'],
 		);
+	}
+
+	/**
+	 * One activity count from a table row: an integer, or null when the row was logged before v0.2.
+	 *
+	 * @param array<string, mixed> $row    Row from the table.
+	 * @param string               $column Column name.
+	 */
+	private function activity_count( array $row, string $column ): ?int {
+		return isset( $row[ $column ] ) ? (int) $row[ $column ] : null;
 	}
 }

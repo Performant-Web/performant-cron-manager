@@ -88,8 +88,8 @@ class LogRowsTest extends WP_UnitTestCase {
 
 		$this->assertNotNull( $rows );
 		$this->assertCount( 2, $rows );
-		$this->assertSame( array( 'started_at', 'hook', 'owner', 'status', 'duration_ms', 'peak_mem_kb', 'context', 'error', 'id', 'run_id', 'started_at_utc' ), array_keys( $rows[0] ) );
-		$this->assertSame( LogRows::DEFAULT_FIELDS, array_slice( array_keys( $rows[0] ), 0, 8 ) );
+		$this->assertSame( array( 'started_at', 'hook', 'owner', 'status', 'duration_ms', 'peak_mem_kb', 'context', 'error', 'http_requests', 'http_failed', 'emails', 'emails_failed', 'queries', 'id', 'run_id', 'started_at_utc' ), array_keys( $rows[0] ) );
+		$this->assertSame( LogRows::DEFAULT_FIELDS, array_slice( array_keys( $rows[0] ), 0, count( LogRows::DEFAULT_FIELDS ) ) );
 		$this->assertSame( 'perfcron_test_new', $rows[0]['hook'] );
 		$this->assertSame( 'failed', $rows[0]['status'] );
 		$this->assertSame( 'WordPress core', $rows[0]['owner'] );
@@ -102,6 +102,27 @@ class LogRowsTest extends WP_UnitTestCase {
 		$this->assertSame( '2026-01-02 10:00:00', $rows[0]['started_at_utc'] );
 		$this->assertSame( 'perfcron_test_old', $rows[1]['hook'] );
 		$this->assertSame( '', $rows[1]['error'] );
+	}
+
+	public function test_activity_counts_come_last_and_a_row_from_before_v02_gives_null(): void {
+		$this->store(
+			'perfcron_test_active',
+			'ok',
+			'2026-01-02 10:00:00',
+			array(
+				'http_count'  => 3,
+				'http_failed' => 1,
+				'mail_count'  => 2,
+				'mail_failed' => 0,
+				'query_count' => 41,
+			)
+		);
+		$this->store( 'perfcron_test_old', 'ok', '2026-01-01 10:00:00' );
+
+		$this->assertSame( array( 'http_requests', 'http_failed', 'emails', 'emails_failed', 'queries' ), array_slice( LogRows::DEFAULT_FIELDS, -5 ) );
+		$rows = $this->rows()->read( '', '', 50, 'json' );
+		$this->assertSame( array( 3, 1, 2, 0, 41 ), array( $rows[0]['http_requests'], $rows[0]['http_failed'], $rows[0]['emails'], $rows[0]['emails_failed'], $rows[0]['queries'] ) );
+		$this->assertSame( array( null, null, null, null, null ), array( $rows[1]['http_requests'], $rows[1]['http_failed'], $rows[1]['emails'], $rows[1]['emails_failed'], $rows[1]['queries'] ) );
 	}
 
 	public function test_error_is_cut_to_its_first_line_for_table_and_csv_only(): void {

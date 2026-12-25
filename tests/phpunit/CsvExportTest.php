@@ -132,13 +132,67 @@ class CsvExportTest extends WP_UnitTestCase {
 
 		$this->assertStringStartsWith( "\xEF\xBB\xBF", $csv );
 		$rows = $this->parse( substr( $csv, 3 ) );
-		$this->assertSame( array( 'Started', 'Hook', 'Owner', 'Status', 'Duration (ms)', 'Peak memory (KB)', 'Ran from', 'Error' ), $rows[0] );
+		$this->assertSame( array( 'Started', 'Hook', 'Owner', 'Status', 'Duration (ms)', 'Peak memory (KB)', 'Ran from', 'Error' ), array_slice( $rows[0], 0, 8 ) );
 		$this->assertCount( 4, $rows );
-		$this->assertSame( array( 'hook_failed_0', 'my-plugin', 'Failed', '15', '4096', 'Cron', "'=Boom, \"quoted\"\nline 2" ), array_slice( $rows[1], 1 ) );
+		$this->assertSame( array( 'hook_failed_0', 'my-plugin', 'Failed', '15', '4096', 'Cron', "'=Boom, \"quoted\"\nline 2" ), array_slice( $rows[1], 1, 7 ) );
 		$this->assertSame( 'hook_ok_0', $rows[2][1] );
 		$this->assertSame( 'hook_ok_1', $rows[3][1] );
 		$this->assertSame( 'Succeeded', $rows[2][3] );
 		$this->assertSame( '', $rows[2][7] );
+	}
+
+	public function test_activity_counts_follow_the_v01_columns(): void {
+		$this->log->record(
+			array(
+				'run_id'      => 'abcdef0123456789',
+				'hook'        => 'hook_active',
+				'owner'       => 'my-plugin',
+				'started_at'  => gmdate( 'Y-m-d H:i:s', time() ),
+				'duration_ms' => 15,
+				'peak_mem_kb' => 4096,
+				'status'      => 'ok',
+				'error'       => null,
+				'context'     => 'cron',
+				'http_count'  => 3,
+				'http_failed' => 1,
+				'mail_count'  => 2,
+				'mail_failed' => 0,
+				'query_count' => 41,
+			)
+		);
+		$this->add( 1, 'ok', time() - 600 );
+
+		$rows = $this->parse( substr( $this->export(), 3 ) );
+
+		$this->assertSame( array( 'Started', 'Hook', 'Owner', 'Status', 'Duration (ms)', 'Peak memory (KB)', 'Ran from', 'Error', 'HTTP requests', 'HTTP failed', 'Emails', 'Emails failed', 'Queries' ), $rows[0] );
+		$this->assertSame( array( '3', '1', '2', '0', '41' ), array_slice( $rows[1], 8 ) );
+		$this->assertSame( array( '', '', '', '', '' ), array_slice( $rows[2], 8 ) );
+	}
+
+	public function test_activity_cells_hold_counts_only_and_no_address(): void {
+		$this->log->record(
+			array(
+				'run_id'      => 'abcdef0123456789',
+				'hook'        => 'hook_mailer',
+				'owner'       => 'my-plugin',
+				'started_at'  => gmdate( 'Y-m-d H:i:s', time() ),
+				'duration_ms' => 15,
+				'peak_mem_kb' => 4096,
+				'status'      => 'ok',
+				'error'       => null,
+				'context'     => 'cron',
+				'http_count'  => 0,
+				'http_failed' => 0,
+				'mail_count'  => 1,
+				'mail_failed' => 0,
+				'query_count' => 7,
+			)
+		);
+
+		$csv = $this->export();
+
+		$this->assertStringNotContainsString( 'someone@example.com', $csv );
+		$this->assertSame( array( '0', '0', '1', '0', '7' ), array_slice( $this->parse( substr( $csv, 3 ) )[1], 8 ) );
 	}
 
 	public function test_status_filter_gives_only_those_rows(): void {

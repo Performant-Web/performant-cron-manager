@@ -93,6 +93,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 = 0.1.0 =
 * In development.
 * Log tab: a new Activity column opens each run's counts, for example "3 HTTP requests (1 failed), 2 emails, 41 queries". Runs from before this version show a dash.
+* Log CSV export and `wp performant-cron log`: five new columns at the end, HTTP requests, HTTP failed, Emails, Emails failed and Queries, counts only. Runs from before this version leave them empty (CSV) or null (WP-CLI).
 * Run log: five new columns for each run's HTTP request, email and query counts, added to the log table on upgrade. Existing rows are untouched. If the upgrade fails, runs are still logged without the counts and the Overview says so.
 * Phone layout: the Action Scheduler counts and the Log list reserve the height of their stacked, labelled rows, so the page no longer jumps when they fill. After Run now, the event's Last run cell shows the run at once.
 * Overview: "Action Scheduler actions failed in the last 24 hours" counts only actions whose last attempt was in the last 24 hours. It counted every failed action still stored, however old, so an old failure kept the Overview amber.
