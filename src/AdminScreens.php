@@ -10,7 +10,7 @@ namespace Performant\CronManager;
 /**
  * Tools → Cron Manager, one tab per screen (plain links, `&tab=`): Overview (F1, OverviewScreen,
  * server-rendered, the default, with the missed-posts block, F7, MissedScreen), Events (F2), filled
- * by assets/events.js from GET /events, Log (F6, LogScreen), only when Action Scheduler is
+ * by assets/events.js from GET /events, Week (F13, WeekScreen, assets/week.js from GET /week), Log (F6, LogScreen), only when Action Scheduler is
  * loaded, Action Scheduler (F5, ActionSchedulerScreen), Diagnosis (F4, DiagnosisScreen) and
  * Settings (F8, SettingsScreen, then the Schedules section, F10, SchedulesScreen). Only the open tab's scripts load; the list tabs load them on top
  * of assets/table.js, the helpers they share.
@@ -83,6 +83,7 @@ final class AdminScreens {
 		}
 		$scripts = array(
 			'events'    => array( self::SCRIPT, 'events.js', 'perfcronEvents', $this ),
+			'week'      => array( WeekScreen::SCRIPT, 'week.js', 'perfcronWeek', new WeekScreen() ),
 			'log'       => array( LogScreen::SCRIPT, 'log.js', 'perfcronLog', $this->log_screen ),
 			'as'        => array( ActionSchedulerScreen::SCRIPT, 'as.js', 'perfcronAs', $this->as_screen ),
 			'diagnosis' => array( DiagnosisScreen::SCRIPT, 'diagnosis.js', 'perfcronDiagnosis', $this->diagnosis ),
@@ -96,6 +97,7 @@ final class AdminScreens {
 			self::SCRIPT            => array( self::TABLE_SCRIPT, 'wp-a11y' ),
 			DiagnosisScreen::SCRIPT => array( self::TABLE_SCRIPT, 'wp-a11y' ),
 			SettingsScreen::SCRIPT  => array( 'wp-api-fetch', 'wp-date' ),
+			WeekScreen::SCRIPT      => array( self::TABLE_SCRIPT, 'wp-date' ),
 		)[ $handle ] ?? array( self::TABLE_SCRIPT );
 		wp_enqueue_script( $handle, $base . $file, $deps, PERFCRON_VERSION, true );
 		wp_add_inline_script( $handle, 'window.' . $global . ' = ' . wp_json_encode( $screen->screen_data() ) . ';', 'before' );
@@ -135,6 +137,7 @@ final class AdminScreens {
 		$tabs = array(
 			'overview' => __( 'Overview', 'performant-cron-manager' ),
 			'events'   => __( 'Events', 'performant-cron-manager' ),
+			'week'     => __( 'Week', 'performant-cron-manager' ),
 			'log'      => __( 'Log', 'performant-cron-manager' ),
 		);
 		// Only when a plugin has loaded Action Scheduler (SPEC F5); a class check, no query.
@@ -233,6 +236,8 @@ final class AdminScreens {
 		$tab = $this->current_tab();
 		if ( 'overview' === $tab ) {
 			$this->overview->render( $this->missed_screen );
+		} elseif ( 'week' === $tab ) {
+			( new WeekScreen() )->render();
 		} elseif ( 'log' === $tab ) {
 			$this->log_screen->render();
 		} elseif ( 'as' === $tab ) {

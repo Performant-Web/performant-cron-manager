@@ -19,6 +19,7 @@ use Performant\CronManager\CronReader;
 use Performant\CronManager\CustomSchedules;
 use Performant\CronManager\DiagnosisScreen;
 use Performant\CronManager\LogScreen;
+use Performant\CronManager\WeekScreen;
 use Performant\CronManager\MissedScreen;
 use Performant\CronManager\OverviewScreen;
 use Performant\CronManager\OwnerResolver;
@@ -71,7 +72,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		foreach ( array( AdminScreens::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, CopyDiagnosticsSection::SCRIPT, MissedScreen::SCRIPT, SchedulesScreen::SCRIPT, AddEventForm::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
+		foreach ( array( AdminScreens::SCRIPT, WeekScreen::SCRIPT, LogScreen::SCRIPT, ActionSchedulerScreen::SCRIPT, DiagnosisScreen::SCRIPT, CopyDiagnosticsSection::SCRIPT, MissedScreen::SCRIPT, SchedulesScreen::SCRIPT, AddEventForm::SCRIPT, AdminScreens::TABLE_SCRIPT ) as $handle ) {
 			wp_dequeue_script( $handle );
 			wp_deregister_script( $handle );
 		}
@@ -148,6 +149,32 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$_GET['tab'] = 'settings';
 		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
 		$this->assertContains( 'wp-date', wp_scripts()->registered[ SettingsScreen::SCRIPT ]->deps );
+	}
+
+	public function test_week_tab_sits_between_events_and_log_and_loads_only_its_script(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/>Overview<.*>Events<.*>Week<.*>Log</s', $html );
+		$this->assertStringNotContainsString( 'perfcron-week-section', $html, 'Other tabs print no Week markup.' );
+
+		$this->screens->add_menu();
+		$suffix      = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );
+		$_GET['tab'] = 'week';
+		$this->screens->enqueue( $suffix );
+		$this->assertTrue( wp_script_is( WeekScreen::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
+		$this->assertFalse( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+
+		foreach ( array( 'overview', 'events', 'log' ) as $tab ) {
+			$this->tear_down();
+			$this->set_up();
+			$this->screens->add_menu();
+			$_GET['tab'] = $tab;
+			$this->screens->enqueue( $suffix );
+			$this->assertFalse( wp_script_is( WeekScreen::SCRIPT, 'enqueued' ), "$tab does not load week.js." );
+		}
 	}
 
 	public function test_only_the_open_tabs_script_loads(): void {
