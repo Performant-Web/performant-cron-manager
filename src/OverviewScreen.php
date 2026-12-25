@@ -170,6 +170,10 @@ final class OverviewScreen {
 		if ( null === $failure || $table_missing ) {
 			return $failure;
 		}
+		if ( 'upgrade' === $failure['during'] ) {
+			// Rows keep arriving during a failed upgrade, so newer rows don't hide it; a finished upgrade does.
+			return get_option( 'perfcron_db_version' ) === PERFCRON_DB_VERSION ? null : $failure;
+		}
 		$newest = $this->log->recent( 1 )[0]['started_at'] ?? null;
 		return null === $newest || $failure['at'] > (int) strtotime( $newest . ' UTC' ) ? $failure : null;
 	}
@@ -338,6 +342,10 @@ final class OverviewScreen {
 		$when  = (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $failure['at'] );
 		$error = '' !== $failure['error'] ? $failure['error'] : __( 'the database gave no error message', 'performant-cron-manager' );
 		echo '<div class="notice notice-error inline perfcron-log-broken"><p>';
+		if ( 'upgrade' === $failure['during'] ) {
+			$this->render_upgrade_failure( $when, $error );
+			return;
+		}
 		/* translators: 1: date and time, 2: the database's error message. */
 		echo esc_html( sprintf( __( 'The run log couldn\'t be written on %1$s: %2$s', 'performant-cron-manager' ), $when, $error ) );
 		echo '</p><p>';
@@ -370,5 +378,23 @@ final class OverviewScreen {
 			);
 		}
 		echo '</dl>';
+	}
+
+	/**
+	 * The body of the red notice for a failed log upgrade (SPEC §8 F14): runs are still logged.
+	 *
+	 * @param string $when  Formatted time of the failure.
+	 * @param string $error The database's error message.
+	 */
+	private function render_upgrade_failure( string $when, string $error ): void {
+		/* translators: 1: date and time, 2: the database's error message. */
+		echo esc_html( sprintf( __( 'The run log couldn\'t be upgraded on %1$s: %2$s', 'performant-cron-manager' ), $when, $error ) );
+		echo '</p><p>';
+		printf(
+			/* translators: %s: database table name. */
+			esc_html__( 'Runs are still logged, without their HTTP request, email and query counts. Check that the database user can alter the %s table (ask your host if unsure), then deactivate and reactivate Cron Manager to try again.', 'performant-cron-manager' ),
+			'<code>' . esc_html( $this->log->table() ) . '</code>'
+		);
+		echo '</p></div>';
 	}
 }

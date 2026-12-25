@@ -209,14 +209,15 @@ class OverviewScreenTest extends WP_UnitTestCase {
 	/**
 	 * Store a run-log failure as RunLog does.
 	 *
-	 * @param int $at When it failed.
+	 * @param int    $at     When it failed.
+	 * @param string $during write or upgrade.
 	 */
-	private function store_failure( int $at ): void {
+	private function store_failure( int $at, string $during = 'write' ): void {
 		set_transient(
 			RunLog::FAILURE_TRANSIENT,
 			array(
 				'at'     => $at,
-				'during' => 'write',
+				'during' => $during,
 				'error'  => 'INSERT command denied to user',
 			),
 			WEEK_IN_SECONDS
@@ -430,5 +431,21 @@ class OverviewScreenTest extends WP_UnitTestCase {
 		as_schedule_single_action( time() - HOUR_IN_SECONDS, 'perfcron_test_as_late', array( wp_rand() ), 'perfcron-test' );
 		$html = $this->html( $this->screen( true ) );
 		$this->assertStringContainsString( esc_url( admin_url( 'tools.php?page=performant-cron-manager&tab=as&status=past-due' ) ), $html );
+	}
+
+	public function test_failed_upgrade_shows_in_red_while_the_version_is_old_even_with_newer_rows(): void {
+		update_option( 'perfcron_db_version', '1', false );
+		$this->store_failure( time() - HOUR_IN_SECONDS, 'upgrade' );
+		$this->log_row( 'ok', time() - MINUTE_IN_SECONDS );
+
+		$status = $this->screen()->status( time() );
+		$this->assertSame( 'upgrade', $status['log_broken']['during'] ?? null );
+		$this->assertSame( 'amber', $status['level'] );
+		$html = $this->html( $this->screen() );
+		$this->assertStringContainsString( 'couldn&#039;t be upgraded on', $html );
+		$this->assertStringContainsString( 'Runs are still logged', $html );
+
+		update_option( 'perfcron_db_version', PERFCRON_DB_VERSION, false );
+		$this->assertNull( $this->screen()->status( time() )['log_broken'], 'a finished upgrade clears it' );
 	}
 }
