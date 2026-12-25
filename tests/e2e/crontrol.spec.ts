@@ -111,10 +111,11 @@ test.describe( 'WP Crontrol active alongside', () => {
 	} );
 
 	test( 'one cron run with three due events logs each once', async ( { request } ) => {
-		e2eCrontrol( 'due' );
-		// The fixture released the lock and scheduled the three events: a later failure can then be told apart by state().
-		expect( state().lock.value ).toBeNull();
-		expect( state().due ).toEqual( DUE.map( () => expect.any( Number ) ) );
+		// The fixture reports, from the same process that scheduled them, that it released the lock and scheduled the three
+		// events. Read from a later state() call, a cron run on the stack could already have run them (#414).
+		const armed = JSON.parse( e2eCrontrol( 'due' ) ) as { lock: string | null; due: number[] };
+		expect( armed.lock ).toBeNull();
+		expect( armed.due ).toEqual( DUE.map( () => expect.any( Number ) ) );
 
 		// A cron run already working through a big site's overdue events holds the lock, and its list of due events was
 		// read before ours were added: a request then leaves at once. Ask again until a run takes ours.

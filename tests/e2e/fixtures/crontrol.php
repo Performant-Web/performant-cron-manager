@@ -5,7 +5,8 @@
  *
  * - `add`: the must-use handler, an hourly test event an hour ahead (so a real cron run can't move it),
  *   and two events WP Crontrol handles, a week ahead (they are only listed, never run).
- * - `due`: three single test events that are due, older than any fixture event.
+ * - `due`: three single test events that are due, older than any fixture event; releases the doing_cron lock and
+ *   prints the lock and the three scheduled times it just set.
  * - `state`: our log rows for the test hooks, the hourly event's next run, the run counts and both
  *   plugins' paused lists, as JSON. Also `lock` (the doing_cron transient and its age in seconds) and
  *   `due` (when each of the three due events is still scheduled, or null). Read only.
@@ -70,12 +71,21 @@ if ( 'state' === $perfcron_e2e_action ) {
 if ( 'due' === $perfcron_e2e_action ) {
 	// Older than anything the large fixture leaves overdue (up to 2 h): WP-Cron runs due events oldest first,
 	// so on a big site these three would otherwise queue behind ~1,000 fixture events and miss the poll window.
+	$perfcron_e2e_when = time() - DAY_IN_SECONDS;
 	foreach ( array_slice( $perfcron_e2e_hooks, 1 ) as $perfcron_e2e_hook ) {
-		wp_schedule_single_event( time() - DAY_IN_SECONDS, $perfcron_e2e_hook );
+		wp_schedule_single_event( $perfcron_e2e_when, $perfcron_e2e_hook );
 	}
 	// A run already working through the backlog holds the lock for up to a minute and never sees these events;
 	// release it (as WP Crontrol's Run now does) so the spec's next wp-cron.php request starts a run that does.
 	delete_transient( 'doing_cron' );
+	// Printed from this same process, so a cron run on the stack can't move the events before the spec reads them.
+	$perfcron_e2e_lock = get_transient( 'doing_cron' );
+	echo wp_json_encode(
+		array(
+			'lock' => false === $perfcron_e2e_lock ? null : $perfcron_e2e_lock,
+			'due'  => array_fill( 0, count( $perfcron_e2e_hooks ) - 1, $perfcron_e2e_when ),
+		)
+	);
 	return;
 }
 
