@@ -7,7 +7,8 @@
  *   and two events WP Crontrol handles, a week ahead (they are only listed, never run).
  * - `due`: three single test events that are due, older than any fixture event.
  * - `state`: our log rows for the test hooks, the hourly event's next run, the run counts and both
- *   plugins' paused lists, as JSON.
+ *   plugins' paused lists, as JSON. Also `lock` (the doing_cron transient and its age in seconds) and
+ *   `due` (when each of the three due events is still scheduled, or null). Read only.
  * - `remove`: undo all of it, including both plugins' pauses.
  *
  * @package Performant\CronManager
@@ -33,8 +34,26 @@ if ( 'state' === $perfcron_e2e_action ) {
 			$perfcron_e2e_next[] = $perfcron_e2e_time;
 		}
 	}
+	// The lock as stored (false from get_transient() means none). Its age says whether a run holds it or it is stale.
+	$perfcron_e2e_lock = get_transient( 'doing_cron' );
+	$perfcron_e2e_due  = array();
+	foreach ( array_slice( $perfcron_e2e_hooks, 1 ) as $perfcron_e2e_hook ) {
+		$perfcron_e2e_at = null;
+		foreach ( _get_cron_array() as $perfcron_e2e_time => $perfcron_e2e_events ) {
+			if ( isset( $perfcron_e2e_events[ $perfcron_e2e_hook ] ) ) {
+				$perfcron_e2e_at = (int) $perfcron_e2e_time;
+				break;
+			}
+		}
+		$perfcron_e2e_due[] = $perfcron_e2e_at;
+	}
 	echo wp_json_encode(
 		array(
+			'lock'     => array(
+				'value' => false === $perfcron_e2e_lock ? null : $perfcron_e2e_lock,
+				'age_s' => false === $perfcron_e2e_lock ? null : time() - (int) $perfcron_e2e_lock,
+			),
+			'due'      => $perfcron_e2e_due,
 			'rows'     => $wpdb->get_results(
 				$wpdb->prepare( "SELECT hook, context, status, error FROM {$perfcron_e2e_table} WHERE hook LIKE %s ORDER BY id", $perfcron_e2e_like ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				ARRAY_A

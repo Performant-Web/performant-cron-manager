@@ -23,7 +23,16 @@ const HOOK = 'perfcron_e2e_crontrol';
 const DUE = [ 'perfcron_e2e_crontrol_one', 'perfcron_e2e_crontrol_two', 'perfcron_e2e_crontrol_three' ];
 
 type Row = { hook: string; context: string; status: string; error: string | null };
-type State = { rows: Row[]; next: number[]; runs: Record< string, number >; paused: string[]; crontrol: string[] };
+type Lock = { value: string | null; age_s: number | null };
+type State = {
+	lock: Lock;
+	due: ( number | null )[];
+	rows: Row[];
+	next: number[];
+	runs: Record< string, number >;
+	paused: string[];
+	crontrol: string[];
+};
 const state = (): State => JSON.parse( e2eCrontrol( 'state' ) ) as State;
 const rowsOf = ( hook: string ) => state().rows.filter( ( row ) => row.hook === hook );
 
@@ -103,17 +112,29 @@ test.describe( 'WP Crontrol active alongside', () => {
 
 	test( 'one cron run with three due events logs each once', async ( { request } ) => {
 		e2eCrontrol( 'due' );
+		// The fixture released the lock and scheduled the three events: a later failure can then be told apart by state().
+		expect( state().lock.value ).toBeNull();
+		expect( state().due ).toEqual( DUE.map( () => expect.any( Number ) ) );
+
 		// A cron run already working through a big site's overdue events holds the lock, and its list of due events was
 		// read before ours were added: a request then leaves at once. Ask again until a run takes ours.
-		await expect
-			.poll(
-				async () => {
-					await request.get( '/wp-cron.php' );
-					return DUE.map( ( hook ) => rowsOf( hook ).length );
-				},
-				{ timeout: 30_000 }
-			)
-			.toEqual( [ 1, 1, 1 ] );
+		try {
+			await expect
+				.poll(
+					async () => {
+						await request.get( '/wp-cron.php' );
+						return DUE.map( ( hook ) => rowsOf( hook ).length );
+					},
+					{ timeout: 30_000 }
+				)
+				.toEqual( [ 1, 1, 1 ] );
+		} catch ( error ) {
+			// How to read the failure (#414): a young lock with due still scheduled = a held doing_cron lock (#413's cause);
+			// due all null and no rows = the events ran but were not logged, a plugin defect (#385's rule);
+			// due still scheduled and no lock = cron was never spawned (the stack's loopback, as accuracy.spec.ts:140).
+			const { lock, due, rows } = state();
+			throw new Error( `${ ( error as Error ).message }; state after the poll: ${ JSON.stringify( { lock, due, rows } ) }` );
+		}
 
 		// Another cron request finds nothing due and records nothing more.
 		await request.get( '/wp-cron.php' );
