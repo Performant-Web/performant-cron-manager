@@ -33,7 +33,14 @@ final class RunLog {
 	 *
 	 * @var string[]
 	 */
-	private const COLUMNS = array( 'run_id', 'hook', 'owner', 'started_at', 'duration_ms', 'peak_mem_kb', 'status', 'error', 'context' );
+	private const COLUMNS = array( 'run_id', 'hook', 'owner', 'started_at', 'duration_ms', 'peak_mem_kb', 'status', 'error', 'context', 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' );
+
+	/**
+	 * The columns v0.2 added (SPEC §8 F14), at the end of COLUMNS: a write retries without them when they are missing.
+	 *
+	 * @var string[]
+	 */
+	private const ACTIVITY_COLUMNS = array( 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' );
 
 	/**
 	 * Table name with the site prefix.
@@ -69,6 +76,11 @@ final class RunLog {
 	status VARCHAR(16) NOT NULL DEFAULT '',
 	error TEXT NULL,
 	context VARCHAR(24) NOT NULL DEFAULT '',
+	http_count SMALLINT UNSIGNED NULL DEFAULT NULL,
+	http_failed SMALLINT UNSIGNED NULL DEFAULT NULL,
+	mail_count SMALLINT UNSIGNED NULL DEFAULT NULL,
+	mail_failed SMALLINT UNSIGNED NULL DEFAULT NULL,
+	query_count INT UNSIGNED NULL DEFAULT NULL,
 	PRIMARY KEY  (id),
 	KEY started_at (started_at),
 	KEY hook_started (hook,started_at),
@@ -80,8 +92,35 @@ final class RunLog {
 			( new LastFailure() )->remember( 'activate', $error );
 			return false;
 		}
+		$missing = $this->missing_activity_column();
+		if ( null !== $missing ) {
+			// Not recorded as done: the next cron request or screen load tries again.
+			( new LastFailure() )->remember( 'upgrade', '' !== $error ? $error : "Column {$missing} is missing from {$this->table}" );
+			return false;
+		}
 		update_option( self::VERSION_OPTION, PERFCRON_DB_VERSION, false );
 		return true;
+	}
+
+	/**
+	 * The first activity column the table lacks, or null when all exist. One read, on upgrade only.
+	 */
+	private function missing_activity_column(): ?string {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$have = $this->db->get_col( "SHOW COLUMNS FROM {$this->table}" );
+		foreach ( self::ACTIVITY_COLUMNS as $column ) {
+			if ( ! in_array( $column, (array) $have, true ) ) {
+				return $column;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether a failed write was MySQL's unknown-column error (1054), as with a failed upgrade.
+	 */
+	private function unknown_column_error(): bool {
+		return str_contains( $this->db->last_error, 'Unknown column' );
 	}
 
 	/**
@@ -124,6 +163,12 @@ final class RunLog {
 		$suppress = $this->db->suppress_errors( true );
 		$result   = $this->db->insert( $this->table, $data );
 		$this->db->suppress_errors( $suppress );
+		if ( 1 !== $result && $this->unknown_column_error() && array_intersect_key( $data, array_flip( self::ACTIVITY_COLUMNS ) ) ) {
+			$result = $this->db->insert( $this->table, array_diff_key( $data, array_flip( self::ACTIVITY_COLUMNS ) ) );
+			if ( 1 === $result ) {
+				( new LastFailure() )->remember( 'upgrade', 'Unknown column in ' . $this->table );
+			}
+		}
 		if ( 1 !== $result ) {
 			( new LastFailure() )->remember( 'write', $this->db->last_error );
 			return false;
@@ -138,22 +183,52 @@ final class RunLog {
 	 * @param array<int, array<string, mixed>> $rows Rows as for record().
 	 */
 	public function record_many( array $rows ): int {
-		$columns  = implode( ', ', self::COLUMNS );
 		$written  = 0;
 		$suppress = $this->db->suppress_errors( true );
 		foreach ( array_chunk( $rows, self::INSERT_BATCH ) as $chunk ) {
-			$values = array_filter( array_map( array( $this, 'values_sql' ), $chunk ) );
-			if ( $values ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- each tuple is prepared in values_sql().
-				$result = $this->db->query( "INSERT INTO {$this->table} ({$columns}) VALUES " . implode( ', ', $values ) );
-				if ( false === $result ) {
-					( new LastFailure() )->remember( 'write', $this->db->last_error );
-				}
-				$written += (int) $result;
-			}
+			$written += $this->insert_chunk( $chunk );
 		}
 		$this->db->suppress_errors( $suppress );
 		return $written;
+	}
+
+	/**
+	 * One multi-row INSERT. When the activity columns are missing (a failed upgrade) it runs again
+	 * without them, so the runs are still logged (SPEC §8 F14 Error).
+	 *
+	 * @param array<int, array<string, mixed>> $chunk Rows as for record().
+	 */
+	private function insert_chunk( array $chunk ): int {
+		$result = $this->insert_rows( $chunk, self::COLUMNS );
+		if ( false === $result && $this->unknown_column_error() ) {
+			$result = $this->insert_rows( $chunk, array_diff( self::COLUMNS, self::ACTIVITY_COLUMNS ) );
+			if ( false !== $result ) {
+				( new LastFailure() )->remember( 'upgrade', 'Unknown column in ' . $this->table );
+				return (int) $result;
+			}
+		}
+		if ( false === $result ) {
+			( new LastFailure() )->remember( 'write', $this->db->last_error );
+		}
+		return (int) $result;
+	}
+
+	/**
+	 * INSERT the rows naming $columns. 0 when no row has a known key.
+	 *
+	 * @param array<int, array<string, mixed>> $rows    Rows.
+	 * @param string[]                         $columns Columns to write.
+	 * @return int|false Rows written, false on error.
+	 */
+	private function insert_rows( array $rows, array $columns ) {
+		$values = array_filter( array_map( fn( array $row ): string => $this->values_sql( $row, $columns ), $rows ) );
+		if ( ! $values ) {
+			return 0;
+		}
+		$names = implode( ', ', $columns );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- each tuple is prepared in values_sql().
+		$result = $this->db->query( "INSERT INTO {$this->table} ({$names}) VALUES " . implode( ', ', $values ) );
+		return is_int( $result ) ? $result : false;
 	}
 
 	/**
@@ -176,14 +251,15 @@ final class RunLog {
 	 * One prepared `(…)` tuple in COLUMNS order. A missing key takes the column's DEFAULT, as with
 	 * record(); null is NULL (prepare() would make it ''). Empty when the row has no known key.
 	 *
-	 * @param array<string, mixed> $row A row.
+	 * @param array<string, mixed> $row     A row.
+	 * @param string[]             $columns Columns to write, in order.
 	 */
-	private function values_sql( array $row ): string {
+	private function values_sql( array $row, array $columns ): string {
 		if ( ! array_intersect_key( $row, array_flip( self::COLUMNS ) ) ) {
 			return '';
 		}
 		$sql = array();
-		foreach ( self::COLUMNS as $column ) {
+		foreach ( $columns as $column ) {
 			if ( ! array_key_exists( $column, $row ) ) {
 				$sql[] = 'DEFAULT';
 			} elseif ( null === $row[ $column ] ) {

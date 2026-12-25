@@ -80,7 +80,7 @@ class RunLogTest extends WP_UnitTestCase {
 		$table   = $wpdb->prefix . 'perfcron_log';
 		$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$table}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$this->assertSame(
-			array( 'id', 'run_id', 'hook', 'owner', 'started_at', 'duration_ms', 'peak_mem_kb', 'status', 'error', 'context' ),
+			array( 'id', 'run_id', 'hook', 'owner', 'started_at', 'duration_ms', 'peak_mem_kb', 'status', 'error', 'context', 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' ),
 			$columns
 		);
 		$keys = array_unique( $wpdb->get_col( "SHOW INDEX FROM {$table}", 2 ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -659,5 +659,44 @@ class RunLogTest extends WP_UnitTestCase {
 				'error'      => $error,
 			)
 		);
+	}
+
+	public function test_record_many_stores_the_activity_counts_or_null(): void {
+		global $wpdb;
+		$this->log->record_many(
+			array(
+				$this->row(
+					array(
+						'hook'        => 'with_counts',
+						'http_count'  => 3,
+						'http_failed' => 1,
+						'mail_count'  => 2,
+						'mail_failed' => 0,
+						'query_count' => 70000,
+					)
+				),
+				$this->row( array( 'hook' => 'without' ) ),
+			)
+		);
+		$with = $wpdb->get_row( "SELECT * FROM {$this->log->table()} WHERE hook = 'with_counts'", ARRAY_A ); // phpcs:ignore WordPress.DB
+		$none = $wpdb->get_row( "SELECT * FROM {$this->log->table()} WHERE hook = 'without'", ARRAY_A ); // phpcs:ignore WordPress.DB
+		$this->assertSame( array( '3', '1', '2', '0', '70000' ), array( $with['http_count'], $with['http_failed'], $with['mail_count'], $with['mail_failed'], $with['query_count'] ) );
+		$this->assertNull( $none['http_count'] );
+		$this->assertNull( $none['query_count'] );
+	}
+
+	public function test_record_many_still_writes_when_the_activity_columns_are_missing(): void {
+		global $wpdb;
+		$wpdb->query( "ALTER TABLE {$this->log->table()} DROP COLUMN http_count, DROP COLUMN http_failed, DROP COLUMN mail_count, DROP COLUMN mail_failed, DROP COLUMN query_count" ); // phpcs:ignore WordPress.DB
+		$this->assertSame( 1, $this->log->record_many( array( $this->row( array( 'hook' => 'still_logged' ) ) ) ) );
+		$this->assertSame( 'still_logged', $this->log->recent( 1 )[0]['hook'] );
+		$this->assertSame( 'upgrade', $this->log->last_failure()['during'] ?? null );
+	}
+
+	public function test_record_still_writes_when_the_activity_columns_are_missing(): void {
+		global $wpdb;
+		$wpdb->query( "ALTER TABLE {$this->log->table()} DROP COLUMN http_count, DROP COLUMN http_failed, DROP COLUMN mail_count, DROP COLUMN mail_failed, DROP COLUMN query_count" ); // phpcs:ignore WordPress.DB
+		$this->assertTrue( $this->log->record( $this->row( array( 'http_count' => 2 ) ) ) );
+		$this->assertSame( 'upgrade', $this->log->last_failure()['during'] ?? null );
 	}
 }

@@ -21,7 +21,7 @@ final class LastFailure {
 	/**
 	 * Keep the last failure for the Overview for EXPIRES_DAYS.
 	 *
-	 * @param string $during write or activate.
+	 * @param string $during write, activate or upgrade.
 	 * @param string $error  The database's error message.
 	 */
 	public function remember( string $during, string $error ): void {
