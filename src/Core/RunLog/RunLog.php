@@ -160,15 +160,16 @@ final class RunLog {
 		if ( ! $data ) {
 			return false;
 		}
+		// Suppression covers the retry too: a second failure must not print wpdb's error (issue #426).
 		$suppress = $this->db->suppress_errors( true );
 		$result   = $this->db->insert( $this->table, $data );
-		$this->db->suppress_errors( $suppress );
 		if ( 1 !== $result && $this->unknown_column_error() && array_intersect_key( $data, array_flip( self::ACTIVITY_COLUMNS ) ) ) {
 			$result = $this->db->insert( $this->table, array_diff_key( $data, array_flip( self::ACTIVITY_COLUMNS ) ) );
 			if ( 1 === $result ) {
 				( new LastFailure() )->remember( 'upgrade', 'Unknown column in ' . $this->table );
 			}
 		}
+		$this->db->suppress_errors( $suppress );
 		if ( 1 !== $result ) {
 			( new LastFailure() )->remember( 'write', $this->db->last_error );
 			return false;

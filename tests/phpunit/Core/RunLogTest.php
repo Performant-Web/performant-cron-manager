@@ -699,4 +699,21 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->assertTrue( $this->log->record( $this->row( array( 'http_count' => 2 ) ) ) );
 		$this->assertSame( 'upgrade', $this->log->last_failure()['during'] ?? null );
 	}
+
+	/**
+	 * SPEC §8 F14 Error: when the retry without the activity columns fails too, the failure is recorded
+	 * as a write and nothing is printed. The retry runs under error suppression, as the first insert does.
+	 */
+	public function test_record_with_a_failed_retry_returns_false_and_prints_nothing(): void {
+		global $wpdb;
+		$wpdb->query( "ALTER TABLE {$this->log->table()} DROP COLUMN http_count, DROP COLUMN http_failed, DROP COLUMN mail_count, DROP COLUMN mail_failed, DROP COLUMN query_count" ); // phpcs:ignore WordPress.DB
+		// The first insert names the activity columns and fails with "Unknown column"; the retry omits them and is broken too.
+		$break = static fn( string $sql ): string => 1 === preg_match( '/^\s*INSERT INTO `?\w*perfcron_log`? \(/', $sql ) && ! str_contains( $sql, 'http_count' ) ? str_replace( 'VALUES', 'VALUES broken', $sql ) : $sql;
+		add_filter( 'query', $break );
+		$this->expectOutputString( '' );
+		$result = $this->log->record( $this->row( array( 'http_count' => 2 ) ) );
+		remove_filter( 'query', $break );
+		$this->assertFalse( $result );
+		$this->assertSame( 'write', $this->log->last_failure()['during'] ?? null );
+	}
 }
