@@ -11,6 +11,12 @@ const AS_TAB = `tools.php?page=${ SLUG }&tab=as`;
 const OVERVIEW = `tools.php?page=${ SLUG }`;
 const ZONE = 'Pacific/Auckland'; // Set by the fixture, so site time differs from UTC.
 const ACTION_SCHEDULER = 'action-scheduler';
+// Under wp-env the site's URL is http://localhost:8889, which the tests-cli container (where WP-CLI runs) can't reach: its
+// own port 80 is not 8889. `wp cron test` then fails its loopback with cURL error 7 whatever the site's cron state. Send
+// that one request to the web container instead. Elsewhere (PERFCRON_WP_ROOT, the dev image) the URL works as it is.
+const LOOPBACK = process.env.PERFCRON_WP_ROOT
+	? ''
+	: `--exec='WP_CLI::add_wp_hook( "cron_request", static function ( $request ) { $request["url"] = str_replace( "localhost:8889", "tests-wordpress", $request["url"] ); return $request; } );'`;
 const PAST_DUE_AFTER = 600; // Seconds late before Action Scheduler's past-due count (SPEC §8 F5).
 const OVERDUE_AFTER = 600; // Seconds late before an event is overdue (SPEC §8 F2).
 
@@ -138,7 +144,7 @@ test.describe( 'Accuracy: the screens match WP-CLI', () => {
 	} );
 
 	test( 'Overview: with WP-Cron working it is not red, as `wp cron test` passes', async ( { admin, page } ) => {
-		const result = wpCliExit( 'cron test' );
+		const result = wpCliExit( `${ LOOPBACK } cron test` );
 		expect( result.code, `wp cron test: ${ result.stdout }${ result.stderr }` ).toBe( 0 );
 
 		await admin.visitAdminPage( OVERVIEW );
