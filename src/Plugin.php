@@ -113,6 +113,7 @@ final class Plugin {
 		( new SafeRunner( $log, $owners ) )->add_to( $rest );
 		( new EventActions( $log, $owners ) )->add_to( $rest );
 		( new MissedSchedule( $log ) )->add_to( $rest );
+		( new WeekView( new CronReader(), $owners, $log ) )->add_to( $rest );
 		$schedules = new CustomSchedules();
 		$schedules->add_to( $rest );
 		$schedules->hook();
