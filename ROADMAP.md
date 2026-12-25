@@ -2,7 +2,7 @@
 
 Each item links to its SPEC flow. An item moves to Now only when the one before it has shipped and its tests are green on the full matrix.
 
-## Now (v0.1: the factory pilot, free only, dogfooded on our own sites; about 2–3 weeks, because it also builds the factory)
+## Now: v0.1 (the factory pilot, free only, dogfooded on our own sites; about 2–3 weeks, because it also builds the factory)
 
 1. Repo scaffold from the factory template: wp-env, CI matrix, PHPCS, PHPStan, Plugin Check, PHPUnit, Playwright, org pain suite (QUALITY.md §3).
 2. Shared core v0.1 inside the repo (settings, REST base, admin UI kit, run log storage, diagnostics export). Extract it to the core package only after the second plugin needs it (CORE.md, Packaging).
@@ -13,7 +13,16 @@ Each item links to its SPEC flow. An item moves to Now only when the one before 
 7. F9 lifecycle and uninstall (P8).
 8. Copy diagnostics button (SPEC §9 component 16, factory#339): the support channel, since nothing leaves the site. Cheap; ships with v0.1.
 
-## Next (v0.2–v0.5: public free release on wordpress.org)
+## Now: v0.2 (the *later* list from SPEC.md, free only; Mike, 2026-12-25)
+
+v0.2 issues do not wait for a release or for the Next list. Build order, after the v0.1 milestones above (F6 and the Log are what both features build on):
+
+1. F14 per-run activity: the log columns and their migration, `RunActivity` counters and listeners, then the Log tab detail, CSV and WP-CLI columns. First, because it changes the table.
+2. F13 week view: `WeekView` and `GET /week`, then the Week tab with its empty, error and permission states.
+
+Each item has its tests (SPEC §12) and its §10 budget line before it is done.
+
+## Next (v0.3–v0.5: public free release on wordpress.org)
 
 1. F5 Action Scheduler view and clean-up (P4).
 2. F7 missed schedule (P6).
