@@ -387,6 +387,11 @@ final class Cli {
 	 * * peak_mem_kb
 	 * * context
 	 * * error
+	 * * http_requests
+	 * * http_failed
+	 * * emails
+	 * * emails_failed
+	 * * queries
 	 *
 	 * These fields are optionally available:
 	 *

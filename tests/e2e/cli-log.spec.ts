@@ -43,6 +43,11 @@ test.describe( 'wp performant-cron log', () => {
 		expect( wpCliExit( 'performant-cron log --hook=perfcron_e2e_log_none --format=json' ) ).toMatchObject( { code: 0, stdout: '[]' } );
 	} );
 
+	test( 'the CSV header ends with the five activity columns (SPEC F14)', () => {
+		const header = wpCliExit( 'performant-cron log --hook=perfcron_e2e_log_a --format=csv' ).stdout.split( '\n' )[ 0 ];
+		expect( header ).toMatch( /,http_requests,http_failed,emails,emails_failed,queries$/ );
+	} );
+
 	test( 'a missing table exits 1 with the fix', () => {
 		e2eCliLog( 'drop' );
 		for ( const format of [ 'table', 'count' ] ) {

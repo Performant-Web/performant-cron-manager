@@ -199,6 +199,11 @@ final class CsvExport {
 			__( 'Peak memory (KB)', 'performant-cron-manager' ),
 			__( 'Ran from', 'performant-cron-manager' ),
 			__( 'Error', 'performant-cron-manager' ),
+			__( 'HTTP requests', 'performant-cron-manager' ),
+			__( 'HTTP failed', 'performant-cron-manager' ),
+			__( 'Emails', 'performant-cron-manager' ),
+			__( 'Emails failed', 'performant-cron-manager' ),
+			__( 'Queries', 'performant-cron-manager' ),
 		);
 	}
 
@@ -220,6 +225,12 @@ final class CsvExport {
 			(int) $row['peak_mem_kb'],
 			LogScreen::context_label( (string) $row['context'] ),
 			(string) $row['error'],
+			// A null count (a row from before v0.2) is an empty cell, not a zero.
+			$row['http_requests'] ?? '',
+			$row['http_failed'] ?? '',
+			$row['emails'] ?? '',
+			$row['emails_failed'] ?? '',
+			$row['queries'] ?? '',
 		);
 	}
 
