@@ -386,6 +386,59 @@ final class RunLog {
 	}
 
 	/**
+	 * Failed runs by day and hook (F13's last seven days). The day is the index into $day_starts, found
+	 * with a CASE on the boundaries (computed by the caller in site time, so no time-zone tables are
+	 * needed). One grouped query on the (status, started_at) index, then one lookup of each group's
+	 * newest row for owner and error. Null when a read failed (a missing table).
+	 *
+	 * @param array<int, int> $day_starts Unix times of each day's start, oldest first, ascending.
+	 * @param int             $until      Unix time, exclusive.
+	 * @param int             $limit      Most groups.
+	 * @return array<int, array{day: int, hook: string, count: int, last_at: int, owner: string, error: string}>|null
+	 */
+	public function failures_by_day( array $day_starts, int $until, int $limit = 200 ): ?array {
+		$starts = array_values( $day_starts );
+		if ( ! $starts ) {
+			return array();
+		}
+		$case = 'CASE';
+		for ( $i = count( $starts ) - 1; $i > 0; $i-- ) {
+			$case .= $this->db->prepare( ' WHEN started_at >= %s THEN %d', gmdate( 'Y-m-d H:i:s', $starts[ $i ] ), $i ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		}
+		$case    .= ' ELSE 0 END';
+		$suppress = $this->db->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- $case is prepared above.
+		$groups = $this->db->get_results( $this->db->prepare( "SELECT {$case} AS day_index, hook, COUNT(*) AS failures, MAX(started_at) AS last_at, MAX(id) AS last_id FROM {$this->table} WHERE status = 'failed' AND started_at >= %s AND started_at < %s GROUP BY day_index, hook ORDER BY day_index ASC, failures DESC, last_at DESC, hook ASC LIMIT %d", gmdate( 'Y-m-d H:i:s', $starts[0] ), gmdate( 'Y-m-d H:i:s', $until ), max( 1, $limit ) ), ARRAY_A ); // @phpstan-ignore argument.type
+		$failed = '' !== $this->db->last_error || ! is_array( $groups );
+		$groups = is_array( $groups ) ? $groups : array();
+		$last   = array();
+		if ( ! $failed && $groups ) {
+			$ids = array_map( static fn( array $group ): int => (int) $group['last_id'], $groups );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- the IN list is placeholders only.
+			$rows   = $this->db->get_results( $this->db->prepare( "SELECT id, owner, error FROM {$this->table} WHERE id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')', ...$ids ), ARRAY_A ); // @phpstan-ignore argument.type
+			$failed = '' !== $this->db->last_error || ! is_array( $rows ); // @phpstan-ignore notIdentical.alwaysFalse (each query resets last_error)
+			$last   = is_array( $rows ) ? array_column( $rows, null, 'id' ) : array();
+		}
+		$this->db->suppress_errors( $suppress );
+		if ( $failed ) {
+			return null;
+		}
+		$out = array();
+		foreach ( $groups as $group ) {
+			$row   = $last[ $group['last_id'] ] ?? array();
+			$out[] = array(
+				'day'     => (int) $group['day_index'],
+				'hook'    => (string) $group['hook'],
+				'count'   => (int) $group['failures'],
+				'last_at' => (int) strtotime( $group['last_at'] . ' UTC' ),
+				'owner'   => (string) ( $row['owner'] ?? '' ),
+				'error'   => (string) ( $row['error'] ?? '' ),
+			);
+		}
+		return $out;
+	}
+
+	/**
 	 * When each cron request (context `cron`, one run_id each) started at or after $since, as Unix
 	 * times, oldest first: the Traffic check's tick history. One query on the started_at index.
 	 * Null when the read failed (a missing table), so a failure never looks like "no ticks".

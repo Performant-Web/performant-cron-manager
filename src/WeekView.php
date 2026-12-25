@@ -7,6 +7,9 @@
 
 namespace Performant\CronManager;
 
+use Performant\CronManager\Core\Rest\Rest;
+use Performant\CronManager\Core\RunLog\RunLog;
+
 /**
  * Builds the "coming up" half of GET /week. Read-only; one cron-array read.
  *
@@ -37,14 +40,110 @@ final class WeekView {
 	private OwnerResolver $owners;
 
 	/**
+	 * Run log; null when only the coming-week half is wanted.
+	 *
+	 * @var RunLog|null
+	 */
+	private ?RunLog $log;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param CronReader    $reader Cron reader.
 	 * @param OwnerResolver $owners Owner resolver.
+	 * @param RunLog|null   $log    Run log.
 	 */
-	public function __construct( CronReader $reader, OwnerResolver $owners ) {
+	public function __construct( CronReader $reader, OwnerResolver $owners, ?RunLog $log = null ) {
 		$this->reader = $reader;
 		$this->owners = $owners;
+		$this->log    = $log;
+	}
+
+	/**
+	 * Registers GET /week.
+	 *
+	 * @param Rest $rest REST base.
+	 */
+	public function add_to( Rest $rest ): void {
+		$rest->route( '/week', 'GET', 'manage_options', fn() => $this->response( time() ) );
+	}
+
+	/**
+	 * The route's body: both halves; a log problem costs only the right half.
+	 *
+	 * @param int $now Current Unix time.
+	 * @return array{upcoming: list<Group>, failures: array<int, mixed>, log_error: array{code: string, message: string}|null}
+	 */
+	public function response( int $now ): array {
+		$failures  = array();
+		$log_error = null;
+		if ( null !== $this->log && ! $this->log->table_exists() ) {
+			$log_error = array(
+				'code'    => 'perfcron_log_missing',
+				'message' => __( 'Run log unavailable: table missing.', 'performant-cron-manager' ),
+			);
+		} elseif ( null !== $this->log ) {
+			$found = $this->failures( $now );
+			if ( null === $found ) {
+				$log_error = array(
+					'code'    => 'perfcron_log_unreadable',
+					'message' => __( "Couldn't read the run log.", 'performant-cron-manager' ),
+				);
+			} else {
+				$failures = $found;
+			}
+		}
+		return array(
+			'upcoming'  => $this->upcoming( $now ),
+			'failures'  => $failures,
+			'log_error' => $log_error,
+		);
+	}
+
+	/**
+	 * Failed runs of the last seven site-time days (today and the six before), newest day first.
+	 * Null when the log can't be read.
+	 *
+	 * @param int $now Current Unix time.
+	 * @return list<array{day: string, hooks: list<array{hook: string, owner: string, count: int, last_error: string, last_at: int}>}>|null
+	 */
+	public function failures( int $now ): ?array {
+		if ( null === $this->log ) {
+			return array();
+		}
+		$zone   = wp_timezone();
+		$day    = ( new \DateTimeImmutable( '@' . $now ) )->setTimezone( $zone )->setTime( 0, 0 );
+		$starts = array();
+		$names  = array();
+		for ( $i = self::DAYS - 1; $i >= 0; $i-- ) {
+			$date     = $day->modify( "-$i day" );
+			$starts[] = $date->getTimestamp();
+			$names[]  = $date->format( 'Y-m-d' );
+		}
+		$rows = $this->log->failures_by_day( $starts, $now + 1 );
+		if ( null === $rows ) {
+			return null;
+		}
+		$labels = $this->owners->stored_labels( array_column( $rows, 'owner' ) );
+		$groups = array();
+		foreach ( $rows as $row ) {
+			$groups[ $row['day'] ][] = array(
+				'hook'       => $row['hook'],
+				'owner'      => $labels[ $row['owner'] ] ?? $row['owner'],
+				'count'      => $row['count'],
+				'last_error' => (string) strtok( trim( $row['error'] ) . "\n", "\r\n" ),
+				'last_at'    => $row['last_at'],
+			);
+		}
+		krsort( $groups );
+		$result = array();
+		foreach ( $groups as $index => $hooks ) {
+			$result[] = array(
+				'day'   => $names[ $index ],
+				'hooks' => $hooks,
+			);
+		}
+		return $result;
 	}
 
 	/**

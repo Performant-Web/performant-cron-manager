@@ -7,6 +7,7 @@
 
 namespace Performant\CronManager\Tests;
 
+use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\CronReader;
 use Performant\CronManager\OwnerResolver;
 use Performant\CronManager\WeekView;
@@ -158,5 +159,77 @@ class WeekViewTest extends WP_UnitTestCase {
 		$before = _get_cron_array();
 		$this->assertSame( array(), $this->run_at( time() ) );
 		$this->assertSame( $before, _get_cron_array() );
+	}
+
+	/**
+	 * Store a failed run at a UTC time.
+	 *
+	 * @param RunLog $log    Log.
+	 * @param string $hook   Hook.
+	 * @param int    $at     Unix time.
+	 * @param string $status Status.
+	 * @param string $error  Error.
+	 */
+	private function run_row( RunLog $log, string $hook, int $at, string $status = 'failed', string $error = 'boom' ): void {
+		$log->record(
+			array(
+				'run_id'     => 'abcdef0123456789',
+				'hook'       => $hook,
+				'owner'      => 'my-plugin',
+				'started_at' => gmdate( 'Y-m-d H:i:s', $at ),
+				'status'     => $status,
+				'error'      => 'failed' === $status ? $error : null,
+				'context'    => 'cron',
+			)
+		);
+	}
+
+	/**
+	 * A log on a real table.
+	 */
+	private function real_log(): RunLog {
+		global $wpdb;
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$log = new RunLog( $wpdb );
+		$log->drop_table();
+		$log->create_table();
+		return $log;
+	}
+
+	public function test_failures_group_by_day_and_leave_out_other_rows(): void {
+		$log = $this->real_log();
+		$now = gmmktime( 12, 0, 0, 6, 10, 2030 );
+		$this->run_row( $log, 'h', $now - DAY_IN_SECONDS - 100, 'failed', "first\nsecond" );
+		$this->run_row( $log, 'h', $now - DAY_IN_SECONDS, 'failed', "newest yesterday\nmore" );
+		$this->run_row( $log, 'h', $now - 100, 'failed', 'today' );
+		$this->run_row( $log, 'h', $now - 8 * DAY_IN_SECONDS, 'failed', 'old' );
+		$this->run_row( $log, 'h', $now - 50, 'ok' );
+		$this->run_row( $log, 'h', $now - 40, 'skipped' );
+		$groups = ( new WeekView( new CronReader(), new OwnerResolver(), $log ) )->failures( $now );
+		$log->drop_table();
+		$log->create_table();
+		$this->assertCount( 2, $groups );
+		$this->assertSame( '2030-06-10', $groups[0]['day'] );
+		$this->assertSame( 1, $groups[0]['hooks'][0]['count'] );
+		$this->assertSame( 'today', $groups[0]['hooks'][0]['last_error'] );
+		$this->assertSame( '2030-06-09', $groups[1]['day'] );
+		$this->assertSame( 2, $groups[1]['hooks'][0]['count'] );
+		$this->assertSame( 'newest yesterday', $groups[1]['hooks'][0]['last_error'] );
+	}
+
+	public function test_a_late_failure_stays_in_its_site_time_day_across_dst(): void {
+		update_option( 'timezone_string', 'America/Toronto' );
+		$log  = $this->real_log();
+		$zone = new \DateTimeZone( 'America/Toronto' );
+		// DST ended 2030-11-03; 23:30 on the 3rd is 04:30 UTC on the 4th.
+		$late = ( new \DateTimeImmutable( '2030-11-03 23:30:00', $zone ) )->getTimestamp();
+		$now  = ( new \DateTimeImmutable( '2030-11-05 10:00:00', $zone ) )->getTimestamp();
+		$this->run_row( $log, 'late', $late );
+		$groups = ( new WeekView( new CronReader(), new OwnerResolver(), $log ) )->failures( $now );
+		$log->drop_table();
+		$log->create_table();
+		$this->assertCount( 1, $groups );
+		$this->assertSame( '2030-11-03', $groups[0]['day'] );
 	}
 }
