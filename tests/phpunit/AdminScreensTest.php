@@ -20,6 +20,7 @@ use Performant\CronManager\CustomSchedules;
 use Performant\CronManager\DiagnosisScreen;
 use Performant\CronManager\LogScreen;
 use Performant\CronManager\WeekScreen;
+use Performant\CronManager\WeekView;
 use Performant\CronManager\MissedScreen;
 use Performant\CronManager\OverviewScreen;
 use Performant\CronManager\OwnerResolver;
@@ -160,21 +161,78 @@ class AdminScreensTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'perfcron-week-section', $html, 'Other tabs print no Week markup.' );
 
 		$this->screens->add_menu();
-		$suffix      = get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' );
 		$_GET['tab'] = 'week';
-		$this->screens->enqueue( $suffix );
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
 		$this->assertTrue( wp_script_is( WeekScreen::SCRIPT, 'enqueued' ) );
 		$this->assertFalse( wp_script_is( AdminScreens::SCRIPT, 'enqueued' ) );
 		$this->assertFalse( wp_script_is( LogScreen::SCRIPT, 'enqueued' ) );
+	}
 
-		foreach ( array( 'overview', 'events', 'log' ) as $tab ) {
-			$this->tear_down();
-			$this->set_up();
-			$this->screens->add_menu();
-			$_GET['tab'] = $tab;
-			$this->screens->enqueue( $suffix );
-			$this->assertFalse( wp_script_is( WeekScreen::SCRIPT, 'enqueued' ), "$tab does not load week.js." );
-		}
+	/**
+	 * SPEC §10 "+0 queries on any other screen" (#433): the Week tab adds no markup, no script and no
+	 * Week query to the Overview, Events or Log. The Week query is the run-log grouping that
+	 * WeekView::failures() makes; its SQL carries the alias day_index, which no other screen's SQL has.
+	 *
+	 * @dataProvider other_tabs
+	 *
+	 * @param string $tab The tab under test.
+	 */
+	public function test_other_tabs_load_no_week_script_and_run_no_week_query( string $tab ): void {
+		$_GET['tab'] = $tab;
+		$this->screens->add_menu();
+		$sql    = array();
+		$record = $this->record_queries( $sql );
+
+		ob_start();
+		$this->screens->render();
+		$html = (string) ob_get_clean();
+		$this->screens->enqueue( get_plugin_page_hookname( AdminScreens::SLUG, 'tools.php' ) );
+		remove_filter( 'query', $record );
+
+		$this->assertStringNotContainsString( 'perfcron-week', $html, "$tab prints no Week markup." );
+		$this->assertFalse( wp_script_is( WeekScreen::SCRIPT, 'enqueued' ), "$tab does not load week.js." );
+		$this->assertSame( array(), array_values( array_filter( $sql, static fn( string $statement ): bool => str_contains( $statement, 'day_index' ) ) ), "$tab runs no Week query." );
+	}
+
+	/**
+	 * Control for the test above: the probe does see the Week query, so "no Week query" is not vacuous.
+	 */
+	public function test_the_query_probe_sees_the_week_query(): void {
+		global $wpdb;
+		$sql    = array();
+		$record = $this->record_queries( $sql );
+		( new WeekView( new CronReader(), new OwnerResolver(), new RunLog( $wpdb ) ) )->failures( time() );
+		remove_filter( 'query', $record );
+
+		$this->assertNotEmpty( array_filter( $sql, static fn( string $statement ): bool => str_contains( $statement, 'day_index' ) ) );
+	}
+
+	/**
+	 * The tabs that must not change: each has its own data (SPEC §10).
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function other_tabs(): array {
+		return array(
+			'overview' => array( 'overview' ),
+			'events'   => array( 'events' ),
+			'log'      => array( 'log' ),
+		);
+	}
+
+	/**
+	 * Append every SQL statement to $sql until the returned filter is removed.
+	 *
+	 * @param array<int, string> $sql Receives the statements.
+	 * @return callable The filter to pass to remove_filter( 'query', ... ).
+	 */
+	private function record_queries( array &$sql ): callable {
+		$record = static function ( $statement ) use ( &$sql ) {
+			$sql[] = (string) $statement;
+			return $statement;
+		};
+		add_filter( 'query', $record );
+		return $record;
 	}
 
 	public function test_only_the_open_tabs_script_loads(): void {
