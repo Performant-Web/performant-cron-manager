@@ -121,6 +121,19 @@ class WeekViewTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( 500, $lines );
 		$this->assertSame( 12 * 2016 - 500, $more );
+
+		// busy_0 has 288 runs a day: its lines plus its "more" count fill every day group, and the days with no lines keep their group.
+		$this->assertCount( 7, $groups );
+		$per_day = array();
+		foreach ( $groups as $group ) {
+			$listed    = count( array_filter( $group['events'], static fn( array $line ) => 'busy_0' === $line['hook'] ) );
+			$cut       = array_sum( array_column( array_filter( $group['more'], static fn( array $m ) => 'busy_0' === $m['hook'] ), 'count' ) );
+			$per_day[] = $listed + $cut;
+		}
+		$this->assertSame( array_fill( 0, 7, 288 ), $per_day );
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$this->assertSame( array(), $groups[ $i ]['events'] );
+		}
 	}
 
 	/**
@@ -155,9 +168,10 @@ class WeekViewTest extends WP_UnitTestCase {
 	 * Nothing scheduled, nothing written.
 	 */
 	public function test_empty_and_read_only(): void {
-		$this->add( 'far', time() + 30 * DAY_IN_SECONDS );
+		$now = gmmktime( 0, 0, 0, 6, 1, 2030 );
+		$this->add( 'far', $now + 30 * DAY_IN_SECONDS );
 		$before = _get_cron_array();
-		$this->assertSame( array(), $this->run_at( time() ) );
+		$this->assertSame( array(), $this->run_at( $now ) );
 		$this->assertSame( $before, _get_cron_array() );
 	}
 
@@ -231,5 +245,111 @@ class WeekViewTest extends WP_UnitTestCase {
 		$log->create_table();
 		$this->assertCount( 1, $groups );
 		$this->assertSame( '2030-11-03', $groups[0]['day'] );
+	}
+
+	/**
+	 * A local date and time as a Unix time.
+	 *
+	 * @param string        $when Local date and time.
+	 * @param \DateTimeZone $zone Zone.
+	 */
+	private function local( string $when, \DateTimeZone $zone ): int {
+		return ( new \DateTimeImmutable( $when, $zone ) )->getTimestamp();
+	}
+
+	/**
+	 * Each one-off event's site-time day, by hook.
+	 *
+	 * @param int $now Now.
+	 * @return array<string, string>
+	 */
+	private function day_of_each( int $now ): array {
+		$found = array();
+		foreach ( $this->run_at( $now ) as $group ) {
+			foreach ( $group['events'] as $line ) {
+				$found[ $line['hook'] ] = $group['day'];
+			}
+		}
+		ksort( $found );
+		return $found;
+	}
+
+	/**
+	 * Toronto 2031-03-09 is a 23-hour day: events either side of each midnight land on their own date.
+	 */
+	public function test_day_boundaries_on_a_23_hour_day(): void {
+		update_option( 'timezone_string', 'America/Toronto' );
+		$zone = new \DateTimeZone( 'America/Toronto' );
+		$now  = $this->local( '2031-03-08 00:00:00', $zone );
+		$this->add( 'before_midnight', $this->local( '2031-03-08 23:59:59', $zone ) );
+		$this->add( 'midnight', $this->local( '2031-03-09 00:00:00', $zone ) );
+		$this->add( 'late_day', $this->local( '2031-03-09 23:59:59', $zone ) );
+		$this->add( 'next_midnight', $this->local( '2031-03-10 00:00:00', $zone ) );
+		$this->assertSame(
+			array(
+				'before_midnight' => '2031-03-08',
+				'late_day'        => '2031-03-09',
+				'midnight'        => '2031-03-09',
+				'next_midnight'   => '2031-03-10',
+			),
+			$this->day_of_each( $now )
+		);
+	}
+
+	/**
+	 * Toronto 2030-11-03 is a 25-hour day: the same boundary check.
+	 */
+	public function test_day_boundaries_on_a_25_hour_day(): void {
+		update_option( 'timezone_string', 'America/Toronto' );
+		$zone = new \DateTimeZone( 'America/Toronto' );
+		$now  = $this->local( '2030-11-02 00:00:00', $zone );
+		$this->add( 'before_midnight', $this->local( '2030-11-02 23:59:59', $zone ) );
+		$this->add( 'midnight', $this->local( '2030-11-03 00:00:00', $zone ) );
+		$this->add( 'late_day', $this->local( '2030-11-03 23:59:59', $zone ) );
+		$this->add( 'next_midnight', $this->local( '2030-11-04 00:00:00', $zone ) );
+		$this->assertSame(
+			array(
+				'before_midnight' => '2030-11-02',
+				'late_day'        => '2030-11-03',
+				'midnight'        => '2030-11-03',
+				'next_midnight'   => '2030-11-04',
+			),
+			$this->day_of_each( $now )
+		);
+	}
+
+	/**
+	 * A manual offset (no zone name, gmt_offset -5): a second either side of site-time midnight.
+	 */
+	public function test_day_boundaries_with_manual_offset_minus_five(): void {
+		$this->check_manual_offset( -5 );
+	}
+
+	/**
+	 * A manual offset (no zone name, gmt_offset 5.5): a second either side of site-time midnight.
+	 */
+	public function test_day_boundaries_with_manual_offset_plus_five_and_a_half(): void {
+		$this->check_manual_offset( 5.5 );
+	}
+
+	/**
+	 * Events a second either side of site-time midnight under a manual offset.
+	 *
+	 * @param float $offset gmt_offset, in hours.
+	 */
+	private function check_manual_offset( float $offset ): void {
+		update_option( 'timezone_string', '' );
+		update_option( 'gmt_offset', $offset );
+		$zone = wp_timezone();
+		$now  = $this->local( '2030-06-01 00:00:00', $zone );
+		$this->add( 'next_midnight', $this->local( '2030-06-02 00:00:00', $zone ) );
+		$this->add( 'before_midnight', $this->local( '2030-06-01 23:59:59', $zone ) );
+		$this->assertSame(
+			array(
+				'before_midnight' => '2030-06-01',
+				'next_midnight'   => '2030-06-02',
+			),
+			$this->day_of_each( $now )
+		);
 	}
 }
