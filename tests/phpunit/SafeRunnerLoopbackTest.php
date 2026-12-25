@@ -105,6 +105,44 @@ class SafeRunnerLoopbackTest extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 'run_now_loopback', $this->log->recent( 1 )[0]['context'] );
 	}
 
+	/**
+	 * F14: the row the loopback writes carries the counts of the hook's own requests. The test runs
+	 * serve() on its own runner, which is what the endpoint calls: the plugin's runner, already
+	 * registered on admin-ajax, would otherwise answer, and its listeners outlive this test.
+	 */
+	/**
+	 * A stand-in answer for an outgoing request, so nothing leaves the test.
+	 *
+	 * @return array{response: array{code: int}, body: string, headers: array<string, string>}
+	 */
+	private function answer(): array {
+		return array(
+			'response' => array( 'code' => 200 ),
+			'body'     => '',
+			'headers'  => array(),
+		);
+	}
+
+	public function test_loopback_row_carries_the_hooks_activity_counts(): void {
+		add_action(
+			self::HOOK,
+			static function () {
+				wp_remote_get( 'https://example.test/feed' );
+			}
+		);
+		add_filter( 'pre_http_request', fn() => $this->answer() );
+		$token = $this->runner->issue_token( self::HOOK, array() );
+
+		$result = $this->runner->serve( $token );
+
+		$row = $this->log->recent( 1 )[0];
+		$this->assertSame( 'ok', $result['status'] );
+		$this->assertSame( self::HOOK, $row['hook'] );
+		$this->assertEquals( 1, $row['http_count'] );
+		$this->assertEquals( 0, $row['http_failed'] );
+		remove_all_filters( 'pre_http_request' );
+	}
+
 	public function test_output_from_the_hook_does_not_break_the_json_answer(): void {
 		add_action(
 			self::HOOK,

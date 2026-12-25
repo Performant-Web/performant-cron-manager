@@ -125,6 +125,50 @@ class SafeRunnerTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * F14: an inline Run now stores the hook's own HTTP requests, emails and queries; the queries
+	 * the request made before the hook started are left out, as a cron run leaves them out.
+	 */
+	public function test_run_now_stores_the_hooks_activity_counts(): void {
+		global $wpdb;
+		$hook_queries = 0;
+		add_action(
+			self::HOOK,
+			function () use ( &$hook_queries ) {
+				global $wpdb;
+				$before = $wpdb->num_queries;
+				wp_remote_get( 'https://example.test/feed' );
+				wp_mail( 'to@example.test', 'Subject', 'Body' );
+				$wpdb->get_var( 'SELECT 1' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Queries only to count them.
+				$wpdb->get_var( 'SELECT 2' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Queries only to count them.
+				$hook_queries = $wpdb->num_queries - $before;
+			}
+		);
+		add_filter(
+			'pre_http_request',
+			fn() => array(
+				'response' => array( 'code' => 200 ),
+				'body'     => '',
+				'headers'  => array(),
+			)
+		);
+		add_filter( 'pre_wp_mail', '__return_true' );
+		for ( $i = 0; $i < 5; $i++ ) {
+			$wpdb->get_var( 'SELECT 0' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Queries made before the hook, to be left out.
+		}
+
+		$this->runner->run( self::HOOK, array() );
+
+		$row = $this->log->recent( 1 )[0];
+		$this->assertEquals( 1, $row['http_count'] );
+		$this->assertEquals( 0, $row['http_failed'] );
+		$this->assertEquals( 1, $row['mail_count'] );
+		$this->assertEquals( 0, $row['mail_failed'] );
+		$this->assertGreaterThan( 0, $hook_queries );
+		$this->assertEquals( $hook_queries, $row['query_count'], 'Only the queries the hook ran are counted.' );
+		remove_all_filters( 'pre_wp_mail' );
+	}
+
+	/**
 	 * #230: Run now rows carry the owner as cron rows do. This test's callback lives in this
 	 * plugin's folder, so it is a fixture plugin hook whose slug is the folder name.
 	 */
@@ -243,6 +287,9 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$this->assertSame( 'perfcron_test_orphan_run', $row['hook'] );
 		$this->assertSame( 'no_handler', $row['status'] );
 		$this->assertSame( $result['error'], $row['error'] );
+		foreach ( array( 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' ) as $column ) {
+			$this->assertEquals( 0, $row[ $column ], $column );
+		}
 	}
 
 	/**
