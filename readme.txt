@@ -92,6 +92,7 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Coming week (groundwork): the list of the next seven days' events by site-time day, with recurring events repeated each time they are due (50 per hook, 500 in all), is built in code. The Week tab that shows it comes in a later release.
 * Log tab: a new Activity column opens each run's counts, for example "3 HTTP requests (1 failed), 2 emails, 41 queries". Runs from before this version show a dash.
 * Log CSV export and `wp performant-cron log`: five new columns at the end, HTTP requests, HTTP failed, Emails, Emails failed and Queries, counts only. Runs from before this version leave them empty (CSV) or null (WP-CLI).
 * Run log: five new columns for each run's HTTP request, email and query counts, added to the log table on upgrade. Existing rows are untouched. If the upgrade fails, runs are still logged without the counts and the Overview says so.
