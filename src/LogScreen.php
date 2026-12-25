@@ -58,6 +58,7 @@ final class LogScreen {
 			__( 'Peak memory', 'performant-cron-manager' ),
 			__( 'Status', 'performant-cron-manager' ),
 			__( 'Error', 'performant-cron-manager' ),
+			__( 'Activity', 'performant-cron-manager' ),
 		);
 		?>
 		<h2><?php esc_html_e( 'Log', 'performant-cron-manager' ); ?></h2>
@@ -142,6 +143,7 @@ final class LogScreen {
 			'count'        => __( '%s runs', 'performant-cron-manager' ),
 			// Rows without an owner or context (edits, rows from before #230); "Unknown" would claim we looked.
 			'notRecorded'  => __( 'Not recorded', 'performant-cron-manager' ),
+			'activity'     => __( 'Activity', 'performant-cron-manager' ),
 			'noError'      => __( 'None', 'performant-cron-manager' ),
 			'details'      => __( 'Details', 'performant-cron-manager' ),
 			'previous'     => __( 'Previous page', 'performant-cron-manager' ),

@@ -70,6 +70,10 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 1, substr_count( $html, 'value="zeta_hook"' ) );
 	}
 
+	public function test_activity_is_the_last_column_after_error(): void {
+		$this->assertMatchesRegularExpression( '/Error<\/th>\s*<th scope="col">Activity<\/th>\s*<\/tr>/', $this->render() );
+	}
+
 	public function test_has_status_filter_table_live_region_and_pager(): void {
 		$html = $this->render();
 

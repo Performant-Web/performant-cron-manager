@@ -36,6 +36,20 @@
 		return cell;
 	}
 
+	// The sentence sits under a disclosure, the row's detail; a row from before v0.2 has none (F14).
+	function activityCell( activity ) {
+		if ( ! activity ) {
+			const cell = el( 'td', '\u2014', 'perfcron-muted' );
+			cell.setAttribute( 'aria-label', text.notRecorded );
+			return cell;
+		}
+		const cell = el( 'td' );
+		const details = el( 'details' );
+		details.append( el( 'summary', text.activity ), el( 'p', activity ) );
+		cell.append( details );
+		return cell;
+	}
+
 	function row( run ) {
 		const tr = el( 'tr' );
 		tr.dataset.id = run.id;
@@ -48,7 +62,8 @@
 			el( 'td', run.duration, 'perfcron-number' ),
 			el( 'td', run.peak_mem, 'perfcron-number' ),
 			el( 'td', el( 'span', data.statuses[ run.status ] || run.status, 'perfcron-status perfcron-status-' + run.status ) ),
-			errorCell( run.error )
+			errorCell( run.error ),
+			activityCell( run.activity )
 		);
 		return tr;
 	}
