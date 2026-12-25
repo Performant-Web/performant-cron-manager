@@ -47,6 +47,13 @@ final class WeekView {
 	private ?RunLog $log;
 
 	/**
+	 * The site-time day last looked up: from, to (exclusive), Y-m-d.
+	 *
+	 * @var array{0: int, 1: int, 2: string}|null
+	 */
+	private ?array $day_span = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param CronReader    $reader Cron reader.
@@ -163,7 +170,8 @@ final class WeekView {
 		$extra    = array(); // Occurrences counted, not built: day => hook => count.
 		foreach ( $this->reader->described( $this->owners, $now ) as $event ) {
 			$recurrence = $this->recurrence( $event['schedule'], $names );
-			foreach ( $this->occurrences( $event, $now, $end, $grace ) as $occurrence ) {
+			$occurrences = $this->occurrences( $event, $now, $end, $grace );
+			foreach ( $occurrences as $occurrence ) {
 				$lines[] = array(
 					'day'  => $occurrence['overdue'] ? self::OVERDUE_DAY : $this->day( max( $occurrence['timestamp'], $now ) ),
 					'line' => array(
@@ -176,12 +184,18 @@ final class WeekView {
 					),
 				);
 			}
-			foreach ( $this->uncounted( $event, $now, $end ) as $day => $count ) {
+			foreach ( $this->uncounted( $event, $now, $end, count( $occurrences ) ) as $day => $count ) {
 				$extra[ $day ][ $event['hook'] ] = ( $extra[ $day ][ $event['hook'] ] ?? 0 ) + $count;
 			}
 		}
 
-		usort( $lines, static fn( array $a, array $b ) => array( $a['line']['timestamp'], $a['line']['hook'] ) <=> array( $b['line']['timestamp'], $b['line']['hook'] ) );
+		$times = array();
+		$hooks = array();
+		foreach ( $lines as $item ) {
+			$times[] = $item['line']['timestamp'];
+			$hooks[] = $item['line']['hook'];
+		}
+		array_multisort( $times, SORT_ASC, SORT_NUMERIC, $hooks, SORT_ASC, SORT_STRING, $lines );
 		foreach ( $lines as $item ) {
 			$hook = $item['line']['hook'];
 			$day  = $item['day'];
@@ -272,14 +286,14 @@ final class WeekView {
 	 * @param array{timestamp: int, interval: int|null, schedule: string|false, status: string} $event Event.
 	 * @param int                                                                               $now   Now.
 	 * @param int                                                                               $end   End of the window.
+	 * @param int                                                                               $built How many occurrences() built.
 	 * @return array<string, int> Day => count.
 	 */
-	private function uncounted( array $event, int $now, int $end ): array {
+	private function uncounted( array $event, int $now, int $end, int $built ): array {
 		$interval = $this->interval( $event );
 		if ( 0 === $interval ) {
 			return array();
 		}
-		$built = count( $this->occurrences( $event, $now, $end, CronReader::overdue_grace() ) );
 		if ( $built < self::PER_HOOK_CAP ) {
 			return array();
 		}
@@ -332,7 +346,14 @@ final class WeekView {
 	 * @param int $timestamp Unix time.
 	 */
 	private function day( int $timestamp ): string {
-		return (string) wp_date( 'Y-m-d', $timestamp );
+		// Occurrences are many and fall in few days: keep the last day's span instead of formatting each one.
+		if ( null !== $this->day_span && $timestamp >= $this->day_span[0] && $timestamp < $this->day_span[1] ) {
+			return $this->day_span[2];
+		}
+		$date           = ( new \DateTimeImmutable( '@' . $timestamp ) )->setTimezone( wp_timezone() );
+		$start          = $date->setTime( 0, 0 );
+		$this->day_span = array( $start->getTimestamp(), $start->modify( '+1 day' )->getTimestamp(), $start->format( 'Y-m-d' ) );
+		return $this->day_span[2];
 	}
 
 	/**
