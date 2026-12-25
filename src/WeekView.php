@@ -169,7 +169,7 @@ final class WeekView {
 		$lines    = array();
 		$extra    = array(); // Occurrences counted, not built: day => hook => count.
 		foreach ( $this->reader->described( $this->owners, $now ) as $event ) {
-			$recurrence = $this->recurrence( $event['schedule'], $names );
+			$recurrence  = $this->recurrence( $event['schedule'], $names );
 			$occurrences = $this->occurrences( $event, $now, $end, $grace );
 			foreach ( $occurrences as $occurrence ) {
 				$lines[] = array(
