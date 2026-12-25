@@ -14,6 +14,7 @@ export default async function globalSetup( config: FullConfig ) {
 	await requestContext.dispose();
 	resetToEnglish();
 	ensureTheme();
+	ensureActionScheduler();
 }
 
 type TextdomainState = { locale: string; corePack: boolean; translation: boolean };
@@ -70,4 +71,19 @@ function ensureTheme(): void {
 	step( `theme activate ${ fallback }`, () => wpCli( `theme activate ${ fallback }` ) );
 	// eslint-disable-next-line no-console
 	console.log( `global-setup: activated ${ fallback }, the site had no active theme` );
+}
+
+/**
+ * PHPUnit's reinstall leaves no plugin active, and the large fixture's build activates Action Scheduler before it.
+ * Specs that need it (the Action Scheduler tab in layout-shift.spec.ts, frontend-zero's migration step) assume it is
+ * active; without it the tab renders no counts table. Activate it when it is installed and not active.
+ */
+function ensureActionScheduler(): void {
+	const status = step( 'action-scheduler status', () => wpCli( 'plugin get action-scheduler --field=status 2>/dev/null' ) ).trim();
+	if ( status === '' || status === 'active' ) {
+		return;
+	}
+	step( 'action-scheduler activate', () => wpCli( 'plugin activate action-scheduler' ) );
+	// eslint-disable-next-line no-console
+	console.log( 'global-setup: activated Action Scheduler, it was installed but not active' );
 }

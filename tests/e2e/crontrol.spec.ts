@@ -103,9 +103,17 @@ test.describe( 'WP Crontrol active alongside', () => {
 
 	test( 'one cron run with three due events logs each once', async ( { request } ) => {
 		e2eCrontrol( 'due' );
-		// Fixture's own request may already have spawned cron; then this one finds the lock and leaves.
-		await request.get( '/wp-cron.php' );
-		await expect.poll( () => DUE.map( ( hook ) => rowsOf( hook ).length ), { timeout: 30_000 } ).toEqual( [ 1, 1, 1 ] );
+		// A cron run already working through a big site's overdue events holds the lock, and its list of due events was
+		// read before ours were added: a request then leaves at once. Ask again until a run takes ours.
+		await expect
+			.poll(
+				async () => {
+					await request.get( '/wp-cron.php' );
+					return DUE.map( ( hook ) => rowsOf( hook ).length );
+				},
+				{ timeout: 30_000 }
+			)
+			.toEqual( [ 1, 1, 1 ] );
 
 		// Another cron request finds nothing due and records nothing more.
 		await request.get( '/wp-cron.php' );
