@@ -10,6 +10,7 @@ namespace Performant\CronManager\Tests;
 
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\OwnerResolver;
+use Performant\CronManager\RunActivity;
 use Performant\CronManager\TickRecorder;
 use WP_UnitTestCase;
 
@@ -23,6 +24,8 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 	private const MAX_MS_PER_HOOK = 5.0;
 
 	private const MAX_QUERIES_PER_HOOK = 3;
+
+	private const MAX_ACTIVITY_MS_PER_HOOK = 1.0;
 
 	/**
 	 * Requests timed for each variant. The median of several smooths out a noisy CI runner.
@@ -127,6 +130,35 @@ class TickRecorderBudgetTest extends WP_UnitTestCase {
 			$extra,
 			sprintf( 'The recorder added %.2f ms for %d hooks.', $extra, self::DUE_HOOKS )
 		);
+	}
+
+	/**
+	 * SPEC §10 F14: counting each run's activity adds no query and at most 1 ms per hook over F6. With
+	 * no HTTP or mail in the hooks, RunActivity's whole cost on the recorder's path is the snapshot in
+	 * start() and the difference in add_row(), so those are timed on their own, 20 hooks a request.
+	 */
+	public function test_activity_counting_adds_no_query_and_under_a_millisecond_per_hook(): void {
+		global $wpdb;
+		$recorded = $this->measure( 'cron' );
+		$rows     = $this->log->recent();
+		$this->assertSame( 1, $recorded['inserts'], 'The counts ride in the one batched INSERT.' );
+		$this->assertNotNull( $rows[0]['query_count'], 'Counting was on.' );
+
+		$activity = new RunActivity();
+		$activity->listen();
+		$times   = array();
+		$queries = $wpdb->num_queries;
+		for ( $round = 0; $round < self::ROUNDS; $round++ ) {
+			$start = hrtime( true );
+			for ( $i = 0; $i < self::DUE_HOOKS; $i++ ) {
+				$activity->since( $activity->snapshot() );
+			}
+			$times[] = ( hrtime( true ) - $start ) / 1e6;
+		}
+
+		$this->assertSame( $queries, $wpdb->num_queries, 'Counting runs no query.' );
+		$ms = $this->median( $times );
+		$this->assertLessThanOrEqual( self::MAX_ACTIVITY_MS_PER_HOOK * self::DUE_HOOKS, $ms, sprintf( 'Counting added %.3f ms for %d hooks.', $ms, self::DUE_HOOKS ) );
 	}
 
 	/**
