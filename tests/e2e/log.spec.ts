@@ -268,7 +268,7 @@ test.describe( 'Log screen', () => {
 		expect( download.suggestedFilename() ).toMatch( /^cron-log-\d{4}-\d\d-\d\d\.csv$/ );
 		const csv = readFileSync( ( await download.path() ) as string, 'utf8' );
 		const lines = csv.replace( /^\uFEFF/, '' ).split( '\n' );
-		expect( lines[ 0 ] ).toBe( 'Started,Hook,Owner,Status,"Duration (ms)","Peak memory (KB)","Ran from",Error' );
+		expect( lines[ 0 ] ).toBe( 'Started,Hook,Owner,Status,"Duration (ms)","Peak memory (KB)","Ran from",Error,"HTTP requests","HTTP failed",Emails,"Emails failed",Queries' );
 		expect( lines[ 1 ].split( ',' )[ 1 ] ).toBe( ( await firstHook.textContent() )?.trim() );
 
 		await page.getByLabel( 'Status' ).selectOption( 'ok' );
