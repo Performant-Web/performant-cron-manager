@@ -349,9 +349,10 @@
 		min-height: 46em; /* Stacked and labelled, the counts take 588px at 390px wide (#403). */
 	}
 
-	/* A few stacked, labelled log rows; reserve them so the footer does not jump when they arrive (#403). */
+	/* The filled Log table is 23,846px at 390px wide (50 rows), so reserve one phone screen: the footer starts below the fold before and after the rows load (#407). */
 	.perfcron-table.perfcron-log {
-		min-height: 46em;
+		min-height: 100vh;
+		min-height: 100svh;
 	}
 
 	.perfcron-table .perfcron-actions {
