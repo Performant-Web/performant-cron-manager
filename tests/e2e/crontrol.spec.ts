@@ -113,7 +113,8 @@ test.describe( 'WP Crontrol active alongside', () => {
 	test( 'one cron run with three due events logs each once', async ( { request } ) => {
 		// The fixture reports, from the same process that scheduled them, that it released the lock and scheduled the three
 		// events. Read from a later state() call, a cron run on the stack could already have run them (#414).
-		const armed = JSON.parse( e2eCrontrol( 'due' ) ) as { lock: string | null; due: number[] };
+		// A null here is an event the cron array does not hold: wp_schedule_single_event() refused it (#435).
+		const armed = JSON.parse( e2eCrontrol( 'due' ) ) as { lock: string | null; due: ( number | null )[] };
 		expect( armed.lock ).toBeNull();
 		expect( armed.due ).toEqual( DUE.map( () => expect.any( Number ) ) );
 
@@ -133,8 +134,15 @@ test.describe( 'WP Crontrol active alongside', () => {
 			// How to read the failure (#414): a young lock with due still scheduled = a held doing_cron lock (#413's cause);
 			// due all null and no rows = the events ran but were not logged, a plugin defect (#385's rule);
 			// due still scheduled and no lock = cron was never spawned (the stack's loopback, as accuracy.spec.ts:140).
-			const { lock, due, rows } = state();
-			throw new Error( `${ ( error as Error ).message }; state after the poll: ${ JSON.stringify( { lock, due, rows } ) }` );
+			// The poll's message comes first and is kept whatever state() does: if reading state fails, say so instead.
+			let after: string;
+			try {
+				const { lock, due, rows } = state();
+				after = `state after the poll: ${ JSON.stringify( { lock, due, rows } ) }`;
+			} catch ( stateError ) {
+				after = `state after the poll unavailable: ${ ( stateError as Error ).message }`;
+			}
+			throw new Error( `${ ( error as Error ).message }; ${ after }` );
 		}
 
 		// Another cron request finds nothing due and records nothing more.
