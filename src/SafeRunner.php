@@ -27,12 +27,22 @@ final class SafeRunner {
 	private const CTX_INL  = 'run_now_inline';
 
 	/**
+	 * Counts HTTP requests, emails and queries of the hook being run (F14).
+	 *
+	 * @var RunActivity
+	 */
+	private RunActivity $activity;
+
+	/**
 	 * Create the runner.
 	 *
-	 * @param RunLog        $log    Where each run is recorded.
-	 * @param OwnerResolver $owners Who handles a hook: the core confirmation and the log's owner.
+	 * @param RunLog           $log      Where each run is recorded.
+	 * @param OwnerResolver    $owners   Who handles a hook: the core confirmation and the log's owner.
+	 * @param RunActivity|null $activity Activity counters (new ones by default).
 	 */
-	public function __construct( private RunLog $log, private OwnerResolver $owners ) {}
+	public function __construct( private RunLog $log, private OwnerResolver $owners, ?RunActivity $activity = null ) {
+		$this->activity = $activity ?? new RunActivity();
+	}
 
 	/**
 	 * Register the loopback endpoint and the REST route.
@@ -148,7 +158,9 @@ final class SafeRunner {
 			'duration_ms' => 0,
 			'error'       => TickRecorder::no_handler_error(),
 		);
-		$this->record( $hook, OwnerResolver::stored( $this->owners->resolve( $hook ) ), microtime( true ), $result );
+		// Nothing ran, so nothing was counted: five zeros, not the "not recorded" dashes of older rows.
+		$zeros = array_fill_keys( array( 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' ), 0 );
+		$this->record( $hook, OwnerResolver::stored( $this->owners->resolve( $hook ) ), microtime( true ), $result, $zeros );
 		return $this->shape( $result, __( 'Ran in a background request.', 'performant-cron-manager' ) );
 	}
 
@@ -239,7 +251,10 @@ final class SafeRunner {
 		$resolved = $this->owners->resolve( $hook );
 		$owner    = OwnerResolver::stored( $resolved );
 		$orphaned = 'orphaned' === $resolved['type'];
-		$this->log_fatal_on_shutdown( $hook, $owner, $context, $started, $state );
+		// Only here, while a run is recorded (SPEC §6.4); the snapshot leaves out what this request did before.
+		$this->activity->listen();
+		$snapshot = $this->activity->snapshot();
+		$this->log_fatal_on_shutdown( $hook, $owner, $context, $started, $state, $snapshot );
 
 		try {
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Running a cron hook is the point.
@@ -261,7 +276,7 @@ final class SafeRunner {
 			'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			'error'       => $state['error'],
 		);
-		$this->record( $hook, $owner, $started, $result );
+		$this->record( $hook, $owner, $started, $result, $this->activity->since( $snapshot ) );
 		// The Run now notice shows the first line; the Log has the trace.
 		$result['error'] = explode( "\n", $result['error'], 2 )[0];
 		return $result;
@@ -275,10 +290,11 @@ final class SafeRunner {
 	 * @param string               $context Log context.
 	 * @param float                $started Start time.
 	 * @param array<string, mixed> $state   Shared flag, set when the run finished normally.
+	 * @param array<string, int>   $snapshot Activity snapshot taken before the hook.
 	 */
-	private function log_fatal_on_shutdown( string $hook, string $owner, string $context, float $started, array &$state ): void {
+	private function log_fatal_on_shutdown( string $hook, string $owner, string $context, float $started, array &$state, array $snapshot ): void {
 		register_shutdown_function(
-			function () use ( $hook, $owner, $context, $started, &$state ) {
+			function () use ( $hook, $owner, $context, $started, &$state, $snapshot ) {
 				$error = error_get_last();
 				if ( $state['done'] || ! ErrorFormat::is_fatal( $error ) ) {
 					return;
@@ -292,7 +308,8 @@ final class SafeRunner {
 						'context'     => $context,
 						'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
 						'error'       => ErrorFormat::from_last_error( $error ),
-					)
+					),
+					$this->activity->since( $snapshot )
 				);
 			}
 		);
@@ -305,8 +322,9 @@ final class SafeRunner {
 	 * @param string               $owner   Owner as the log stores it.
 	 * @param float                $started Start time.
 	 * @param array<string, mixed> $result  Status, context, duration, error.
+	 * @param array<string, int>   $activity The run's five activity counts, if it ran a hook.
 	 */
-	private function record( string $hook, string $owner, float $started, array $result ): void {
+	private function record( string $hook, string $owner, float $started, array $result, array $activity = array() ): void {
 		$this->log->record(
 			array(
 				'run_id'      => bin2hex( random_bytes( 8 ) ),
@@ -318,7 +336,7 @@ final class SafeRunner {
 				'status'      => $result['status'],
 				'error'       => '' === $result['error'] ? null : $result['error'],
 				'context'     => $result['context'],
-			)
+			) + $activity
 		);
 	}
 

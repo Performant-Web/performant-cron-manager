@@ -55,6 +55,9 @@ class SafeRunnerLoopbackTest extends WP_Ajax_UnitTestCase {
 		$this->log->drop_table();
 		$this->log->create_table();
 		$this->runner = new SafeRunner( $this->log, new OwnerResolver() );
+		// The plugin's own runner also listens on these; its counters outlive the framework's hook reset, so serve with ours.
+		remove_all_actions( 'wp_ajax_perfcron_run_now' );
+		remove_all_actions( 'wp_ajax_nopriv_perfcron_run_now' );
 		$this->runner->add_to( new Rest( 'perfcron-test/v1' ) );
 		$this->calls = array();
 	}
@@ -103,6 +106,23 @@ class SafeRunnerLoopbackTest extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 'run_now_loopback', $reply['context'] );
 		$this->assertSame( array( array( 'a', 1 ) ), $this->calls );
 		$this->assertSame( 'run_now_loopback', $this->log->recent( 1 )[0]['context'] );
+	}
+
+	public function test_loopback_row_carries_the_hooks_own_counts(): void {
+		add_action(
+			self::HOOK,
+			static function () {
+				wp_mail( 'a@example.test', 'Hi', 'Body' );
+			}
+		);
+
+		$this->post_token( $this->runner->issue_token( self::HOOK, array() ) );
+
+		$row = $this->log->recent( 1 )[0];
+		$this->assertSame( 1, (int) $row['mail_count'] );
+		$this->assertSame( 0, (int) $row['mail_failed'] );
+		$this->assertSame( 0, (int) $row['http_count'] );
+		$this->assertNotNull( $row['query_count'] );
 	}
 
 	public function test_output_from_the_hook_does_not_break_the_json_answer(): void {
