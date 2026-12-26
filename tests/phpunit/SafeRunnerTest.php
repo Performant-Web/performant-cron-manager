@@ -243,6 +243,60 @@ class SafeRunnerTest extends WP_UnitTestCase {
 		$this->assertSame( 'perfcron_test_orphan_run', $row['hook'] );
 		$this->assertSame( 'no_handler', $row['status'] );
 		$this->assertSame( $result['error'], $row['error'] );
+		$this->assertSame( array( 0, 0, 0, 0, 0 ), $this->activity_of( $row ) );
+	}
+
+	/**
+	 * The row's five activity counts, as integers.
+	 *
+	 * @param array<string, mixed> $row Log row.
+	 * @return array<int, int>
+	 */
+	private function activity_of( array $row ): array {
+		return array_map( fn( $key ) => (int) $row[ $key ], array( 'http_count', 'http_failed', 'mail_count', 'mail_failed', 'query_count' ) );
+	}
+
+	/**
+	 * F14 part 3: an inline Run now stores the hook's own HTTP requests, emails and queries,
+	 * not the queries this request made before it.
+	 */
+	public function test_inline_run_now_stores_the_hooks_activity(): void {
+		global $wpdb;
+		add_filter(
+			'pre_http_request',
+			fn( $pre, $args, $url ) => false === strpos( $url, 'perfcron-activity' )
+				? new \WP_Error( 'http_request_failed', 'loopback blocked' )
+				: array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+					'headers'  => array(),
+				),
+			10,
+			3
+		);
+		$hook    = 'perfcron_test_activity_hook';
+		$queries = 0;
+		add_action(
+			$hook,
+			function () use ( $wpdb, &$queries ) {
+				$before = $wpdb->num_queries;
+				wp_remote_get( 'http://example.test/perfcron-activity' );
+				wp_mail( 'a@example.test', 'Hi', 'Body' );
+				get_option( 'perfcron_activity_probe_a' );
+				get_option( 'perfcron_activity_probe_b' );
+				$queries = $wpdb->num_queries - $before;
+			}
+		);
+		for ( $i = 0; $i < 5; $i++ ) {
+			$wpdb->query( 'SELECT 1' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
+
+		$result = $this->runner->run( $hook, array() );
+
+		$this->assertSame( 'run_now_inline', $result['context'] );
+		$this->assertGreaterThanOrEqual( 2, $queries );
+		$this->assertSame( array( 1, 0, 1, 0, $queries ), $this->activity_of( $this->log->recent( 1 )[0] ), 'Only the hook\'s own work, not the 5 queries made before it.' );
+		remove_all_actions( $hook );
 	}
 
 	/**
