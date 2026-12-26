@@ -6,7 +6,7 @@
  * - `add`: the must-use handler, an hourly test event an hour ahead (so a real cron run can't move it),
  *   and two events WP Crontrol handles, a week ahead (they are only listed, never run).
  * - `due`: three single test events that are due, older than any fixture event; releases the doing_cron lock and
- *   prints the lock and the three scheduled times it just set.
+ *   prints the lock and, for each of the three, the time the cron array holds it at (null if it is not scheduled).
  * - `state`: our log rows for the test hooks, the hourly event's next run, the run counts and both
  *   plugins' paused lists, as JSON. Also `lock` (the doing_cron transient and its age in seconds) and
  *   `due` (when each of the three due events is still scheduled, or null). Read only.
@@ -28,6 +28,23 @@ $perfcron_e2e_hooks  = array( 'perfcron_e2e_crontrol', 'perfcron_e2e_crontrol_on
 $perfcron_e2e_theirs = array( 'crontrol_url_cron_job', 'crontrol/alerts_digest' );
 $perfcron_e2e_like   = $wpdb->esc_like( 'perfcron_e2e_crontrol' ) . '%';
 
+// For each of the three due hooks, the time the cron array holds it at (the first, as it is sorted), or null.
+// Both `state` and `due` read it back from the cron array, so `due` reports what is scheduled, not what was meant (#435).
+$perfcron_e2e_due_times = function () use ( $perfcron_e2e_hooks ) {
+	$times = array();
+	foreach ( array_slice( $perfcron_e2e_hooks, 1 ) as $perfcron_e2e_hook ) {
+		$at = null;
+		foreach ( _get_cron_array() as $perfcron_e2e_time => $perfcron_e2e_events ) {
+			if ( isset( $perfcron_e2e_events[ $perfcron_e2e_hook ] ) ) {
+				$at = (int) $perfcron_e2e_time;
+				break;
+			}
+		}
+		$times[] = $at;
+	}
+	return $times;
+};
+
 if ( 'state' === $perfcron_e2e_action ) {
 	$perfcron_e2e_next = array();
 	foreach ( _get_cron_array() as $perfcron_e2e_time => $perfcron_e2e_events ) {
@@ -37,24 +54,13 @@ if ( 'state' === $perfcron_e2e_action ) {
 	}
 	// The lock as stored (false from get_transient() means none). Its age says whether a run holds it or it is stale.
 	$perfcron_e2e_lock = get_transient( 'doing_cron' );
-	$perfcron_e2e_due  = array();
-	foreach ( array_slice( $perfcron_e2e_hooks, 1 ) as $perfcron_e2e_hook ) {
-		$perfcron_e2e_at = null;
-		foreach ( _get_cron_array() as $perfcron_e2e_time => $perfcron_e2e_events ) {
-			if ( isset( $perfcron_e2e_events[ $perfcron_e2e_hook ] ) ) {
-				$perfcron_e2e_at = (int) $perfcron_e2e_time;
-				break;
-			}
-		}
-		$perfcron_e2e_due[] = $perfcron_e2e_at;
-	}
 	echo wp_json_encode(
 		array(
 			'lock'     => array(
 				'value' => false === $perfcron_e2e_lock ? null : $perfcron_e2e_lock,
 				'age_s' => false === $perfcron_e2e_lock ? null : time() - (int) $perfcron_e2e_lock,
 			),
-			'due'      => $perfcron_e2e_due,
+			'due'      => $perfcron_e2e_due_times(),
 			'rows'     => $wpdb->get_results(
 				$wpdb->prepare( "SELECT hook, context, status, error FROM {$perfcron_e2e_table} WHERE hook LIKE %s ORDER BY id", $perfcron_e2e_like ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				ARRAY_A
@@ -83,7 +89,7 @@ if ( 'due' === $perfcron_e2e_action ) {
 	echo wp_json_encode(
 		array(
 			'lock' => false === $perfcron_e2e_lock ? null : $perfcron_e2e_lock,
-			'due'  => array_fill( 0, count( $perfcron_e2e_hooks ) - 1, $perfcron_e2e_when ),
+			'due'  => $perfcron_e2e_due_times(),
 		)
 	);
 	return;
