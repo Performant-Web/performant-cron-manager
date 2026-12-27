@@ -9,7 +9,6 @@ const SLUG = 'performant-cron-manager';
 const EVENTS = `tools.php?page=${ SLUG }&tab=events`;
 const AS_TAB = `tools.php?page=${ SLUG }&tab=as`;
 const OVERVIEW = `tools.php?page=${ SLUG }`;
-const ZONE = 'Pacific/Auckland'; // Set by the fixture, so site time differs from UTC.
 const ACTION_SCHEDULER = 'action-scheduler';
 // Under wp-env the site's URL is http://localhost:8889, which the tests-cli container (where WP-CLI runs) can't reach: its
 // own port 80 is not 8889. `wp cron test` then fails its loopback with cURL error 7 whatever the site's cron state. Send
@@ -28,10 +27,10 @@ const cliJson = < T >( command: string ): T => JSON.parse( wpCli( command ) ) as
 // WP-CLI prints UTC as "Y-m-d H:i:s" (cron) or ISO 8601 with an offset (Action Scheduler).
 const epoch = ( gmt: string ): number => Date.parse( /[T+]/.test( gmt ) ? gmt : gmt.replace( ' ', 'T' ) + 'Z' ) / 1000;
 
-/** A Unix time as "YYYY-MM-DD HH:MM:SS" in the site's timezone. */
-function siteTime( seconds: number ): string {
+/** A Unix time as "YYYY-MM-DD HH:MM:SS" in the time zone `zone`. */
+function siteTime( seconds: number, zone: string ): string {
 	const parts = new Intl.DateTimeFormat( 'en-CA', {
-		timeZone: ZONE,
+		timeZone: zone,
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit',
@@ -46,6 +45,7 @@ function siteTime( seconds: number ): string {
 
 test.describe( 'Accuracy: the screens match WP-CLI', () => {
 	let activated = false;
+	let zone = ''; // The site's, from `wp option get timezone_string` (the fixture sets Pacific/Auckland, so it differs from UTC).
 
 	test.beforeAll( async ( { requestUtils } ) => {
 		await requestUtils.activatePlugin( SLUG );
@@ -57,6 +57,8 @@ test.describe( 'Accuracy: the screens match WP-CLI', () => {
 			activated = true;
 		}
 		e2eAccuracy( 'add' );
+		zone = wpCli( 'option get timezone_string' ).trim();
+		expect( zone, 'the site has a named time zone' ).not.toBe( '' );
 	} );
 
 	test.afterAll( async ( { requestUtils } ) => {
@@ -89,12 +91,21 @@ test.describe( 'Accuracy: the screens match WP-CLI', () => {
 			const hookRow = rows.locator( 'td.perfcron-hook code', { hasText: new RegExp( `^${ event.hook }$` ) } ).locator( 'xpath=ancestor::tr' );
 			// Hook (a), next run to the second (b), and in site time (c).
 			await expect( hookRow.first(), `${ event.hook } is listed with next run ${ event.next_run_gmt } UTC` ).toBeVisible();
-			await expect( hookRow.first().locator( 'td:has(time) span.perfcron-muted' ) ).toContainText( siteTime( at ) );
+			await expect( hookRow.first().locator( 'td:has(time) span.perfcron-muted' ) ).toContainText( siteTime( at, zone ) );
 
 			// Recurrence (d): "Once", or the display name WordPress gives that interval.
 			const display = event.interval ? schedules.find( ( schedule ) => schedule.interval === event.interval )?.display : 'Once';
 			expect( display, `${ event.hook } has a known schedule` ).toBeDefined();
 			await expect( hookRow.first().locator( 'td' ).nth( 2 ) ).toHaveText( display as string );
+
+			// Arguments: the stored ones, exactly as WP-CLI lists them; "None" (no <details>) when there are none.
+			const argsCell = hookRow.first().locator( 'td' ).nth( 4 );
+			if ( event.args.length ) {
+				const shown = await argsCell.locator( 'details pre' ).textContent();
+				expect( JSON.parse( shown ?? 'null' ), `${ event.hook } shows its arguments` ).toEqual( event.args );
+			} else {
+				await expect( argsCell.locator( 'details' ), `${ event.hook } has no arguments` ).toHaveCount( 0 );
+			}
 
 			// Late (e): the same ten minutes SPEC §8 F2 names; paused events show as Paused instead.
 			const late = at < now - OVERDUE_AFTER && event.hook !== 'perfcron_e2e_acc_paused';
@@ -108,16 +119,27 @@ test.describe( 'Accuracy: the screens match WP-CLI', () => {
 		expect( seen ).toHaveLength( events.length );
 	} );
 
-	test( 'Events: the four known events show what the fixture scheduled', async ( { admin, page } ) => {
-		const events = cliJson< CliEvent[] >( 'cron event list --fields=hook,next_run_gmt,recurrence,interval --format=json' );
+	test( 'Events: the five known events (and a paused one) show what the fixture scheduled', async ( { admin, page } ) => {
+		const events = cliJson< CliEvent[] >( 'cron event list --fields=hook,args,next_run_gmt,recurrence,interval --format=json' );
 		const mine = events.filter( ( event ) => event.hook.startsWith( 'perfcron_e2e_acc_' ) );
-		expect( mine.map( ( event ) => event.hook ).sort() ).toEqual( [ 'perfcron_e2e_acc_daily', 'perfcron_e2e_acc_due', 'perfcron_e2e_acc_future', 'perfcron_e2e_acc_paused' ] );
+		expect( mine.map( ( event ) => event.hook ).sort() ).toEqual( [
+			'perfcron_e2e_acc_args',
+			'perfcron_e2e_acc_daily',
+			'perfcron_e2e_acc_due',
+			'perfcron_e2e_acc_future',
+			'perfcron_e2e_acc_paused',
+			'perfcron_e2e_acc_twicedaily',
+		] );
+		const byHook = ( hook: string ) => mine.find( ( event ) => event.hook === hook );
+		expect( byHook( 'perfcron_e2e_acc_args' )?.args ).toEqual( [ 'x', 2, { key: 'value' } ] );
 
 		await admin.visitAdminPage( EVENTS );
 		const status = ( hook: string ) => page.locator( '#perfcron-events tbody tr', { hasText: hook } ).locator( '.perfcron-status' );
 		await expect( status( 'perfcron_e2e_acc_due' ) ).toHaveText( 'Overdue' );
 		await expect( status( 'perfcron_e2e_acc_future' ) ).toHaveText( 'Scheduled' );
 		await expect( status( 'perfcron_e2e_acc_daily' ) ).toHaveText( 'Scheduled' );
+		await expect( status( 'perfcron_e2e_acc_twicedaily' ) ).toHaveText( 'Scheduled' );
+		await expect( status( 'perfcron_e2e_acc_args' ) ).toHaveText( 'Scheduled' );
 		// WP-CLI lists a paused event like any other (it stays in the cron array); only this plugin knows it is held back.
 		await expect( status( 'perfcron_e2e_acc_paused' ) ).toHaveText( 'Paused' );
 		expect( mine.some( ( event ) => event.hook === 'perfcron_e2e_acc_paused' ), 'WP-CLI lists the paused event' ).toBe( true );
