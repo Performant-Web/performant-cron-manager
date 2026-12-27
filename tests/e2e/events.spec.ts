@@ -33,10 +33,10 @@ test.describe( 'Events screen', () => {
 		const orphan = page.locator( '#perfcron-events tbody tr', { hasText: 'perfcron_e2e_orphan' } );
 		await expect( orphan ).toBeVisible();
 
-		await expect( orphan.locator( 'td' ).nth( 1 ) ).toHaveText( 'Orphaned: nothing handles this event' );
+		await expect( orphan.locator( 'td' ).nth( 1 ) ).toHaveText( 'Handler not seen on this request' );
 		await expect( orphan.locator( 'td' ).nth( 2 ) ).toHaveText( 'Once' );
 		await expect( orphan.locator( 'time' ) ).toHaveText( /^in / );
-		await expect( orphan.locator( 'td' ).nth( 5 ) ).toHaveText( 'Orphaned' );
+		await expect( orphan.locator( 'td' ).nth( 5 ) ).toHaveText( 'Handler not seen' );
 
 		// Arguments start collapsed.
 		const args = orphan.locator( 'details' );

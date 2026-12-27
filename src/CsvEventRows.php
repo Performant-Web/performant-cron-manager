@@ -44,7 +44,7 @@ final class CsvEventRows {
 			'scheduled' => __( 'Scheduled', 'performant-cron-manager' ),
 			'overdue'   => __( 'Overdue', 'performant-cron-manager' ),
 			'paused'    => __( 'Paused', 'performant-cron-manager' ),
-			'orphaned'  => __( 'Orphaned', 'performant-cron-manager' ),
+			'orphaned'  => __( 'Handler not seen', 'performant-cron-manager' ),
 		);
 		$status   = (string) $event['status'];
 		return array(

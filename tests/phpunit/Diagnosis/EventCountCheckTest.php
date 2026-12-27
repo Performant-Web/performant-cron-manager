@@ -105,14 +105,14 @@ class EventCountCheckTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'perfcron_test_hook_1', $result['cause'] );
 	}
 
-	public function test_an_orphaned_hook_over_the_threshold_names_it_orphaned(): void {
+	public function test_an_unhandled_hook_over_the_threshold_says_no_handler_was_seen(): void {
 		$events = $this->events( 'perfcron_test_nobody_handles_this', 1000 );
 
 		$result = ( new EventCountCheck( $events, new OwnerResolver() ) )->run()->to_array();
 
 		$this->assertSame( 'warn', $result['status'] );
 		$this->assertStringContainsString( 'perfcron_test_nobody_handles_this', $result['cause'] );
-		$this->assertStringContainsString( 'orphaned', strtolower( $result['cause'] ) );
-		$this->assertStringContainsString( 'orphaned', strtolower( $result['details']['hooks'][0]['owner'] ) );
+		$this->assertStringContainsString( 'no handler seen on this request', $result['cause'] );
+		$this->assertSame( 'Handler not seen on this request', $result['details']['hooks'][0]['owner'] );
 	}
 }

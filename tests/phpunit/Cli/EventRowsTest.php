@@ -53,7 +53,7 @@ class EventRowsTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'perfcron_test_nobody', $rows[0]['hook'] );
 		$this->assertSame( 'orphaned', $rows[0]['status'] );
-		$this->assertSame( 'Orphaned: nothing handles this event', $rows[0]['owner'] );
+		$this->assertSame( 'Handler not seen on this request', $rows[0]['owner'] );
 		$this->assertSame( '10 minutes ago', $rows[0]['next_run_relative'] );
 		$this->assertSame( 'Non-repeating', $rows[0]['recurrence'] );
 		$this->assertSame( '', $rows[0]['schedule'] );

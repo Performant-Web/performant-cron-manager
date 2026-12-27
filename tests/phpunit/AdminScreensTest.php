@@ -462,7 +462,7 @@ class AdminScreensTest extends WP_UnitTestCase {
 
 		$this->assertSame( '/performant-cron/v1/events', $data['path'] );
 		$this->assertSame( 'Once Hourly', $data['schedules']['hourly'] );
-		$this->assertSame( 'Orphaned', $data['statuses']['orphaned'] );
+		$this->assertSame( 'Handler not seen', $data['statuses']['orphaned'] );
 		$this->assertArrayHasKey( 'loading', $data['text'] );
 		$this->assertArrayHasKey( 'error', $data['text'] );
 		$this->assertArrayHasKey( 'empty', $data['text'] );
