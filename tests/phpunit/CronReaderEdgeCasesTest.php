@@ -67,6 +67,25 @@ class CronReaderEdgeCasesTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * #37: a plugin that adds its callback only on admin_init has no callback in a front-end cron
+	 * request. The event is live, so it must not read as orphaned (or offer Remove as orphaned).
+	 */
+	public function test_a_handler_added_only_on_admin_init_does_not_read_as_orphaned(): void {
+		$register = static function (): void {
+			add_action( self::FIXTURE_HOOK, '__return_null' );
+		};
+		add_action( 'admin_init', $register );
+		wp_schedule_event( time() + MINUTE_IN_SECONDS, 'hourly', self::FIXTURE_HOOK );
+		remove_action( 'admin_init', $register );
+
+		// No admin request here: admin_init never fires, as in a cron request.
+		$events = ( new CronReader() )->matching( new OwnerResolver(), time() );
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'Handler not seen on this request', $events[0]['owner']['label'], 'Must not claim nothing handles it.' );
+	}
+
+	/**
 	 * A plugin schedules a recurring event, is deactivated (its file no longer loads, so its
 	 * callback is gone), and the event's time passes by an hour.
 	 */

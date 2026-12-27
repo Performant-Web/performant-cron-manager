@@ -55,7 +55,7 @@ final class EventCountCheck implements Check {
 	 */
 	private function fix( array $owner ): string {
 		if ( 'orphaned' === $owner['type'] ) {
-			return __( 'Nothing will ever run these events: remove them from the Events tab.', 'performant-cron-manager' );
+			return __( 'If no plugin still uses these events, remove them from the Events tab.', 'performant-cron-manager' );
 		}
 		return sprintf(
 			/* translators: %s: owner, such as "Plugin: WooCommerce". */
@@ -102,7 +102,7 @@ final class EventCountCheck implements Check {
 		if ( 'orphaned' === $owner['type'] ) {
 			return sprintf(
 				/* translators: 1: number of events, 2: hook name. */
-				__( '%1$s one-off %2$s events are orphaned: nothing handles them, often because the plugin that scheduled them is gone. That many slows down every cron run and every page that checks the schedule.', 'performant-cron-manager' ),
+				__( '%1$s one-off %2$s events have no handler seen on this request: often the plugin that scheduled them is gone, but one that adds its handler only on admin or cron requests looks the same. That many slows down every cron run and every page that checks the schedule.', 'performant-cron-manager' ),
 				number_format_i18n( $count ),
 				$hook
 			);

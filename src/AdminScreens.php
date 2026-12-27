@@ -328,7 +328,7 @@ final class AdminScreens {
 			'scheduled' => __( 'Scheduled', 'performant-cron-manager' ),
 			'overdue'   => __( 'Overdue', 'performant-cron-manager' ),
 			'paused'    => __( 'Paused', 'performant-cron-manager' ),
-			'orphaned'  => __( 'Orphaned', 'performant-cron-manager' ),
+			'orphaned'  => __( 'Handler not seen', 'performant-cron-manager' ),
 		);
 	}
 
@@ -344,7 +344,7 @@ final class AdminScreens {
 			'mu-plugin' => __( 'Must-use plugins', 'performant-cron-manager' ),
 			'core'      => __( 'WordPress core', 'performant-cron-manager' ),
 			'unknown'   => __( 'Unknown', 'performant-cron-manager' ),
-			'orphaned'  => __( 'Orphaned', 'performant-cron-manager' ),
+			'orphaned'  => __( 'Handler not seen', 'performant-cron-manager' ),
 		);
 	}
 

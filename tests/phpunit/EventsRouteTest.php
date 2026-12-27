@@ -75,7 +75,7 @@ class EventsRouteTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $by_hook['perfcron_test_handled']['next_run_relative'] );
 
 		$this->assertSame( 'orphaned', $by_hook['perfcron_test_nobody']['status'] );
-		$this->assertSame( 'Orphaned: nothing handles this event', $by_hook['perfcron_test_nobody']['owner']['label'] );
+		$this->assertSame( 'Handler not seen on this request', $by_hook['perfcron_test_nobody']['owner']['label'] );
 	}
 
 	public function test_overdue_and_paused_statuses(): void {

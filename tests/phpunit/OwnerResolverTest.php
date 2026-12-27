@@ -68,7 +68,7 @@ class OwnerResolverTest extends WP_UnitTestCase {
 	public function test_a_hook_without_callbacks_is_orphaned(): void {
 		$owner = $this->resolver->resolve( self::HOOK );
 		$this->assertSame( 'orphaned', $owner['type'] );
-		$this->assertSame( 'Orphaned: nothing handles this event', $owner['label'] );
+		$this->assertSame( 'Handler not seen on this request', $owner['label'] );
 	}
 
 	public function test_closure_is_resolved_from_its_file_without_fatal(): void {
@@ -210,7 +210,7 @@ class OwnerResolverTest extends WP_UnitTestCase {
 		add_filter( 'perfcron_owner_resolved', $filter );
 		$owner  = $this->resolver->resolve( self::HOOK );
 		remove_filter( 'perfcron_owner_resolved', $filter );
-		$this->assertSame( 'Orphaned: nothing handles this event', $owner['label'] );
+		$this->assertSame( 'Handler not seen on this request', $owner['label'] );
 	}
 
 	/**
@@ -224,7 +224,7 @@ class OwnerResolverTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'Plugin: WooCommerce', $labels['woocommerce'] );
 		$this->assertSame( 'WordPress core', $labels['core'] );
-		$this->assertSame( 'Orphaned: nothing handles this event', $labels['orphaned'] );
+		$this->assertSame( 'Handler not seen on this request', $labels['orphaned'] );
 		$this->assertSame( 'Unknown', $labels['unknown'] );
 		$this->assertSame( 'gone-plugin', $labels['gone-plugin'] );
 		$this->assertSame( '', $labels[''] );

@@ -51,7 +51,7 @@ final class OwnerResolver {
 		$owner = $owners ? $this->main_owner( $owners ) : $this->owner(
 			'orphaned',
 			'',
-			__( 'Orphaned: nothing handles this event', 'performant-cron-manager' )
+			__( 'Handler not seen on this request', 'performant-cron-manager' )
 		);
 		$owner = $this->filter_label( $owner, $hook );
 
@@ -170,7 +170,7 @@ final class OwnerResolver {
 		$this->plugin_names = null;
 		$types              = array(
 			'core'     => __( 'WordPress core', 'performant-cron-manager' ),
-			'orphaned' => __( 'Orphaned: nothing handles this event', 'performant-cron-manager' ),
+			'orphaned' => __( 'Handler not seen on this request', 'performant-cron-manager' ),
 			'unknown'  => __( 'Unknown', 'performant-cron-manager' ),
 		);
 		$labels             = array();
