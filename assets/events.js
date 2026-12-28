@@ -180,7 +180,9 @@
 		result.replaceChildren();
 		return window.wp
 			.apiFetch( { path: data.pausePath, method: 'POST', data: { key: event.key, paused, confirmed } } )
-			.then( () => {
+			.then( ( answer ) => {
+				// WordPress may have moved the event since the page loaded (#457): the answer carries its current key.
+				adoptKey( event, toggle.closest( 'tr' ), answer.key );
 				const updated = Object.assign( {}, event, { status: paused ? 'paused' : unpausedStatus( event ) } );
 				const tr = toggle.closest( 'tr' );
 				tr.dataset.status = updated.status;
@@ -240,6 +242,29 @@
 			} );
 	}
 
+	// WordPress moves a repeating event to its next run after a skipped run, so a key from earlier
+	// can be stale (#457). The same hook and args find it again when only one event has them.
+	function sameEvent( item, event ) {
+		return item.hook === event.hook && JSON.stringify( item.args ) === JSON.stringify( event.args );
+	}
+
+	function findCurrent( events, event ) {
+		const byKey = events.find( ( item ) => item.key === event.key );
+		if ( byKey ) {
+			return byKey;
+		}
+		const same = events.filter( ( item ) => sameEvent( item, event ) );
+		return same.length === 1 ? same[ 0 ] : undefined;
+	}
+
+	// The next click on this row uses the current key: the row's attribute and the event the buttons read.
+	function adoptKey( event, tr, key ) {
+		if ( key && key !== event.key ) {
+			event.key = key;
+			tr.dataset.key = key;
+		}
+	}
+
 	// After a run, the row as GET /events has it now. A failed lookup leaves the row as it was.
 	// One page of at most 100 rows (RestController::MAX_PER_PAGE): when the hook has more matches
 	// than that, "not found" proves nothing, so the row stays (#315).
@@ -249,14 +274,16 @@
 			.apiFetch( { path: data.path + '?' + query } )
 			.then( ( answer ) => {
 				const events = answer.events || [];
-				const found = events.find( ( item ) => item.key === event.key );
+				const found = findCurrent( events, event );
 				if ( ! found ) {
 					const complete = Number( answer.total ) <= events.length;
-					if ( complete && tr.isConnected ) {
+					const twins = events.some( ( item ) => sameEvent( item, event ) );
+					if ( complete && ! twins && tr.isConnected ) {
 						dropRow( tr, format( text.ranGone, event.hook, result.textContent ) );
 					}
 					return;
 				}
+				adoptKey( event, tr, found.key );
 				if ( found.status !== tr.dataset.status ) {
 					tr.dataset.status = found.status;
 					tr.querySelector( '.perfcron-status' ).replaceWith( badge( found.status ) );

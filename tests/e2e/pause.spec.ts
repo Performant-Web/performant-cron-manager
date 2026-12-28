@@ -95,10 +95,34 @@ test.describe( 'Pause and resume an event', () => {
 		expect( state().runs ).toEqual( { a: 1, b: 2 } );
 	} );
 
+	// #457: the cron run moved the paused event to a new time; Resume with the row as it was, no reload.
+	test( 'resume works without a reload after a skipped run moved the event, and the error keeps the column width', async ( { admin, page } ) => {
+		await admin.visitAdminPage( SCREEN );
+		const row = await rowWith( page, 'a' );
+		await row.getByRole( 'button', { name: 'Pause' } ).click();
+		await expect( row.locator( '.perfcron-status' ) ).toHaveText( 'Paused' );
+		const next = state().next;
+		runCron();
+		expect( state().next ).not.toEqual( next );
+
+		await row.getByRole( 'button', { name: 'Resume' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveText( `Resumed ${ HOOK }.` );
+		await expect( row.locator( '.perfcron-status' ) ).toHaveText( 'Scheduled' );
+		expect( state().paused ).toEqual( [] );
+
+		// A failure with a long message must not widen the table.
+		const table = page.locator( '#perfcron-events' );
+		const width = ( await table.boundingBox() )?.width;
+		wpCli( `cron event delete ${ HOOK }` );
+		await row.getByRole( 'button', { name: 'Pause' } ).click();
+		await expect( row.getByRole( 'status' ) ).toHaveClass( /perfcron-run-failed/ );
+		expect( ( await table.boundingBox() )?.width ).toEqual( width );
+	} );
+
 	test( 'an event that is gone shows the error in its row', async ( { admin, page } ) => {
 		await admin.visitAdminPage( SCREEN );
 		const row = await rowWith( page, 'a' );
-		runCron();
+		wpCli( `cron event delete ${ HOOK }` );
 
 		await row.getByRole( 'button', { name: 'Pause' } ).click();
 		const result = row.getByRole( 'status' );
