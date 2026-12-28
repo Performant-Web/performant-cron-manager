@@ -97,6 +97,8 @@
 
 .perfcron-run-result {
 	display: block;
+	/* #457: a long message wraps inside the cell instead of widening the table's Actions column. */
+	max-width: 26em;
 	min-height: 1.5em; /* One line of room, so a one-line result moves nothing (#390). */
 	margin-top: 4px;
 	white-space: normal;

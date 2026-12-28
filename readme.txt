@@ -92,6 +92,8 @@ Open Tools → Cron Manager → Diagnosis, click Copy diagnostics, and paste the
 
 = 0.1.0 =
 * In development.
+* Events tab: Pause, Resume, Run now, Edit and Delete keep working after WordPress moves a paused or repeating event to its next run (its skipped run does this). Before, the row's key was stale and the action said "This event is no longer scheduled. Reload the list." The action finds the event by hook and arguments when that is the only match; if several events share them, it still says so. Each action's answer carries the event's current key, so the next click uses it.
+* Events tab: an action's error or result text wraps inside the Actions cell and no longer widens the table.
 * Tests: the accuracy check now builds five events (one single, two recurring on different schedules, one late, one with arguments) and compares each Events tab row with `wp cron event list`, arguments included, in the site's own time zone as WP-CLI reports it.
 * Events tab: an event whose hook has no callback in the request that draws the page now reads "Handler not seen on this request" (status "Handler not seen"), not "Orphaned: nothing handles this event". A plugin that adds its callback only on admin_init or while cron runs has one in its own request, so the old wording could make a working event look dead. The Remove button and its confirmation are unchanged.
 * Week tab: the coming seven days' events by day on the left and the last seven days' failed runs on the right, each half with its own empty and error states.

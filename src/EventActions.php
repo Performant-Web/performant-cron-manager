@@ -256,29 +256,64 @@ final class EventActions {
 	}
 
 	/**
-	 * Look up a key in the cron array. A hook name may itself contain colons.
+	 * Look up a key in the cron array. A hook name may itself contain colons. When the exact
+	 * timestamp misses, WordPress has moved a repeating event after a skipped run (#457): the same
+	 * hook and args at another time is the event, but only if exactly one such slot exists.
 	 *
 	 * @param string $key `timestamp:hook:signature`.
-	 * @return Event|WP_Error
+	 * @return Event|WP_Error The event under its current key.
 	 */
 	private function find( string $key ): array|WP_Error {
 		$first = strpos( $key, ':' );
 		$last  = strrpos( $key, ':' );
-		$cron  = (array) _get_cron_array();
-		if ( false !== $first && $first !== $last && ctype_digit( substr( $key, 0, $first ) ) ) {
-			$timestamp = (int) substr( $key, 0, $first );
-			$hook      = substr( $key, $first + 1, $last - $first - 1 );
-			$event     = $cron[ $timestamp ][ $hook ][ substr( $key, $last + 1 ) ] ?? null;
-			if ( is_array( $event ) ) {
-				return array(
-					'key'       => $key,
-					'hook'      => $hook,
-					'args'      => $event['args'],
-					'schedule'  => ! empty( $event['schedule'] ) ? (string) $event['schedule'] : false,
-					'timestamp' => $timestamp,
-				);
+		if ( false === $first || $first === $last || ! ctype_digit( substr( $key, 0, $first ) ) ) {
+			return $this->not_found();
+		}
+		$cron      = (array) _get_cron_array();
+		$timestamp = (int) substr( $key, 0, $first );
+		$hook      = substr( $key, $first + 1, $last - $first - 1 );
+		$signature = substr( $key, $last + 1 );
+		$event     = $this->event_at( $cron, $timestamp, $hook, $signature );
+		if ( null !== $event ) {
+			return $event;
+		}
+		$moved = array();
+		foreach ( $cron as $time => $hooks ) {
+			if ( isset( $hooks[ $hook ][ $signature ] ) ) {
+				$moved[] = (int) $time;
 			}
 		}
+		$only = $this->event_at( $cron, $moved[0] ?? 0, $hook, $signature );
+		return 1 === count( $moved ) && null !== $only ? $only : $this->not_found();
+	}
+
+	/**
+	 * The event in one slot of the cron array, under the key it has there.
+	 *
+	 * @param array<mixed> $cron      The cron array.
+	 * @param int          $timestamp Run time.
+	 * @param string       $hook      Hook.
+	 * @param string       $signature Args signature.
+	 * @return Event|null
+	 */
+	private function event_at( array $cron, int $timestamp, string $hook, string $signature ): ?array {
+		$event = $cron[ $timestamp ][ $hook ][ $signature ] ?? null;
+		if ( ! is_array( $event ) ) {
+			return null;
+		}
+		return array(
+			'key'       => $this->key( $timestamp, $hook, (array) $event['args'] ),
+			'hook'      => $hook,
+			'args'      => $event['args'],
+			'schedule'  => ! empty( $event['schedule'] ) ? (string) $event['schedule'] : false,
+			'timestamp' => $timestamp,
+		);
+	}
+
+	/**
+	 * The 404 every action answers with when no single event matches the key.
+	 */
+	private function not_found(): WP_Error {
 		return new WP_Error( 'perfcron_event_not_found', __( 'This event is no longer scheduled. Reload the list.', 'performant-cron-manager' ), array( 'status' => 404 ) );
 	}
 
