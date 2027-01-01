@@ -70,9 +70,9 @@ jobs:
       # Read-only: this repo's issues, PRs and checks, and the factory (the
       # picker, and the factory#275 queue issue).
       - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.AGENT_APP_ID }}
+          client-id: ${{ vars.AGENT_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: performant-cron-manager,factory
@@ -139,9 +139,9 @@ jobs:
 
       # The agent's token: this repo only, no `workflows`, so it can't change CI.
       - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.AGENT_APP_ID }}
+          client-id: ${{ vars.AGENT_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: performant-cron-manager
@@ -153,9 +153,9 @@ jobs:
 
       # The factory's machinery, read-only; this token isn't kept.
       - id: factory
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.AGENT_APP_ID }}
+          client-id: ${{ vars.AGENT_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: factory
@@ -275,9 +275,9 @@ jobs:
       # long run's end, and both reports then failed with HTTP 401.
       - id: report
         if: always()
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.AGENT_APP_ID }}
+          client-id: ${{ vars.AGENT_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: performant-cron-manager
@@ -336,9 +336,9 @@ jobs:
       REASON: ${{ needs.pick.outputs.reason }}
     steps:
       - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.AGENT_APP_ID }}
+          client-id: ${{ vars.AGENT_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: performant-cron-manager
@@ -374,9 +374,9 @@ jobs:
       REASON: ${{ needs.pick.outputs.reason }}
     steps:
       - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.AGENT_APP_ID }}
+          client-id: ${{ vars.AGENT_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: performant-cron-manager
