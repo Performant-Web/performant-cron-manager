@@ -2,7 +2,7 @@
 # Tests for bin/dev's settings (no Docker needed): `bin/dev config` only
 # resolves the keys. Run: tests/bin/dev-settings.sh
 set -u
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit
 fail=0
 
 refused() { # refused DESCRIPTION ARGS...: bin/dev config stops
