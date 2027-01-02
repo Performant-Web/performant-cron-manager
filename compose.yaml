@@ -72,11 +72,10 @@ services:
         if ( getenv( 'PERFCRON_REDIS_HOST' ) ) {
             define( 'WP_REDIS_HOST', getenv( 'PERFCRON_REDIS_HOST' ) );
         }
-        // MEMORY_LIMIT: PHP's own limit (web and WP-CLI load this file) and WordPress's.
+        // MEMORY_LIMIT: PHP's own limit (web and WP-CLI load this file) and WP_MEMORY_LIMIT; WP_MAX_MEMORY_LIMIT stays WordPress's 256M, as on a real host.
         if ( getenv( 'PERFCRON_MEMORY_LIMIT' ) ) {
             ini_set( 'memory_limit', getenv( 'PERFCRON_MEMORY_LIMIT' ) );
             define( 'WP_MEMORY_LIMIT', getenv( 'PERFCRON_MEMORY_LIMIT' ) );
-            define( 'WP_MAX_MEMORY_LIMIT', getenv( 'PERFCRON_MEMORY_LIMIT' ) );
         }
     volumes:
       - .:/var/www/html/wp-content/plugins/performant-cron-manager

@@ -29,4 +29,10 @@ refused "WooCommerce version with junk" WOOCOMMERCE_VERSION=latest
 refused "WooCommerce version with a flag" WOOCOMMERCE_VERSION=1.0--x
 refused "other keys still need a value" WP_PORT=
 
+# MEMORY_LIMIT sets PHP's limit and WP_MEMORY_LIMIT, never WP_MAX_MEMORY_LIMIT.
+if grep -q "define( 'WP_MAX_MEMORY_LIMIT'" compose.yaml; then echo "FAIL compose defines WP_MAX_MEMORY_LIMIT"; fail=1; else echo "ok   WP_MAX_MEMORY_LIMIT is left to WordPress"; fi
+if grep -q "define( 'WP_MEMORY_LIMIT'" compose.yaml; then echo "ok   WP_MEMORY_LIMIT is set"; else echo "FAIL WP_MEMORY_LIMIT not set"; fail=1; fi
+# OBJECT_CACHE=redis: the test suite's config gets the host and its own database.
+if grep -q "WP_REDIS_DATABASE', 1" bin/dev && grep -q "perfcron-redis/d" bin/dev; then echo "ok   test config gets redis host and database 1"; else echo "FAIL test config redis lines"; fail=1; fi
+
 exit $fail

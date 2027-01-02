@@ -95,6 +95,12 @@ skip() { # skip NAME REASON
 	SUMMARY+=("$(printf '%-4s  %-18s %s' SKIP "$1" "$2")")
 }
 
+# The first non-empty line of a log, cut to 200 characters: what a check shows
+# when its tool printed no summary line to parse.
+first_line() {
+	awk 'NF { print substr( $0, 1, 200 ); exit }' "$1" || true
+}
+
 # step NAME LOG COMMAND: run COMMAND in the stack, its output in .check-logs/LOG.
 # Sets STATUS (the exit code) and SECS.
 step() {
@@ -178,7 +184,12 @@ check_phpunit() {
 	cmd="$env vendor/bin/phpunit --colors=never"
 	[ -n "$filter" ] && cmd="$cmd --filter '$filter'"
 	step phpunit "$log" "$cmd"
-	counts="$(grep -E '^(OK \(|Tests: |No tests executed)' "$LOGS/$log" | tail -n1)"
+	counts="$(grep -E '^(OK \(|Tests: |No tests executed)' "$LOGS/$log" | tail -n1 || true)"
+	# No summary line: the tool died before it ran the tests (a failed bootstrap).
+	if [ -z "$counts" ]; then
+		report FAIL "$name" "no PHPUnit summary; log starts: $(first_line "$LOGS/$log")" "$SECS"
+		return 0
+	fi
 	# The WordPress test suite says so when WP_MULTISITE took.
 	if [[ "$env" == *WP_MULTISITE=1* ]] && ! grep -q 'Running as multisite' "$LOGS/$log"; then
 		report FAIL "$name" "didn't run as multisite" "$SECS"
@@ -231,9 +242,11 @@ check_e2e() {
 		runuser -u www-data -- env HOME=/tmp/perfcron-e2e WP_ARTIFACTS_PATH=/tmp/perfcron-e2e \
 			WP_BASE_URL=\"\$(runuser -u www-data -- wp option get home)\" PERFCRON_WP_ROOT=/var/www/html PERFCRON_BROWSER_CHANNEL=chromium PERFCRON_CONFLICT=${PERFCRON_CONFLICT:-} \
 			node_modules/.bin/playwright test --reporter=list ${CI:+--retries=1} $specs"
-	counts="$(grep -E '^ *[0-9]+ (passed|failed|flaky|skipped)' "$LOGS/playwright.log" | sed 's/^ *//; s/ (.*//' | paste -sd, - | sed 's/,/, /g')"
+	counts="$(grep -E '^ *[0-9]+ (passed|failed|flaky|skipped)' "$LOGS/playwright.log" | sed 's/^ *//; s/ (.*//' | paste -sd, - | sed 's/,/, /g' || true)"
 	e2e_ci_details
-	if [ "$STATUS" = 0 ]; then
+	if [ -z "$counts" ]; then
+		report FAIL Playwright "$what: no Playwright summary; log starts: $(first_line "$LOGS/playwright.log")" "$SECS"
+	elif [ "$STATUS" = 0 ]; then
 		report PASS Playwright "$what: ${counts:-done}" "$SECS"
 	else
 		first="$(grep -m1 -E '^ *1\) ' "$LOGS/playwright.log" | sed 's/^ *1) //' || true)"
@@ -279,7 +292,9 @@ check_budget() {
 		echo "front-end queries: active $on, inactive $off"
 		[ "$on" -le "$off" ]'
 	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
-	if [ "$STATUS" = 0 ]; then
+	if ! grep -q '^front-end queries:' "$LOGS/budget.log"; then
+		report FAIL Budget "no budget result; log starts: $(first_line "$LOGS/budget.log")" "$SECS"
+	elif [ "$STATUS" = 0 ]; then
 		report PASS Budget "+0 queries on a front-end load (${line#front-end queries: })" "$SECS"
 	else
 		report FAIL Budget "SPEC §10, front-end +0 queries: ${line}" "$SECS"
@@ -332,7 +347,9 @@ check_plugin_check() {
 		node .github/scripts/plugin-check.mjs /tmp/perfcron-plugin-check.txt'
 	line="$(grep -m1 '^plugin check:' "$LOGS/plugin-check.log" || tail -n1 "$LOGS/plugin-check.log")"
 	line="${line#plugin check: }"
-	if [ "$STATUS" = 0 ]; then
+	if ! grep -q '^plugin check:' "$LOGS/plugin-check.log"; then
+		report FAIL "Plugin Check" "no Plugin Check result; log starts: $(first_line "$LOGS/plugin-check.log")" "$SECS"
+	elif [ "$STATUS" = 0 ]; then
 		report PASS "Plugin Check" "$line" "$SECS"
 	else
 		report FAIL "Plugin Check" "$line" "$SECS"
@@ -357,7 +374,9 @@ check_debug_log() {
 			console.log( found.length + ' problem(s)' );
 			process.exit( found.length ? 1 : 0 );\""
 	n="$(tail -n1 "$LOGS/debug-log.log")"
-	if [ "$STATUS" = 0 ]; then
+	if ! grep -q ' problem(s)$' "$LOGS/debug-log.log"; then
+		report FAIL debug.log "no result; log starts: $(first_line "$LOGS/debug-log.log")" "$SECS"
+	elif [ "$STATUS" = 0 ]; then
 		report PASS debug.log "clean" "$SECS"
 	else
 		first="$(head -n1 "$LOGS/debug-log.log")"
@@ -449,4 +468,5 @@ main() {
 	exit "$FAILED"
 }
 
-main
+# Sourced by tests/bin/check-summary.sh, which calls single checks.
+[ "${BASH_SOURCE[0]}" != "$0" ] || main
