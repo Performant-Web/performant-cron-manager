@@ -90,8 +90,8 @@ jobs:
         run: |
           set -o pipefail
           # shellcheck disable=SC2086
-          bash -x bin/dev up "DEV_IMAGE_TAG=$SETUP" "DB_IMAGE=$DB" $EXTRA 2>&1 | tail -n 70 | tee /tmp/check.txt
-          bin/check --full | tee -a /tmp/check.txt
+          bin/dev up "DEV_IMAGE_TAG=$SETUP" "DB_IMAGE=$DB" $EXTRA 2>&1 | tail -n 12 | tee /tmp/check.txt
+          bash -x bin/check --full 2>&1 | tail -n 90 | tee -a /tmp/check.txt
 
       - name: Stack output on failure
         if: failure()
