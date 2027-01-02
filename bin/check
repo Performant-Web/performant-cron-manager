@@ -290,10 +290,13 @@ check_budget() {
 		queries >/dev/null
 		off=$(lower)
 		echo "front-end queries: active $on, inactive $off"
+		if [ "$on" -eq 0 ] || [ "$off" -eq 0 ]; then echo "no queries counted: the measurement is broken"; exit 1; fi
 		[ "$on" -le "$off" ]'
 	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
 	if ! grep -q '^front-end queries:' "$LOGS/budget.log"; then
 		report FAIL Budget "no budget result; log starts: $(first_line "$LOGS/budget.log")" "$SECS"
+	elif grep -q '^no queries counted' "$LOGS/budget.log"; then
+		report FAIL Budget "no queries counted: the measurement is broken (${line#front-end queries: })" "$SECS"
 	elif [ "$STATUS" = 0 ]; then
 		report PASS Budget "+0 queries on a front-end load (${line#front-end queries: })" "$SECS"
 	else
