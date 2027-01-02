@@ -60,18 +60,21 @@ jobs:
 
   leg:
     needs: plan
-    if: needs.plan.outputs.mode != 'skip'
-    name: ${{ matrix.setup }} + ${{ matrix.db }}
+    name: ${{ matrix.setup }} + ${{ matrix.extra }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      issues: write
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.legs) }}
+      matrix:
+        include:
+          - { setup: most-common, db: "mariadb:10.11", extra: "OBJECT_CACHE=redis" }
+          - { setup: most-common, db: "mariadb:10.11", extra: "MEMORY_LIMIT=128M" }
+          - { setup: oldest-supported, db: "mariadb:10.11", extra: "WOOCOMMERCE=on WOOCOMMERCE_VERSION=10.7.1" }
     env:
       SETUP: ${{ matrix.setup }}
+      EXTRA: ${{ matrix.extra }}
       DB: ${{ matrix.db }}
       QUERY_MONITOR: "off"
       # The conflict spec (SPEC §11: WooCommerce, Yoast, Wordfence and the rest
@@ -88,7 +91,8 @@ jobs:
       - name: bin/dev up, then bin/check --full
         run: |
           set -o pipefail
-          bin/dev up "DEV_IMAGE_TAG=$SETUP" "DB_IMAGE=$DB" 2>&1 | tail -n 3 | tee /tmp/check.txt
+          # shellcheck disable=SC2086
+          bin/dev up "DEV_IMAGE_TAG=$SETUP" "DB_IMAGE=$DB" $EXTRA 2>&1 | tail -n 12 | tee /tmp/check.txt
           bin/check --full | tee -a /tmp/check.txt
 
       - name: Stack output on failure
