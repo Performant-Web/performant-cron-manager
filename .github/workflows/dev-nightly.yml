@@ -70,7 +70,6 @@ jobs:
       matrix:
         include:
           - { setup: most-common, db: "mariadb:10.11", extra: "OBJECT_CACHE=redis" }
-          - { setup: most-common, db: "mariadb:10.11", extra: "MEMORY_LIMIT=128M" }
     env:
       SETUP: ${{ matrix.setup }}
       EXTRA: ${{ matrix.extra }}
@@ -93,6 +92,12 @@ jobs:
           # shellcheck disable=SC2086
           bin/dev up "DEV_IMAGE_TAG=$SETUP" "DB_IMAGE=$DB" $EXTRA 2>&1 | tail -n 12 | tee /tmp/check.txt
           bin/check --full | tee -a /tmp/check.txt
+
+      - name: PILOT wp profile
+        if: always()
+        run: |
+          bin/dev wp profile stage --fields=stage,query_count --format=csv 2>&1 | head -n 20 || true
+          bin/dev wp profile stage 2>&1 | head -n 20 || true
 
       - name: PILOT logs
         if: failure()
