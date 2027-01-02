@@ -70,6 +70,8 @@ jobs:
       matrix:
         include:
           - { setup: most-common, db: "mariadb:10.11", extra: "OBJECT_CACHE=redis" }
+          - { setup: most-common, db: "mariadb:10.11", extra: "MEMORY_LIMIT=128M" }
+          - { setup: oldest-supported, db: "mariadb:10.11", extra: "WOOCOMMERCE=on WOOCOMMERCE_VERSION=10.7.1" }
     env:
       SETUP: ${{ matrix.setup }}
       EXTRA: ${{ matrix.extra }}
