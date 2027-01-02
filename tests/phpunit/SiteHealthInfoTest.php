@@ -184,7 +184,7 @@ class SiteHealthInfoTest extends WP_UnitTestCase {
 	 */
 	private function boot_again(): void {
 		remove_all_filters( 'debug_information' );
-		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
+		$booted = perfcron_accessible( new \ReflectionProperty( Plugin::class, 'booted' ) );
 		// Needed on PHP 8.0 only; a no-op since 8.1 and deprecated in 8.5.
 		if ( PHP_VERSION_ID < 80100 ) {
 			$booted->setAccessible( true );

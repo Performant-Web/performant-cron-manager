@@ -445,7 +445,7 @@ class TickRecorderTest extends WP_UnitTestCase {
 	public function test_a_hook_of_another_plugin_keeps_its_slug(): void {
 		$this->assertTrue( class_exists( \ActionScheduler::class ), 'Action Scheduler is loaded by the test bootstrap.' );
 		add_action( 'perfcron_test_other_plugin', array( \ActionScheduler::class, 'store' ), 10, 0 );
-		$file     = (string) ( new \ReflectionMethod( \ActionScheduler::class, 'store' ) )->getFileName();
+		$file     = (string) perfcron_accessible( new \ReflectionMethod( \ActionScheduler::class, 'store' ) )->getFileName();
 		$expected = ( new OwnerResolver() )->owner_for_file( $file );
 
 		$this->assertSame( 'plugin', $expected['type'] );
