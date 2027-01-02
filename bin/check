@@ -267,8 +267,13 @@ check_e2e() {
 # check), which would land on whichever state happened to be cold. So the
 # value the site had is written back after each toggle and at the end; when
 # the site has no such option, nothing is written.
+#
+# The stack prints the counts and the host decides. With OBJECT_CACHE=off a 0
+# means the measurement is broken. With OBJECT_CACHE=redis 0 is a true reading:
+# the persistent cache serves the whole load, so 0 and 0 pass (#474). Cache
+# misses are printed, not judged, until the nightly shows they are stable.
 check_budget() {
-	local line
+	local line on off onm offm cache detail status
 	# shellcheck disable=SC2016 # expands inside the stack
 	if ! in_stack 'runuser -u www-data -- wp help profile' >/dev/null 2>&1; then
 		skip Budget "wp profile isn't in this image yet"
@@ -278,30 +283,60 @@ check_budget() {
 	step budget budget.log 'set -e
 		w() { runuser -u www-data -- wp "$@"; }
 		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
-		queries() { w profile stage --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
-		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
+		queries() { w profile stage --fields=stage,query_count,cache_misses --format=csv | awk -F, "NR > 1 { q += \$2; m += \$3 } END { print q + 0, m + 0 }"; }
+		lower() { read -r aq am <<<"$(queries)"; read -r bq bm <<<"$(queries)"; if [ "$aq" -le "$bq" ]; then echo "$aq $am"; else echo "$bq $bm"; fi; }
 		as=$(w option get action_scheduler_migration_status 2>/dev/null || true)
 		hold_as() { [ -z "$as" ] || w option update action_scheduler_migration_status "$as" --quiet; }
 		trap "w plugin activate performant-cron-manager $net --quiet; hold_as" EXIT
 		queries >/dev/null
-		on=$(lower)
+		read -r on onm <<<"$(lower)"
 		w plugin deactivate performant-cron-manager $net --quiet
 		hold_as
 		queries >/dev/null
-		off=$(lower)
+		read -r off offm <<<"$(lower)"
 		echo "front-end queries: active $on, inactive $off"
-		if [ "$on" -eq 0 ] || [ "$off" -eq 0 ]; then echo "no queries counted: the measurement is broken"; exit 1; fi
-		[ "$on" -le "$off" ]'
-	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
+		echo "cache misses: active $onm, inactive $offm"'
 	if ! grep -q '^front-end queries:' "$LOGS/budget.log"; then
 		report FAIL Budget "no budget result; log starts: $(first_line "$LOGS/budget.log")" "$SECS"
-	elif grep -q '^no queries counted' "$LOGS/budget.log"; then
-		report FAIL Budget "no queries counted: the measurement is broken (${line#front-end queries: })" "$SECS"
-	elif [ "$STATUS" = 0 ]; then
-		report PASS Budget "+0 queries on a front-end load (${line#front-end queries: })" "$SECS"
-	else
-		report FAIL Budget "SPEC §10, front-end +0 queries: ${line}" "$SECS"
+		return 0
 	fi
+	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log")"
+	if [[ ! "$line" =~ active\ ([0-9]+),\ inactive\ ([0-9]+) ]]; then
+		report FAIL Budget "unreadable budget line: $line" "$SECS"
+		return 0
+	fi
+	on=${BASH_REMATCH[1]} off=${BASH_REMATCH[2]}
+	line="$(grep -m1 '^cache misses:' "$LOGS/budget.log" || true)"
+	if [[ "$line" =~ active\ ([0-9]+),\ inactive\ ([0-9]+) ]]; then
+		onm=${BASH_REMATCH[1]} offm=${BASH_REMATCH[2]}
+	else
+		onm='?' offm='?'
+	fi
+	cache="$(object_cache)"
+	budget_verdict "$cache" "$on" "$off" && status=0 || status=$?
+	detail="active $on, inactive $off; cache misses active $onm, inactive $offm; object cache: $cache"
+	if [ "$status" = 2 ]; then
+		report FAIL Budget "no queries counted: the measurement is broken ($detail)" "$SECS"
+	elif [ "$status" = 0 ]; then
+		report PASS Budget "+0 queries on a front-end load ($detail)" "$SECS"
+	else
+		report FAIL Budget "SPEC §10, front-end +0 queries: $detail" "$SECS"
+	fi
+}
+
+# The OBJECT_CACHE the stack was started with (bin/dev up writes .dev.state);
+# off when there is none.
+object_cache() {
+	local f="${DEV_STATE:-$ROOT/.dev.state}" v=""
+	[ -f "$f" ] && v="$(sed -n 's/^OBJECT_CACHE=//p' "$f" | tail -n1)"
+	echo "${v:-off}"
+}
+
+# budget_verdict CACHE ON OFF: 0 pass (ON no more than OFF), 1 fail, 2 a 0 that
+# means the measurement is broken (only with the object cache off).
+budget_verdict() {
+	if [ "$1" != redis ] && { [ "$2" -eq 0 ] || [ "$3" -eq 0 ]; }; then return 2; fi
+	[ "$2" -le "$3" ]
 }
 
 # Plugin Check on the distributable, as CI's plugin-check job runs it
