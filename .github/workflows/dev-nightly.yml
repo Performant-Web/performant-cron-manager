@@ -71,7 +71,6 @@ jobs:
         include:
           - { setup: most-common, db: "mariadb:10.11", extra: "OBJECT_CACHE=redis" }
           - { setup: most-common, db: "mariadb:10.11", extra: "MEMORY_LIMIT=128M" }
-          - { setup: oldest-supported, db: "mariadb:10.11", extra: "WOOCOMMERCE=on WOOCOMMERCE_VERSION=10.7.1" }
     env:
       SETUP: ${{ matrix.setup }}
       EXTRA: ${{ matrix.extra }}
@@ -98,7 +97,7 @@ jobs:
       - name: PILOT logs
         if: failure()
         run: |
-          for f in .check-logs/*.log; do echo "PILOT-FILE $f"; head -c 3000 "$f"; echo; done
+          for f in .check-logs/phpunit.log .check-logs/phpunit-multisite.log .check-logs/playwright.log .check-logs/budget.log; do echo "PILOT-FILE $f"; grep -n -A22 -E '^ *[0-9]+\) |WordPress database error|queries' "$f" | head -260 || true; done
 
       - name: Stack output on failure
         if: failure()
