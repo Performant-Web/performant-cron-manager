@@ -22,7 +22,9 @@
 #                                plugin, enabled; up fails unless Connected
 #                                (off: none). "down" removes the service.
 #   MEMORY_LIMIT=128M            PHP memory_limit (web and WP-CLI),
-#                                WP_MEMORY_LIMIT and WP_MAX_MEMORY_LIMIT
+#                                and WP_MEMORY_LIMIT (not WP_MAX_MEMORY_LIMIT: as on a
+#                                real host, WordPress raises admin and WP-CLI
+#                                requests to 256M when PHP lets it)
 #                                (empty: the image's)
 #
 # Settings, later ones winning: .dev.env, your environment, the "env:" line
@@ -288,6 +290,17 @@ sed -e "s/youremptytestdbnamehere/wordpress_test/" \
 	-e "s/'localhost'/'db'/" \
 	-e "s#dirname( __FILE__ ) . '/src/'#'/var/www/html/'#" \
 	wp-tests-config-sample.php > wp-tests-config.php
+SH
+	# OBJECT_CACHE=redis: the suite's drop-in must find the service too, on its own
+	# Redis database (1; the dev site uses 0), so a test run never reads or
+	# flushes the dev site's cache. OBJECT_CACHE=off: both lines go.
+	in_wp <<SH
+set -eu
+cd "\$WP_TESTS_DIR"
+sed -i '/perfcron-redis/d' wp-tests-config.php
+if [ "${OBJECT_CACHE:-off}" = redis ]; then
+	sed -i "1a define( 'WP_REDIS_HOST', 'redis' ); define( 'WP_REDIS_DATABASE', 1 ); // perfcron-redis" wp-tests-config.php
+fi
 SH
 }
 
