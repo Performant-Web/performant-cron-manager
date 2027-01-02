@@ -19,6 +19,7 @@ if ( ! file_exists( $perfcron_tests_dir . '/includes/functions.php' ) ) {
 define( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH', dirname( __DIR__, 2 ) . '/vendor/yoast/phpunit-polyfills' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
 
 require_once $perfcron_tests_dir . '/includes/functions.php';
+require_once __DIR__ . '/accessible.php';
 
 tests_add_filter(
 	'muplugins_loaded',
