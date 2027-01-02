@@ -25,13 +25,16 @@ final class Lifecycle {
 	 * @param string[] $tables       Our tables, without the site prefix.
 	 * @param string[] $kept_options Options kept with the tables when "keep data" is ticked.
 	 * @param callable $keep_data    Reads the current site's "keep data on uninstall" setting: fn(): bool.
+	 * @param string[] $transients   Transients we know by name, without the WordPress prefix. With a persistent object
+	 *                               cache they are not in the options table, so the prefix search cannot find them.
 	 */
 	public function __construct(
 		private wpdb $db,
 		private string $prefix,
 		private array $tables,
 		private array $kept_options,
-		private $keep_data
+		private $keep_data,
+		private array $transients = array()
 	) {}
 
 	/**
@@ -79,12 +82,7 @@ final class Lifecycle {
 	public function uninstall_site(): void {
 		$keep = (bool) call_user_func( $this->keep_data );
 		$this->unschedule_events();
-		foreach ( $this->option_names( '_transient_' ) as $name ) {
-			delete_option( $name );
-		}
-		foreach ( $this->option_names( '_site_transient_' ) as $name ) {
-			delete_option( $name );
-		}
+		$this->delete_transients();
 		foreach ( $this->option_names( '' ) as $name ) {
 			if ( ! $keep || ! in_array( $name, $this->kept_options, true ) ) {
 				delete_option( $name );
@@ -148,6 +146,31 @@ final class Lifecycle {
 	}
 
 	/**
+	 * Delete our transients through WordPress, so a persistent object cache is cleaned too. The rows found by
+	 * prefix (and their timeout rows) go as well, which also catches a timeout whose value is already gone.
+	 */
+	private function delete_transients(): void {
+		foreach ( $this->option_names( '_transient_' ) as $name ) {
+			$key = substr( $name, strlen( '_transient_' ) );
+			if ( ! str_starts_with( $key, 'timeout_' ) ) {
+				delete_transient( $key );
+			}
+			delete_option( $name );
+		}
+		foreach ( $this->option_names( '_site_transient_' ) as $name ) {
+			$key = substr( $name, strlen( '_site_transient_' ) );
+			if ( ! str_starts_with( $key, 'timeout_' ) ) {
+				delete_site_transient( $key );
+			}
+			delete_option( $name );
+		}
+		foreach ( $this->transients as $key ) {
+			delete_transient( $key );
+			delete_site_transient( $key );
+		}
+	}
+
+	/**
 	 * Option names on the current site that start with a WordPress prefix followed by ours.
 	 * Transients include their `_timeout_` rows, so an orphaned timeout goes too.
 	 *
@@ -177,6 +200,10 @@ final class Lifecycle {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$keys = $this->db->get_col( $this->db->prepare( 'SELECT meta_key FROM %i WHERE site_id = %d AND meta_key LIKE %s', $this->db->sitemeta, $network_id, $this->db->esc_like( $wp_prefix . $this->prefix ) . '%' ) );
 			foreach ( (array) $keys as $key ) {
+				$key = (string) $key;
+				if ( str_starts_with( $key, $wp_prefix ) && ! str_starts_with( $key, $wp_prefix . 'timeout_' ) ) {
+					delete_site_transient( substr( $key, strlen( $wp_prefix ) ) );
+				}
 				delete_network_option( $network_id, (string) $key );
 			}
 		}

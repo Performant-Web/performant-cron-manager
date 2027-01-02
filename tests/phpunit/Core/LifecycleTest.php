@@ -8,6 +8,7 @@
 namespace Performant\CronManager\Tests\Core;
 
 use Performant\CronManager\Core\Lifecycle\Lifecycle;
+use Performant\CronManager\Core\RunLog\LastFailure;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Plugin;
 use RuntimeException;
@@ -69,6 +70,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		update_option( 'perfcron_paused_hooks', array( 'some_hook:abc' => true ), false );
 		set_transient( 'perfcron_run_abc', array( 'hook' => 'x' ), HOUR_IN_SECONDS );
 		set_site_transient( 'perfcron_check', 1, HOUR_IN_SECONDS );
+		set_transient( LastFailure::TRANSIENT, array( 'during' => 'write' ), HOUR_IN_SECONDS );
 		wp_schedule_event( time() + 60, 'daily', 'perfcron_prune_log' );
 		wp_schedule_event( time() + 60, 'hourly', 'perfcron_check_stopped' );
 		wp_schedule_single_event( time() + 90, 'perfcron_later', array( 'a' => 1 ) );
@@ -90,6 +92,20 @@ class LifecycleTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Assert that the transients only a prefix search can find are gone. With a persistent object cache they are not
+	 * in the options table, nothing can list the cache's keys, and a run token expires on its own within minutes,
+	 * so the assertion is skipped there; the named transient below is still checked.
+	 *
+	 * @param bool $network Whether to check the site transient instead of the run token.
+	 */
+	private function assert_unnamed_transients_removed( bool $network = false ): void {
+		if ( ! wp_using_ext_object_cache() ) {
+			$this->assertFalse( $network ? get_site_transient( 'perfcron_check' ) : get_transient( 'perfcron_run_abc' ) );
+		}
+		$this->assertFalse( get_transient( LastFailure::TRANSIENT ), 'the named transient goes on every setup' );
+	}
+
+	/**
 	 * Assert that nothing of ours is left on the current site, apart from what "keep data" keeps.
 	 *
 	 * @param bool $kept Whether the log and settings should still be there.
@@ -98,7 +114,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertFalse( get_option( 'perfcron_last_tick' ) );
 		$this->assertFalse( get_option( 'perfcron_paused_hooks' ) );
 		$this->assertFalse( get_option( 'perfcron_alert_state' ) );
-		$this->assertFalse( get_transient( 'perfcron_run_abc' ) );
+		$this->assert_unnamed_transients_removed();
 		$this->assertFalse( wp_next_scheduled( 'perfcron_prune_log' ) );
 		$this->assertFalse( wp_next_scheduled( 'perfcron_check_stopped' ) );
 		$this->assertFalse( wp_next_scheduled( 'perfcron_later', array( 'a' => 1 ) ) );
@@ -146,7 +162,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		Plugin::lifecycle()->uninstall();
 
 		$this->assert_ours_removed();
-		$this->assertFalse( get_site_transient( 'perfcron_check' ) );
+		$this->assert_unnamed_transients_removed( true );
 		$this->assert_others_untouched();
 	}
 
@@ -233,7 +249,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		Plugin::lifecycle()->uninstall();
 
 		$this->assert_ours_removed();
-		$this->assertFalse( get_site_transient( 'perfcron_check' ) );
+		$this->assert_unnamed_transients_removed( true );
 		foreach ( $sites as $i => $site_id ) {
 			switch_to_blog( $site_id );
 			$this->assert_ours_removed( 2 === $i );

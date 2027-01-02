@@ -16,6 +16,7 @@ use Performant\CronManager\Core\Lifecycle\Lifecycle;
 use Performant\CronManager\Core\Lifecycle\SiteSetup;
 use Performant\CronManager\Core\Rest\Rest;
 use Performant\CronManager\Core\Rest\SettingsRoutes;
+use Performant\CronManager\Core\RunLog\LastFailure;
 use Performant\CronManager\Core\RunLog\RunLog;
 use Performant\CronManager\Core\Settings\Field;
 use Performant\CronManager\Core\Settings\Settings;
@@ -179,7 +180,8 @@ final class Plugin {
 			'perfcron_',
 			array( 'perfcron_log' ),
 			array( 'perfcron_settings', 'perfcron_db_version', CustomSchedules::OPTION ),
-			static fn(): bool => (bool) self::settings()->get( 'keep_data_on_uninstall' )
+			static fn(): bool => (bool) self::settings()->get( 'keep_data_on_uninstall' ),
+			array( LastFailure::TRANSIENT )
 		);
 	}
 

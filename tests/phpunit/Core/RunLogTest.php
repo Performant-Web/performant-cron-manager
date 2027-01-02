@@ -297,6 +297,10 @@ class RunLogTest extends WP_UnitTestCase {
 		$this->assertSame( 'write', $failure['during'] );
 		$this->assertStringContainsString( 'SQL syntax', $failure['error'] );
 		$this->assertEqualsWithDelta( time(), $failure['at'], 5 );
+		if ( wp_using_ext_object_cache() ) {
+			// With a persistent object cache the transient is not in the options table: there is no row, timeout or autoload flag to read.
+			return;
+		}
 		$this->assertNotFalse( get_option( '_transient_timeout_' . RunLog::FAILURE_TRANSIENT ), 'the transient expires' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- reads the stored row's autoload flag.
 		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", '_transient_' . RunLog::FAILURE_TRANSIENT ) );
