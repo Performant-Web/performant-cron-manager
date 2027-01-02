@@ -15,6 +15,16 @@
 #                                            (--stack: the containers' output)
 #   bin/dev config [--issue N] [KEY=VALUE ...]  print the settings up would use
 #
+# Setups (each a key in .dev.env):
+#   WOOCOMMERCE_VERSION=10.7.1   with WOOCOMMERCE=on, that WooCommerce release
+#                                (empty: the current one)
+#   OBJECT_CACHE=redis           a redis:7-alpine service, the redis-cache
+#                                plugin, enabled; up fails unless Connected
+#                                (off: none). "down" removes the service.
+#   MEMORY_LIMIT=128M            PHP memory_limit (web and WP-CLI),
+#                                WP_MEMORY_LIMIT and WP_MAX_MEMORY_LIMIT
+#                                (empty: the image's)
+#
 # Settings, later ones winning: .dev.env, your environment, the "env:" line
 # of issue N (bin/dev up --issue N; needs gh), then KEY=VALUE arguments. Only
 # the keys in .dev.env are read, and values are plain words, so an issue body
@@ -34,7 +44,9 @@ ROOT="${DEV_ROOT:-$TOOLS}"
 ROOT="$(cd "$ROOT" && pwd)"
 cd "$ROOT"
 
-KEYS="DEV_IMAGE_TAG DB_IMAGE WP_PORT WOOCOMMERCE MULTISITE QUERY_MONITOR"
+KEYS="DEV_IMAGE_TAG DB_IMAGE WP_PORT WOOCOMMERCE MULTISITE QUERY_MONITOR WOOCOMMERCE_VERSION OBJECT_CACHE MEMORY_LIMIT"
+# Keys whose default is empty (the image's or the current release's).
+OPTIONAL_KEYS="WOOCOMMERCE_VERSION MEMORY_LIMIT"
 STATE="${DEV_STATE:-$ROOT/.dev.state}"
 REPO=Performant-Web/performant-cron-manager
 PLUGIN=/var/www/html/wp-content/plugins/performant-cron-manager
@@ -45,7 +57,7 @@ die() {
 }
 
 usage() {
-	sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+	sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 is_key() {
@@ -56,7 +68,7 @@ is_key() {
 # set_setting KEY VALUE: a known key and a plain value, or stop.
 set_setting() {
 	is_key "$1" || die "unknown setting '$1' (known: $KEYS)"
-	[[ "$2" =~ ^[A-Za-z0-9._:/@-]+$ ]] || die "'$2' isn't a plain value for $1"
+	[[ "$2" =~ ^[A-Za-z0-9._:/@-]*$ ]] || die "'$2' isn't a plain value for $1"
 	printf -v "$1" '%s' "$2"
 	export "${1?}"
 }
@@ -136,12 +148,16 @@ settings() {
 	done
 	local k
 	for k in $KEYS; do
+		case " $OPTIONAL_KEYS " in *" $k "*) continue ;; esac
 		[ -n "${!k:-}" ] || die "$k has no value (.dev.env sets every key)"
 	done
 	local s
 	for s in WOOCOMMERCE MULTISITE QUERY_MONITOR; do
 		case "${!s}" in on | off) ;; *) die "$s is on or off" ;; esac
 	done
+	case "$OBJECT_CACHE" in off | redis) ;; *) die "OBJECT_CACHE is off or redis" ;; esac
+	[[ "${WOOCOMMERCE_VERSION:-}" =~ ^([0-9]+(\.[0-9]+)*([-.][A-Za-z0-9.]+)?)?$ ]] || die "WOOCOMMERCE_VERSION is a release like 10.7.1 (or empty)"
+	[[ "${MEMORY_LIMIT:-}" =~ ^([0-9]+[MG])?$ ]] || die "MEMORY_LIMIT is a size like 128M or 1G (or empty)"
 	# WordPress multisite doesn't accept a port in the site address.
 	if [ "$MULTISITE" = on ] && [ "$WP_PORT" != 80 ]; then
 		die "MULTISITE=on needs WP_PORT=80 (multisite doesn't allow a port in the URL)"
@@ -177,8 +193,11 @@ image_ref() {
 
 dc() {
 	# The repo's .env never feeds compose: only the variables set here.
-	DEV_IMAGE_REF="$(image_ref)" DEV_TOOLS="$TOOLS" \
-		docker compose --project-directory "$ROOT" -f "$TOOLS/compose.yaml" --env-file /dev/null "$@"
+	# OBJECT_CACHE=redis: the redis service's profile, and its host for wp-config.
+	local redis_host=""
+	[ "${OBJECT_CACHE:-off}" = redis ] && redis_host=redis
+	DEV_IMAGE_REF="$(image_ref)" DEV_TOOLS="$TOOLS" PERFCRON_REDIS_HOST="$redis_host" \
+		docker compose --profile redis --project-directory "$ROOT" -f "$TOOLS/compose.yaml" --env-file /dev/null "$@"
 }
 
 # A TTY only when there is one, so scripts and CI work too.
@@ -285,8 +304,11 @@ install_site() {
 	local network=()
 	[ "$MULTISITE" = on ] && network=(--network)
 	if [ "$WOOCOMMERCE" = on ]; then
-		wpcli plugin install woocommerce --activate "${network[@]}" >/dev/null || die "couldn't install WooCommerce (it needs downloads.wordpress.org)"
+		local woo_version=()
+		[ -n "$WOOCOMMERCE_VERSION" ] && woo_version=("--version=$WOOCOMMERCE_VERSION")
+		wpcli plugin install woocommerce --activate "${woo_version[@]}" "${network[@]}" >/dev/null || die "couldn't install WooCommerce ${WOOCOMMERCE_VERSION:-(current)} (it needs downloads.wordpress.org)"
 	fi
+	[ "$OBJECT_CACHE" = redis ] && install_redis
 	if wpcli plugin is-installed action-scheduler >/dev/null 2>&1; then
 		wpcli plugin activate action-scheduler "${network[@]}" >/dev/null
 	fi
@@ -299,6 +321,15 @@ install_site() {
 			wpcli plugin deactivate query-monitor "${network[@]}" >/dev/null
 		fi
 	fi
+}
+
+# OBJECT_CACHE=redis: the redis-cache plugin, enabled, and proof it connects.
+install_redis() {
+	local network=()
+	[ "$MULTISITE" = on ] && network=(--network)
+	wpcli plugin install redis-cache --activate "${network[@]}" >/dev/null || die "couldn't install redis-cache (it needs downloads.wordpress.org)"
+	wpcli redis enable >/dev/null || die "wp redis enable failed (bin/dev logs --stack)"
+	wpcli redis status 2>&1 | grep -q 'Status:.*Connected' || die "OBJECT_CACHE=redis: wp redis status doesn't report Connected (bin/dev logs --stack)"
 }
 
 wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...
@@ -316,7 +347,9 @@ cmd_up() {
 	settings "$@"
 	command -v docker >/dev/null || die "Docker isn't installed"
 	save_state
-	echo "Starting: cm-dev:$(image_ref), ${DB_IMAGE}, WooCommerce ${WOOCOMMERCE}, multisite ${MULTISITE}, Query Monitor ${QUERY_MONITOR}"
+	echo "Starting: cm-dev:$(image_ref), ${DB_IMAGE}, WooCommerce ${WOOCOMMERCE} ${WOOCOMMERCE_VERSION:-current}, multisite ${MULTISITE}, Query Monitor ${QUERY_MONITOR}, object cache ${OBJECT_CACHE}, memory limit ${MEMORY_LIMIT:-image default}"
+	# A redis service from an earlier up goes when OBJECT_CACHE is off now.
+	[ "$OBJECT_CACHE" = redis ] || dc rm -sf redis >/dev/null 2>&1 || true
 	dc up -d --wait --quiet-pull
 	# The image's entrypoint copies WordPress into place as it starts.
 	wait_for 60 "WordPress's files" dc exec -T wp test -f /var/www/html/wp-config.php
